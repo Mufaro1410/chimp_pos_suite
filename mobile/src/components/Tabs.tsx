@@ -1,7 +1,7 @@
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 import { C } from '../ui';
 
-export type Tab = 'overview' | 'sell' | 'stock';
+export type Tab = 'overview' | 'sell' | 'sales' | 'stock';
 
 /** The bar at the bottom of the main screens. */
 export function Tabs({ tabs, value, onChange }: { tabs: { id: Tab; title: string; badge?: number }[]; value: Tab; onChange: (t: Tab) => void }) {

@@ -406,6 +406,57 @@ await step('a walk-in cannot buy on account; a credit customer can', async () =>
   await page.getByTestId('sale-customer').getByText('Walk-in customer').waitFor(T);
 });
 
+section('Sales history, returns and voids');
+await step('the Sales tab lists sales; a return is recorded and refunded', async () => {
+  await page.getByRole('tab', { name: 'Sales' }).click();
+  await page.getByRole('heading', { name: 'Sales' }).waitFor(T);
+  await page.getByLabel('Find a sale').fill(String(firstSale.sale_number));
+  await page.getByRole('button', { name: `Sale ${firstSale.sale_number}` }).click();
+  await page.getByRole('heading', { name: `Sale #${firstSale.sale_number}` }).waitFor(T);
+  await button('Return items').click();
+  await page.getByLabel('Returned Bread').fill('5');
+  await page.getByLabel('Reason').fill('Stale loaf');
+  await button('Record return').click();
+  await page.getByText(/Only 3 of Bread can still be returned/).waitFor(T);
+  await page.getByLabel('Returned Bread').fill('1');
+  await button('Record return').click();
+  await page.getByTestId('return-recorded').getByText(/Refund due: (US)?\$1\.10/).waitFor(T);
+  await button('Card').click();
+  await shot('M26-refund');
+  await button('Pay refund').click();
+  await page.getByTestId('sale-notice').getByText(/Refunded (US)?\$1\.10 by card/).waitFor(T);
+  await page.getByTestId('sale-return').getByText(/1 × Bread/).waitFor(T);
+  const refunds = await api(`/sales/${firstSale.id}/refunds`, { token });
+  expectEq(refunds.length, 1, 'one refund on the server');
+  expectEq(Number(refunds[0].amount).toFixed(2), '1.10', 'refund amount');
+  // a sale with returns cannot be voided whole
+  expectEq(await button('Void sale').count(), 0, 'void button after a return');
+  await button('Back').click();
+});
+await step('a sale is voided with a reason: refunded and gone from the list', async () => {
+  const dr = await api('/sales', { method: 'POST', token, body: { location_id: loc, items: [{ variant_id: sugar.id, quantity: '1', unit_price: '2.35' }] } });
+  const sold = await api(`/sales/${dr.id}/checkout`, { method: 'POST', token, body: { expected_version: dr.version, idempotency_key: crypto.randomUUID(), payments: [{ payment_method: 'card', amount: dr.total_amount, tendered_amount: dr.total_amount }] } });
+  // coming back to the tab refreshes the list
+  await page.getByRole('tab', { name: 'Sell' }).click();
+  await page.getByRole('tab', { name: 'Sales' }).click();
+  await page.getByLabel('Find a sale').fill('');
+  await page.getByRole('button', { name: `Sale ${sold.sale_number}` }).click();
+  await button('Void sale').click();
+  await button('Void and refund').click();
+  await page.getByText('Give a reason for voiding.').waitFor(T);
+  await page.getByLabel('Reason').fill('Rung up twice');
+  await button('Void and refund').click();
+  await page.getByTestId('sale-voided').getByText(/Rung up twice/).waitFor(T);
+  await shot('M27-voided');
+  const v = await api(`/sales/${sold.id}/void`, { token });
+  expectEq(v.reason, 'Rung up twice', 'void on the server');
+  await button('Back').click();
+  await page.getByLabel('Find a sale').fill(String(sold.sale_number));
+  await page.getByText(new RegExp(`No sale #${sold.sale_number}`)).waitFor(T);
+  await page.getByLabel('Find a sale').fill('');
+  await page.getByRole('tab', { name: 'Sell' }).click();
+});
+
 section('Fiscal receipt');
 await step('with the fiscal simulator on, the phone receipt carries the verification code and QR', async () => {
   const st = await api('/tax/settings', { token });
@@ -746,7 +797,7 @@ await step('what needs attention: a till short, low stock, a late delivery; the 
 await step('7 and 30 days compare with the period before; tapping a sale opens its receipt', async () => {
   await button('7 days').click();
   await page.getByRole('button', { name: '7 days', pressed: true }).waitFor(T);
-  await page.getByText('Sales', { exact: true }).waitFor(T);
+  await page.getByTestId('owner-sales').waitFor(T);
   await button('30 days').click();
   await page.getByText('Last 30 days').waitFor(T);
   await page.getByTestId('owner-recent').getByRole('button').first().click();

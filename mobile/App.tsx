@@ -9,6 +9,7 @@ import { ChangePasswordScreen, SignInScreen } from './src/screens/SignInScreen';
 import { TillScreen } from './src/screens/TillScreen';
 import { StockScreen } from './src/screens/stock/StockScreen';
 import { OverviewScreen } from './src/screens/owner/OverviewScreen';
+import { SalesScreen } from './src/screens/sales/SalesScreen';
 import { Tabs, type Tab } from './src/components/Tabs';
 import { P } from '@chimppos/core';
 import { ClientProvider, useAuth } from './src/session';
@@ -65,6 +66,7 @@ function Workspace({ onDisconnect }: { onDisconnect: () => void }) {
   const available: { id: Tab; title: string; badge?: number }[] = [
     ...(owner ? [{ id: 'overview' as const, title: 'Overview', badge: urgent }] : []),
     ...(can(P.salesCreate) ? [{ id: 'sell' as const, title: 'Sell' }] : []),
+    ...(can(P.salesView) ? [{ id: 'sales' as const, title: 'Sales' }] : []),
     ...(can(P.inventoryView) ? [{ id: 'stock' as const, title: 'Stock' }] : []),
   ];
   const current = available.some((t) => t.id === tab) ? tab! : available[0]?.id ?? 'sell';
@@ -81,6 +83,11 @@ function Workspace({ onDisconnect }: { onDisconnect: () => void }) {
       <View style={[s.screen, !shown('sell') && { display: 'none' }]}>
         <TillScreen tabs={tabs} onSettings={() => setSettings(true)} />
       </View>
+      {can(P.salesView) && (
+        <View style={[s.screen, !shown('sales') && { display: 'none' }]}>
+          <SalesScreen tabs={tabs} active={shown('sales')} onSettings={() => setSettings(true)} />
+        </View>
+      )}
       {can(P.inventoryView) && (
         <View style={[s.screen, !shown('stock') && { display: 'none' }]}>
           <StockScreen tabs={tabs} active={shown('stock')} onSettings={() => setSettings(true)} />

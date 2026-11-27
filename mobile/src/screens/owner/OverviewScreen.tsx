@@ -11,7 +11,7 @@ import { TrendChart } from '../../components/TrendChart';
 import { PERIODS, alertList, bars, change, previousRange, range, type Alert, type Period } from '../../lib/owner';
 import { useApi, useMoneyIn, useOffline, useShop } from '../../session';
 import { Banner, Button, C, Card, Header, Loading, s } from '../../ui';
-import { SaleDetail } from './SaleDetail';
+import { SaleDetail } from '../sales/SaleDetail';
 
 const EVERY_MINUTE = 60_000;
 
