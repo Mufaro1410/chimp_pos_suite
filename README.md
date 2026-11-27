@@ -195,9 +195,19 @@ The details, including the steps to go live with ZIMRA, are in `backend/docs/FIS
 
 ## 5. Phone app
 
-The phone app is a till that fits in a pocket: the camera scans barcodes, it sells in USD or ZiG at the
-manager's rate, takes cash (into the phone's register), card or mobile money, and shows, prints or shares
-the receipt (with the fiscal QR code when fiscalisation is on). Stock work and the owner's view come next.
+The phone app has two tabs. The owner's view comes next.
+
+* **Sell**: a till that fits in a pocket. The camera scans barcodes; it sells in USD or ZiG at the
+  manager's rate, takes cash (into the phone's register), card or mobile money, and shows, prints or shares
+  the receipt (with the fiscal QR code when fiscalisation is on).
+* **Stock**: work on the shop floor, all with the camera.
+  * *Look up an item*: price, codes and stock at every location.
+  * *Count stock*: each scan counts one, or type the number. The count is saved on the phone until it is
+    posted, the review shows what differs (and its value at cost), and posting keeps sales made while
+    counting. Counts appear on the desktop under **Stock & movements → Counts**.
+  * *Receive a delivery*: check a purchase order in as it is unpacked, including part deliveries.
+  * *Transfers*: send stock to another location (or move it in one step), and receive what is on its way
+    here, recording any shortfall.
 
 ```bash
 cd mobile

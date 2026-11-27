@@ -105,6 +105,21 @@ await step('the list filters by status', async () => {
   if (await t.getByRole('cell', { name: '#1' }).count()) throw new Error('#1 is not cancelled');
 });
 
+section('Stock counts');
+await step('a count posted from the phone shows on the Counts tab with its differences', async () => {
+  const before = await stockAt(store.id);
+  await api('/inventory/counts', { method: 'POST', token, body: { location_id: store.id, notes: 'Shelf A', idempotency_key: crypto.randomUUID(), items: [{ variant_id: oil, counted_quantity: String(before - 1), system_quantity: String(before) }] } });
+  await page.getByRole('tab', { name: 'Counts' }).click();
+  const t = page.getByRole('table', { name: 'Stock counts' });
+  await t.getByRole('cell', { name: '#1' }).click();
+  const dlg = page.getByRole('dialog', { name: 'Stock count #1' });
+  await dlg.getByText('Shelf A').waitFor(T);
+  await dlg.getByRole('table', { name: 'Counted products' }).getByText('-1').waitFor(T);
+  await shot('T5-count');
+  await dlg.getByRole('button', { name: 'Close' }).last().click();
+  if ((await stockAt(store.id)) !== before - 1) throw new Error('stock not corrected');
+});
+
 section('Permissions');
 await step('a cashier sees transfers but cannot send stock', async () => {
   const roles = await api('/roles', { token });

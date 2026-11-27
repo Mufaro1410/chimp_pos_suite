@@ -7,6 +7,9 @@ import { ConnectScreen } from './src/screens/ConnectScreen';
 import { SettingsScreen } from './src/screens/SettingsScreen';
 import { ChangePasswordScreen, SignInScreen } from './src/screens/SignInScreen';
 import { TillScreen } from './src/screens/TillScreen';
+import { StockScreen } from './src/screens/stock/StockScreen';
+import { Tabs, type Tab } from './src/components/Tabs';
+import { P } from '@chimppos/core';
 import { ClientProvider, useAuth } from './src/session';
 import { Loading, s } from './src/ui';
 
@@ -53,13 +56,26 @@ function Signed({ onChangeServer, onDisconnect }: { onChangeServer: () => void; 
 }
 
 function Workspace({ onDisconnect }: { onDisconnect: () => void }) {
+  const { can } = useAuth();
   const [settings, setSettings] = useState(false);
+  const [tab, setTab] = useState<Tab>('sell');
+  const available: { id: Tab; title: string }[] = [
+    ...(can(P.salesCreate) ? [{ id: 'sell' as const, title: 'Sell' }] : []),
+    ...(can(P.inventoryView) ? [{ id: 'stock' as const, title: 'Stock' }] : []),
+  ];
+  const current = available.some((t) => t.id === tab) ? tab : available[0]?.id ?? 'sell';
+  const tabs = <Tabs tabs={available} value={current} onChange={setTab} />;
   return (
     <View style={s.screen}>
-      {/* the till stays mounted behind Settings so the cart survives a visit there */}
-      <View style={[s.screen, settings && { display: 'none' }]}>
-        <TillScreen onSettings={() => setSettings(true)} />
+      {/* both tabs stay mounted behind Settings and each other, so a cart or a count survives switching */}
+      <View style={[s.screen, (settings || current !== 'sell') && { display: 'none' }]}>
+        <TillScreen tabs={tabs} onSettings={() => setSettings(true)} />
       </View>
+      {can(P.inventoryView) && (
+        <View style={[s.screen, (settings || current !== 'stock') && { display: 'none' }]}>
+          <StockScreen tabs={tabs} active={!settings && current === 'stock'} onSettings={() => setSettings(true)} />
+        </View>
+      )}
       {settings && <SettingsScreen onBack={() => setSettings(false)} onDisconnect={onDisconnect} />}
     </View>
   );

@@ -4,11 +4,12 @@
  */
 import { P, convertPrice, d, errorMessage, rateText, type Sale } from '@chimppos/core';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
 import { FlatList, KeyboardAvoidingView, Platform, Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { Scanner, type ScanFeedback } from '../components/Scanner';
-import { addLine, lineTotal, matchCode, reprice, saleItems, sellable, setQty, step, totals, validQty, type Line, type Pick } from '../lib/cart';
+import { addLine, lineTotal, reprice, saleItems, sellable, setQty, step, totals, validQty, type Line, type Pick } from '../lib/cart';
+import { findByCode, pickName } from '../lib/lookup';
 import { useTill, useUnits } from '../lib/till';
 import { useApi, useAuth, useCurrencies, useMoneyIn, useShop, useTaxSetup } from '../session';
 import { Banner, Button, C, Header, s } from '../ui';
@@ -20,7 +21,7 @@ interface Draft { id: number; version: number }
 /** Everything the till refreshes after a sale, so other screens show it straight away. */
 export const AFTER_SALE = ['sales', 'stock', 'movements', 'dashboard', 'sales-trend', 'till-products', 'session-summary', 'report'];
 
-export function TillScreen({ onSettings }: { onSettings: () => void }) {
+export function TillScreen({ onSettings, tabs }: { onSettings: () => void; tabs?: ReactNode }) {
   const api = useApi();
   const qc = useQueryClient();
   const { can } = useAuth();
@@ -67,19 +68,14 @@ export function TillScreen({ onSettings }: { onSettings: () => void }) {
 
   /** A scanned or typed code: look it up and add the one product it names. */
   async function addCode(code: string): Promise<ScanFeedback> {
-    try {
-      const page = await api.products.page({ search: code, pageSize: 10 });
-      const pick = matchCode(sellable(page.items), code);
-      if (!pick) return { ok: false, message: page.items.length ? `More than one product matches “${code}”. Search for it instead.` : `No product has the code “${code}”.` };
-      const next = addLine(linesRef.current, pick, rate ?? '1', allowsDecimal(pick.v.unit_id));
-      setLines(next);
-      linesRef.current = next;
-      const sum = totals(next, tax);
-      const name = `${pick.p.name}${pick.v.name && pick.v.name !== 'Default' ? ` ${pick.v.name}` : ''}`;
-      return { ok: true, message: `Added ${name}. ${sum.count} item${sum.count === 1 ? '' : 's'}, ${money(sum.total.toFixed())}` };
-    } catch (e) {
-      return { ok: false, message: errorMessage(e) };
-    }
+    const found = await findByCode(api, code);
+    if (!found.ok) return found;
+    const pick = found.pick;
+    const next = addLine(linesRef.current, pick, rate ?? '1', allowsDecimal(pick.v.unit_id));
+    setLines(next);
+    linesRef.current = next;
+    const sum = totals(next, tax);
+    return { ok: true, message: `Added ${pickName(pick)}. ${sum.count} item${sum.count === 1 ? '' : 's'}, ${money(sum.total.toFixed())}` };
   }
 
   async function onSubmitSearch() {
@@ -288,6 +284,7 @@ export function TillScreen({ onSettings }: { onSettings: () => void }) {
           {!canSell && <Text style={s.hint}>Your role cannot complete sales.</Text>}
         </View>
       </KeyboardAvoidingView>
+      {tabs}
     </SafeAreaView>
   );
 }

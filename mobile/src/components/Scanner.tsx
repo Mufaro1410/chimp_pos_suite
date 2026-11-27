@@ -18,13 +18,16 @@ export interface ScanFeedback {
 }
 
 const SAME_CODE_PAUSE_MS = 1500;
+const REPEAT_PAUSE_MS = 700;
 
-export function Scanner({ title, hint, types = PRODUCT_CODES, keepScanning, onCode, onClose }: {
+export function Scanner({ title, hint, types = PRODUCT_CODES, keepScanning, repeatSameCode, onCode, onClose }: {
   title: string;
   hint: string;
   types?: BarcodeType[];
   /** stay open after a successful scan */
   keepScanning?: boolean;
+  /** counting identical items one after another: accept the same code again after a shorter gap */
+  repeatSameCode?: boolean;
   onCode: (code: string) => Promise<ScanFeedback>;
   onClose: () => void;
 }) {
@@ -39,7 +42,7 @@ export function Scanner({ title, hint, types = PRODUCT_CODES, keepScanning, onCo
     const now = Date.now();
     // The same code seen again soon is the same item still in view: ignore it, and keep ignoring it
     // for as long as it stays in view. Scanning it again after it has been out of view adds another.
-    if (last.current && last.current.code === code && now - last.current.at < SAME_CODE_PAUSE_MS) {
+    if (last.current && last.current.code === code && now - last.current.at < (repeatSameCode ? REPEAT_PAUSE_MS : SAME_CODE_PAUSE_MS)) {
       last.current.at = now;
       return;
     }

@@ -5,6 +5,7 @@ pub mod catalog_service;
 pub mod expenses_service;
 pub mod tax_service;
 pub mod currency_service;
+pub mod stock_count_service;
 pub mod stock_transfer_service;
 pub mod fiscal;
 pub mod fdms_sim;

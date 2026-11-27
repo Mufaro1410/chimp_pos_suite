@@ -2,7 +2,7 @@ import { ApiError, HttpClient, type Query } from './http';
 import { fetchPage } from './pagination';
 import { uuid } from './uuid';
 import type {
-  AccountBalance, AdjustmentType, AuditEntry, CashRegister, Category, Company, Customer, DashboardReport,
+  AccountBalance, AdjustmentType, StockCount, StockCountLineInput, StockCountSummary, AuditEntry, CashRegister, Category, Company, Customer, DashboardReport,
   Dec, Expense, Location, Page, Permission, Product, ProductInput, PurchaseOrder, Role, Sale,
   SalesSummaryReport, StatementLine, StockMovement, StockRow, Supplier, Unit, UserRow, Variant, VariantInput,
   OutstandingSale, CustomerInput, SupplierInput, PartyPaymentInput, PostingResult, PaymentDetail, SupplierInvoice,
@@ -100,6 +100,12 @@ export function createApi(http: HttpClient) {
       /** Lines left out of `items` arrived in full. */
       receiveTransfer: (id: number, b: { expected_version: number; items?: { item_id: number; quantity_received: Dec }[]; notes?: string | null }) =>
         http.post<StockTransfer>(`/inventory/transfers/${id}/receive`, b),
+      counts: (q: { locationId?: number; limit?: number; offset?: number } = {}) =>
+        http.get<StockCountSummary[]>('/inventory/counts', { location_id: q.locationId, limit: q.limit, offset: q.offset }),
+      count: (id: number) => http.get<StockCount>(`/inventory/counts/${id}`),
+      /** Reuse the same idempotency key when retrying: a lost response can never post the count twice. */
+      postCount: (b: { location_id: number; notes?: string | null; items: StockCountLineInput[]; idempotency_key: string }) =>
+        http.post<StockCount>('/inventory/counts', b),
       cancelTransfer: (id: number, b: { expected_version: number; reason: string }) =>
         http.post<StockTransfer>(`/inventory/transfers/${id}/cancel`, b),
     },

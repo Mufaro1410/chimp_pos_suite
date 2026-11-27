@@ -1,4 +1,5 @@
 import { TransfersTab } from './TransfersTab';
+import { CountsTab } from './CountsTab';
 import { P, d, formatQty, isDecimalString, uuid, type AdjustmentType, type Location, type StockRow, type Variant } from '@chimppos/core';
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useCallback, useState, type FormEvent } from 'react';
@@ -8,7 +9,7 @@ import { useApi, useAuth } from '../lib/session';
 import { Alert, Badge, Button, DataTable, EmptyState, ErrorBox, Modal, PageHeader, Pager, SearchInput, SelectField, Tabs, TextAreaField, TextField } from '../ui';
 import { useToast } from '../ui/toast';
 
-type Tab = 'stock' | 'movements' | 'transfers' | 'locations';
+type Tab = 'stock' | 'movements' | 'transfers' | 'counts' | 'locations';
 
 export function InventoryPage() {
   const { can } = useAuth();
@@ -22,7 +23,7 @@ export function InventoryPage() {
     <>
       <PageHeader title="Inventory" subtitle="How much you hold, where, and every change that got it there."
         actions={can(P.inventoryAdjust) && <Button variant="primary" onClick={() => setAdjust({})}>Adjust stock</Button>} />
-      <Tabs tabs={[{ id: 'stock', label: 'Stock levels' }, { id: 'movements', label: 'Movements' }, { id: 'transfers', label: 'Transfers' }, { id: 'locations', label: 'Locations' }]} value={tab} onChange={setTab} />
+      <Tabs tabs={[{ id: 'stock', label: 'Stock levels' }, { id: 'movements', label: 'Movements' }, { id: 'transfers', label: 'Transfers' }, { id: 'counts', label: 'Counts' }, { id: 'locations', label: 'Locations' }]} value={tab} onChange={setTab} />
       {tab !== 'locations' && (
         <div className="filters">
           <div className="field">
@@ -40,6 +41,7 @@ export function InventoryPage() {
       {tab === 'stock' && <StockTab locationId={locationId} variantId={variantFilter?.id} onAdjust={(row) => setAdjust({ row })} onHistory={(row) => { setVariantFilter({ id: row.variant_id, label: `${row.product_name} — ${row.variant_name}` }); setTab('movements'); }} />}
       {tab === 'movements' && <MovementsTab locationId={locationId} variantId={variantFilter?.id} />}
       {tab === 'transfers' && <TransfersTab locationId={locationId} />}
+      {tab === 'counts' && <CountsTab locationId={locationId} />}
       {tab === 'locations' && <LocationsTab />}
       {adjust && <AdjustDialog preset={adjust.row} onClose={() => setAdjust(null)} />}
     </>

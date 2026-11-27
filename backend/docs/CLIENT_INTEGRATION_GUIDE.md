@@ -161,3 +161,26 @@ How a transfer moves stock:
 * **`receive_now`** does sending and receiving in one step.
 
 Retrying a send with the same `idempotency_key` returns the original transfer instead of sending twice.
+
+## Stock counts (stock takes)
+
+A count posts what was physically counted at one location, for any number of products at once.
+
+| Method & path | Permission | Purpose |
+|---|---|---|
+| `GET /inventory/counts?location_id=` | `inventory.view` | List counts, newest first, with how many products differed and the variance at cost |
+| `GET /inventory/counts/{id}` | `inventory.view` | A count and its lines (lines with a variance first) |
+| `POST /inventory/counts` | `inventory.adjust` | `{location_id, items:[{variant_id, counted_quantity, system_quantity?, counted_at?}], notes?, idempotency_key}` |
+
+How a count changes stock:
+* Send **`system_quantity`**: the stock the app showed (or looked up) when that product was counted. The
+  stock is adjusted by `counted_quantity − system_quantity`, applied to the stock as it is when the count is
+  posted. Sales made while the shelves were being counted are therefore kept, and nothing needs to be
+  frozen during a stock take. Leave it out and the product is simply set to the counted quantity.
+* Products that matched are recorded with variance 0 and no stock movement; the others get a
+  `count_adjustment` movement (`reference_type` `stock_count`).
+* If more was sold after counting than was on the shelf, stock stops at zero (or at the reserved quantity);
+  the line's `quantity_after` shows the result.
+* Each line keeps the product's cost price at posting, so `variance_value` is the variance in money.
+* Posted counts cannot be changed or deleted. Retrying with the same `idempotency_key` returns the
+  original count; the same key with different lines is `409 IDEMPOTENCY_CONFLICT`.

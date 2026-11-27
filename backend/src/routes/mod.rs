@@ -406,6 +406,15 @@ pub fn create_routes(state: SharedState) -> Router {
         )
     };
 
+    let count_routes = {
+        use crate::handlers::stock_count as c;
+        layers(
+            Router::new()
+                .route("/api/v1/inventory/counts", get(c::list).post(c::post))
+                .route("/api/v1/inventory/counts/{id}", get(c::get)),
+        )
+    };
+
     let currency_routes = {
         use crate::handlers::currency as c;
         layers(
@@ -536,6 +545,7 @@ pub fn create_routes(state: SharedState) -> Router {
         .merge(tax_routes)
         .merge(currency_routes)
         .merge(transfer_routes)
+        .merge(count_routes)
         .merge(fiscal_routes)
         .merge(expense_routes)
         .merge(reversal_routes)

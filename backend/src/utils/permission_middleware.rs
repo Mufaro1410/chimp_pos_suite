@@ -116,6 +116,8 @@ fn required_permission(method: &Method, path: &str) -> Option<&'static str> {
 
         (&Method::POST, "/api/v1/inventory/adjustments") => Some("inventory.adjust"),
         (&Method::GET, p) if p.starts_with("/api/v1/inventory/transfers") => Some("inventory.view"),
+        (&Method::GET, p) if p.starts_with("/api/v1/inventory/counts") => Some("inventory.view"),
+        (&Method::POST, "/api/v1/inventory/counts") => Some("inventory.adjust"),
         (&Method::POST, p) if p.starts_with("/api/v1/inventory/transfers/") && p.ends_with("/receive") => Some("inventory.receive"),
         (&Method::POST, p) if p.starts_with("/api/v1/inventory/transfers") => Some("inventory.transfer"),
 

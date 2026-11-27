@@ -192,16 +192,16 @@ await step('signs in to the till; the session survives a restart', async () => {
 
 section('Building a sale');
 await step('search and tap a product to add it', async () => {
-  await page.getByLabel('Find a product').fill('brea');
+  await page.getByRole('textbox', { name: 'Find a product' }).fill('brea');
   await page.getByRole('button', { name: 'Add Bread Default' }).click();
   await total().getByText('$1.10').waitFor(T);
   await page.getByTestId('cart-line').getByText('Bread').waitFor(T);
 });
 await step('a typed SKU plus Enter adds that product straight away', async () => {
-  await page.getByLabel('Find a product').fill(`SUG-${sfx}`);
-  await page.getByLabel('Find a product').press('Enter');
+  await page.getByRole('textbox', { name: 'Find a product' }).fill(`SUG-${sfx}`);
+  await page.getByRole('textbox', { name: 'Find a product' }).press('Enter');
   await total().getByText('$3.45').waitFor(T);
-  expectEq(await page.getByLabel('Find a product').inputValue(), '', 'search box after adding');
+  expectEq(await page.getByRole('textbox', { name: 'Find a product' }).inputValue(), '', 'search box after adding');
 });
 await step('plus and minus change the quantity; minus at one removes the line', async () => {
   await button('One more Bread').click();
@@ -286,7 +286,7 @@ await step('choose this phone’s register and open the shift with USD and ZiG f
 await step('switching to ZiG converts prices at the rate (4.50 × 26.75 = 120.38)', async () => {
   await button('ZWG').click();
   await page.getByTestId('sale-rate').getByText('1 USD = 26.75 ZWG').waitFor(T);
-  await page.getByLabel('Find a product').fill('oil');
+  await page.getByRole('textbox', { name: 'Find a product' }).fill('oil');
   await page.getByRole('button', { name: 'Add Cooking Oil Default' }).getByText('ZWG 120.38').waitFor(T);
   await page.getByRole('button', { name: 'Add Cooking Oil Default' }).click();
   await button('One more Cooking Oil').click();
@@ -311,8 +311,8 @@ await step('ZiG cash with change; the receipt shows the rate', async () => {
 });
 await step('a new rate set while paying is caught: re-priced, then paid at the new rate', async () => {
   await button('ZWG').click();
-  await page.getByLabel('Find a product').fill(`SUG-${sfx}`);
-  await page.getByLabel('Find a product').press('Enter');
+  await page.getByRole('textbox', { name: 'Find a product' }).fill(`SUG-${sfx}`);
+  await page.getByRole('textbox', { name: 'Find a product' }).press('Enter');
   await total().getByText('ZWG 62.86').waitFor(T);
   await button('Charge').click();
   await page.getByTestId('pay-total').getByText('ZWG 62.86').waitFor(T);
@@ -351,8 +351,8 @@ await step('with the fiscal simulator on, the phone receipt carries the verifica
   await page.getByLabel('Password').fill(PW);
   await button('Sign in').click();
   await button('USD').click();
-  await page.getByLabel('Find a product').fill(`SUG-${sfx}`);
-  await page.getByLabel('Find a product').press('Enter');
+  await page.getByRole('textbox', { name: 'Find a product' }).fill(`SUG-${sfx}`);
+  await page.getByRole('textbox', { name: 'Find a product' }).press('Enter');
   await page.getByTestId('cart-vat').getByText('Includes VAT').waitFor(T);
   await button('Charge').click();
   await button('Card').click();
@@ -363,6 +363,144 @@ await step('with the fiscal simulator on, the phone receipt carries the verifica
   await r.getByRole('img', { name: 'Receipt QR code' }).waitFor(T);
   await shot('M09-fiscal-receipt');
   await button('New sale').click();
+});
+
+section('Stock tab: look up, count, receive, transfer');
+const store = (await api('/locations', { method: 'POST', token, body: { name: 'Storeroom', code: 'STORE', location_type: 'warehouse' } })).id;
+async function stockAt(location, variantId) {
+  const r = await api(`/inventory/stock?location_id=${location}&variant_id=${variantId}`, { token });
+  return Number((Array.isArray(r) ? r : r.items)[0]?.quantity_on_hand ?? 0);
+}
+await api('/inventory/adjustments', { method: 'POST', token, body: { location_id: store, variant_id: sugar.id, movement_type: 'adjustment_in', quantity_delta: '20', idempotency_key: crypto.randomUUID() } });
+const supplier = await api('/suppliers', { method: 'POST', token, body: { name: 'Acme Wholesale', payment_terms_days: 30 } });
+const po = await api('/purchases', { method: 'POST', token, body: { supplier_id: supplier.id, items: [{ variant_id: bread.id, ordered_quantity: '6', unit_cost: '0.60' }, { variant_id: oil.id, ordered_quantity: '4', unit_cost: '3.00' }] } });
+await api(`/purchases/${po.id}/submit`, { method: 'POST', token });
+const incoming = await api('/inventory/transfers', { method: 'POST', token, body: { from_location_id: store, to_location_id: loc, items: [{ variant_id: sugar.id, quantity: '5' }], idempotency_key: crypto.randomUUID(), notes: 'Restock' } });
+const breadBefore = await stockAt(loc, bread.id);
+
+await step('the Stock tab shows what is waiting: one delivery and one transfer', async () => {
+  await page.getByRole('tab', { name: 'Stock' }).click();
+  await page.getByRole('heading', { name: 'Stock' }).waitFor(T);
+  await page.getByRole('radiogroup', { name: 'Working at' }).getByRole('button', { name: 'Main Store' }).waitFor(T);
+  await page.getByRole('button', { name: 'Receive a delivery' }).getByLabel('1 waiting').waitFor(T);
+  await page.getByRole('button', { name: 'Transfers' }).getByLabel('1 waiting').waitFor(T);
+  await shot('M10-stock-home');
+});
+await step('look up: the camera reads a barcode and shows price and stock at every location', async () => {
+  await button('Look up an item').click();
+  await button('Scan barcodes').click();
+  await page.getByRole('heading', { name: 'Look up an item' }).waitFor(T);
+  await page.getByTestId('lookup-name').getByText('Bread').waitFor({ timeout: 20000 });
+  await page.getByTestId('lookup-stock').getByText(new RegExp(`^${breadBefore} ${each.code}$`)).first().waitFor(T);
+  await page.getByTestId('lookup-price').getByText(/1\.10/).waitFor(T);
+  await shot('M11-lookup');
+  await button('Back').click();
+});
+let counted;
+await step('count: the camera counts bread once while it stays in view; typed counts work too', async () => {
+  await button('Count stock').click();
+  await page.getByText('Nothing counted yet').waitFor(T);
+  await button('Scan barcodes').click();
+  await page.getByTestId('scan-feedback').getByText('Bread: 1 counted').waitFor({ timeout: 20000 });
+  await wait(3000);
+  await page.getByTestId('scan-feedback').getByText('Bread: 1 counted').waitFor(T);
+  await button('Close scanner').click();
+  counted = breadBefore - 2;
+  await page.getByLabel('Counted Bread').fill(String(counted));
+  await page.getByRole('textbox', { name: 'Find a product' }).fill(`SUG-${sfx}`);
+  await page.getByRole('button', { name: 'Choose Sugar Default' }).click();
+  const sugarHere = await stockAt(loc, sugar.id);
+  await page.getByLabel('Counted Sugar').fill(String(sugarHere));
+  await page.getByText('Saved on this phone until you post it.').waitFor(T);
+  await shot('M12-counting');
+});
+await step('an unfinished count survives closing the app', async () => {
+  await page.reload();
+  await page.getByRole('tab', { name: 'Stock' }).click();
+  await button('Count stock').click();
+  expectEq(await page.getByLabel('Counted Bread').inputValue(), String(counted), 'bread count after restart');
+  expectEq(await page.getByTestId('count-line').count(), 2, 'lines after restart');
+});
+await step('review shows the difference; posting keeps a sale made during the count', async () => {
+  await button('Review count').click();
+  await page.getByTestId('count-review-summary').getByText(/1 of 2 products differ/).waitFor(T);
+  await page.getByTestId('count-review-line').first().getByText('-2').waitFor(T);
+  await shot('M13-count-review');
+  // a loaf is sold at the till while the count is being checked
+  await api('/inventory/adjustments', { method: 'POST', token, body: { location_id: loc, variant_id: bread.id, movement_type: 'adjustment_out', quantity_delta: '-1', idempotency_key: crypto.randomUUID() } });
+  await button('Post count').click();
+  await page.getByTestId('count-posted').getByText(/2 products counted at Main Store\. 1 differed/).waitFor(T);
+  expectEq(await stockAt(loc, bread.id), breadBefore - 1 - 2, 'bread after the count (sale kept, 2 missing)');
+  const counts = await api('/inventory/counts', { token });
+  expectEq(counts[0].items_with_variance, 1, 'count on the server');
+  await button('Back to stock').click();
+});
+await step('discarding a count asks first', async () => {
+  await button('Count stock').click();
+  await page.getByRole('textbox', { name: 'Find a product' }).fill(`SUG-${sfx}`);
+  await page.getByRole('button', { name: 'Choose Sugar Default' }).click();
+  await button('Discard count').click();
+  await page.getByText(/Throw away this count of 1 product/).waitFor(T);
+  await button('Keep counting').click();
+  expectEq(await page.getByTestId('count-line').count(), 1, 'lines kept');
+  await button('Discard count').click();
+  await button('Throw away').click();
+  await page.getByText('Nothing counted yet').waitFor(T);
+  await button('Back').click();
+});
+await step('receive a delivery: scan, type, and post a part delivery', async () => {
+  await button('Receive a delivery').click();
+  await page.getByRole('button', { name: /Order \d+ from Acme Wholesale/ }).click();
+  await button('Scan items').click();
+  await page.getByTestId('scan-feedback').getByText('Bread: 1 of 6').waitFor({ timeout: 20000 });
+  await button('Close scanner').click();
+  await page.getByLabel('Received Bread').fill('6');
+  await page.getByLabel('Received Cooking Oil').fill('5');
+  await page.getByText('Enter 0 to 4.').waitFor(T);
+  if (!(await button('Receive delivery').isDisabled())) throw new Error('more than ordered should block receiving');
+  await page.getByLabel('Received Cooking Oil').fill('0');
+  await page.getByTestId('receive-short').getByText('1 line short').waitFor(T);
+  await shot('M14-receive');
+  await button('Receive delivery').click();
+  await page.getByTestId('receipt-done').getByText(/Received into Main Store: 6 Bread/).waitFor(T);
+  const after = await api(`/purchases/${po.id}`, { token });
+  expectEq(after.status, 'partially_received', 'order status');
+  expectEq(await stockAt(loc, bread.id), breadBefore - 3 + 6, 'bread after the delivery');
+  await button('Done').click();
+  await page.getByRole('button', { name: /Order \d+ from Acme Wholesale/ }).getByText('PART RECEIVED').waitFor(T);
+  await button('Back').click();
+});
+await step('receive a transfer with a shortfall', async () => {
+  const sugarHere = await stockAt(loc, sugar.id);
+  await page.getByRole('button', { name: 'Transfers' }).click();
+  await page.getByRole('button', { name: `Receive transfer ${incoming.transfer_number}` }).click();
+  await page.getByLabel('Received Sugar').fill('4');
+  await button('Receive transfer').click();
+  await page.getByTestId('transfer-received').getByText(/1 short/).waitFor(T);
+  expectEq(await stockAt(loc, sugar.id), sugarHere + 4, 'sugar after receiving');
+  expectEq((await api(`/inventory/transfers/${incoming.id}`, { token })).status, 'received', 'transfer status');
+  await button('Done').click();
+  await page.getByText('Nothing on its way here.').waitFor(T);
+});
+await step('send stock: availability is checked, then moved in one step', async () => {
+  const oilHere = await stockAt(loc, oil.id);
+  await button('Send stock').click();
+  await page.getByRole('radiogroup', { name: 'Send to' }).getByRole('button', { name: 'Storeroom', pressed: true }).waitFor(T);
+  await page.getByRole('textbox', { name: 'Find a product' }).fill(`OIL-${sfx}`);
+  await page.getByRole('button', { name: 'Choose Cooking Oil Default' }).click();
+  await page.getByLabel('Quantity Cooking Oil').fill(String(oilHere + 1));
+  await page.getByText(`Only ${oilHere} here.`).waitFor(T);
+  await page.getByLabel('Quantity Cooking Oil').fill('2');
+  await page.getByLabel('Receive it now').click();
+  await shot('M15-send');
+  await button('Send transfer').click();
+  await page.getByTestId('transfer-sent').getByText('Moved to Storeroom.').waitFor(T);
+  expectEq(await stockAt(loc, oil.id), oilHere - 2, 'oil left the shop');
+  expectEq(await stockAt(store, oil.id), 2, 'oil arrived in the storeroom');
+  await button('Done').click();
+  await button('Back').click();
+  await page.getByRole('tab', { name: 'Sell' }).click();
+  await page.getByText('The cart is empty').waitFor(T);
 });
 
 section('Leaving');

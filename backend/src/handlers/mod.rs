@@ -8,6 +8,7 @@ pub mod financial_operations;
 pub mod financial_reversals;
 pub mod tax;
 pub mod currency;
+pub mod stock_count;
 pub mod stock_transfer;
 pub mod fiscal;
 pub mod health;

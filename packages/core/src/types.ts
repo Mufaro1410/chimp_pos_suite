@@ -176,6 +176,51 @@ export interface StockTransfer extends StockTransferSummary {
   items: StockTransferItem[];
 }
 
+export interface StockCountItem {
+  id: number;
+  variant_id: number;
+  product_name: string;
+  variant_name: string;
+  sku: string | null;
+  unit_code: string;
+  counted_quantity: Dec;
+  /** what the system held when the product was counted */
+  system_quantity: Dec;
+  /** counted − system */
+  variance: Dec;
+  /** stock right after posting */
+  quantity_after: Dec;
+  unit_cost: Dec | null;
+  counted_at: string | null;
+}
+
+export interface StockCountSummary {
+  id: number;
+  count_number: number;
+  location_id: number;
+  location_name: string;
+  notes: string | null;
+  counted_by_name: string | null;
+  posted_at: string;
+  item_count: number;
+  items_with_variance: number;
+  net_variance: Dec;
+  /** the variance at cost price, in the shop's own currency */
+  variance_value: Dec;
+}
+
+export interface StockCount extends StockCountSummary {
+  items: StockCountItem[];
+}
+
+export interface StockCountLineInput {
+  variant_id: number;
+  counted_quantity: Dec;
+  /** the stock shown when the product was counted: sales made during the count are kept */
+  system_quantity?: Dec | null;
+  counted_at?: string | null;
+}
+
 export interface StockRow {
   location_id: number;
   location_name: string;

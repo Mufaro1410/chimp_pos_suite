@@ -58,7 +58,7 @@ export function SettingsScreen({ onBack, onDisconnect }: { onBack: () => void; o
           <Button title="Sign out" onPress={() => void auth.logout()} />
           <Button variant="ghost" title="Connect to a different server or shop" onPress={() => void auth.logout().finally(onDisconnect)} />
         </Card>
-        <Text style={[s.hint, { textAlign: 'center' }]}>ChimpPOS mobile 0.7.0 · {config.deviceLabel}</Text>
+        <Text style={[s.hint, { textAlign: 'center' }]}>ChimpPOS mobile 0.8.0 · {config.deviceLabel}</Text>
       </ScrollView>
     </SafeAreaView>
   );

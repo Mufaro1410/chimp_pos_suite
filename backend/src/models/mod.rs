@@ -5,6 +5,7 @@ pub mod catalog;
 pub mod currency;
 pub mod expenses;
 pub mod tax;
+pub mod stock_count;
 pub mod stock_transfer;
 pub mod financial_operations;
 pub mod financial_reversals;
