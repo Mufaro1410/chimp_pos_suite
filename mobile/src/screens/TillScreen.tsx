@@ -16,6 +16,7 @@ import { useTill, useUnits } from '../lib/till';
 import { useApi, useAuth, useCurrencies, useMoneyIn, useOffline, useShop, useTaxSetup } from '../session';
 import { Banner, Button, C, Header, s } from '../ui';
 import { CustomerPicker } from './CustomerPicker';
+import { ShiftScreen } from './ShiftScreen';
 import { DoneView } from './DoneView';
 import { LineEditor } from './LineEditor';
 import { ParkedSales } from './ParkedSales';
@@ -52,7 +53,7 @@ export function TillScreen({ onSettings, tabs }: { onSettings: () => void; tabs?
   const [draft, setDraft] = useState<Draft | null>(null);
   const [search, setSearch] = useState('');
   const [term, setTerm] = useState('');
-  const [view, setView] = useState<'cart' | 'scan' | 'pay' | 'customer' | 'parked' | 'line'>('cart');
+  const [view, setView] = useState<'cart' | 'scan' | 'pay' | 'customer' | 'parked' | 'line' | 'shift'>('cart');
   const [customer, setCustomer] = useState<Customer | null>(null);
   const [editing, setEditing] = useState<string | null>(null);
   const [done, setDone] = useState<Sale | null>(null);
@@ -242,6 +243,9 @@ export function TillScreen({ onSettings, tabs }: { onSettings: () => void; tabs?
   if (done) {
     return <DoneView sale={done} customerName={doneCustomer} onNewSale={() => setDone(null)} />;
   }
+  if (view === 'shift') {
+    return <ShiftScreen onBack={() => setView('cart')} />;
+  }
   if (view === 'customer') {
     return <CustomerPicker onBack={() => setView('cart')} onPick={(c) => { setCustomer(c); setView('cart'); }} />;
   }
@@ -311,9 +315,11 @@ export function TillScreen({ onSettings, tabs }: { onSettings: () => void; tabs?
           offline ? (
             <Text style={[st.pill, st.pillOffline]} testID="offline-status" numberOfLines={1}>Offline{waiting ? ` · ${waiting}` : ''}</Text>
           ) : (
-            <Text style={[st.pill, till.cashOpen ? st.pillOpen : st.pillClosed]} testID="shift-status" numberOfLines={1}>
-              {till.register ? (till.cashOpen ? `${till.register.name} open` : `${till.register.name} closed`) : 'No register'}
-            </Text>
+            <Pressable accessibilityRole="button" accessibilityLabel="Shift" disabled={!till.register} onPress={() => setView('shift')}>
+              <Text style={[st.pill, till.cashOpen ? st.pillOpen : st.pillClosed]} testID="shift-status" numberOfLines={1}>
+                {till.register ? (till.cashOpen ? `${till.register.name} open ›` : `${till.register.name} closed`) : 'No register'}
+              </Text>
+            </Pressable>
           )
         }
       />

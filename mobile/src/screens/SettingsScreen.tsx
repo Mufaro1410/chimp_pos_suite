@@ -1,11 +1,10 @@
-import { P, errorMessage, formatDateTime, isDecimalString, d } from '@chimppos/core';
-import { useMutation, useQueryClient } from '@tanstack/react-query';
-import { useState } from 'react';
+import { P, errorMessage, formatDateTime } from '@chimppos/core';
 import { ScrollView, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
+import { OpenShift } from '../components/OpenShift';
 import { useTill } from '../lib/till';
-import { useApi, useAuth, useClient, useConfig, useCurrencies, useMoneyIn, useOffline } from '../session';
-import { Banner, Button, Card, Field, Header, s } from '../ui';
+import { useAuth, useClient, useConfig, useCurrencies, useMoneyIn, useOffline } from '../session';
+import { Banner, Button, Card, Header, s } from '../ui';
 
 export function SettingsScreen({ onBack, onDisconnect }: { onBack: () => void; onDisconnect: () => void }) {
   const { auth } = useClient();
@@ -67,45 +66,17 @@ export function SettingsScreen({ onBack, onDisconnect }: { onBack: () => void; o
             onPress={() => void auth.logout().finally(onDisconnect)} />
           {waiting > 0 && <Text style={s.hint}>Send the sales made offline before connecting elsewhere.</Text>}
         </Card>
-        <Text style={[s.hint, { textAlign: 'center' }]}>ChimpPOS mobile 0.10.0 · {config.deviceLabel}</Text>
+        <Text style={[s.hint, { textAlign: 'center' }]}>ChimpPOS mobile 0.11.0 · {config.deviceLabel}</Text>
       </ScrollView>
     </SafeAreaView>
   );
 }
 
 function ShiftCard() {
-  const api = useApi();
-  const qc = useQueryClient();
-  const { can } = useAuth();
   const till = useTill();
   const off = useOffline();
   const cur = useCurrencies();
   const moneyIn = useMoneyIn();
-  const [float, setFloat] = useState('');
-  const [others, setOthers] = useState<Record<string, string>>({});
-  const [error, setError] = useState<string | null>(null);
-
-  const open = useMutation({
-    mutationFn: () => api.cash.open(till.register!.id, {
-      opening_float: d(float || 0).toFixed(),
-      currency_floats: Object.entries(others).filter(([, v]) => v.trim()).map(([currency_code, amount]) => ({ currency_code, amount: d(amount).toFixed() })),
-    }),
-    onSuccess: () => {
-      void qc.invalidateQueries({ queryKey: ['open-session'] });
-      setFloat('');
-      setOthers({});
-    },
-    onError: (e) => setError(errorMessage(e)),
-  });
-
-  function submit() {
-    setError(null);
-    for (const v of [float, ...Object.values(others)]) {
-      if (v.trim() && !isDecimalString(v.trim(), 2)) return setError('Enter amounts in units and cents, e.g. 20 or 20.50.');
-    }
-    open.mutate();
-  }
-
   const session = till.session.data;
   return (
     <Card>
@@ -115,22 +86,9 @@ function ShiftCard() {
       ) : till.session.isPending ? <Text style={s.muted}>Checking…</Text> : session ? (
         <>
           <Banner tone="success" testID="shift-open">{till.register!.name} is open since {formatDateTime(session.opened_at)}.</Banner>
-          <Text style={s.muted}>Opening float {moneyIn(session.opening_float, cur.base)}. Close the shift and count the drawer on the desktop app.</Text>
+          <Text style={s.muted}>Opening float {moneyIn(session.opening_float, cur.base)}. On the Sell screen, tap the register’s name for cash in and out, expenses, and closing the shift.</Text>
         </>
-      ) : can(P.cashOpen) ? (
-        <>
-          <Text style={s.muted}>{till.register!.name} is closed. Count the cash in the drawer to open it.</Text>
-          {error && <Banner tone="danger">{error}</Banner>}
-          <Field label={`Opening float (${cur.base})`} value={float} onChangeText={setFloat} keyboardType="decimal-pad" placeholder="0.00" />
-          {cur.sellable.map((c) => (
-            <Field key={c.currency_code} label={`Opening float (${c.currency_code})`} value={others[c.currency_code] ?? ''} keyboardType="decimal-pad" placeholder="0.00"
-              onChangeText={(v) => setOthers((o) => ({ ...o, [c.currency_code]: v }))} />
-          ))}
-          <Button variant="primary" title="Open shift" loading={open.isPending} onPress={submit} />
-        </>
-      ) : (
-        <Text style={s.muted}>{till.register!.name} is closed, and your role cannot open it. Ask a manager.</Text>
-      )}
+      ) : <OpenShift />}
     </Card>
   );
 }

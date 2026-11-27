@@ -754,6 +754,55 @@ await step('the connection drops during payment: saved on the phone, sent later,
   expectEq(await drafts(), draftsBefore, 'the half-finished draft was cancelled');
 });
 
+section('Shift: cash in and out, expenses, closing');
+await step('the shift screen shows what should be in the drawer', async () => {
+  await page.getByRole('tab', { name: 'Sell' }).click();
+  await button('Shift').click();
+  await page.getByRole('heading', { name: 'Phone Till' }).waitFor(T);
+  await page.getByTestId('expected-cash').waitFor(T);
+  await page.getByTestId('expected-cash-ZWG').waitFor(T);
+  await shot('M28-shift');
+});
+await step('cash in (more change) and an expense paid from the drawer', async () => {
+  const regs = await api('/cash-registers', { token });
+  const session = await api(`/cash-registers/${regs[0].id}/sessions/open`, { token });
+  await button('Cash in / out').click();
+  await page.getByLabel('Amount').fill('10');
+  await page.getByLabel('Reference').fill('More change from the safe');
+  await button('Record').click();
+  await page.getByTestId('shift-notice').getByText(/Cash in: (US)?\$10\.00 recorded/).waitFor(T);
+  await button('Pay an expense').click();
+  await button('Transport').click();
+  await page.getByLabel('What for').fill('Taxi for the delivery');
+  await page.getByLabel('Amount').fill('3');
+  await button('Pay from the drawer').click();
+  await page.getByTestId('shift-notice').getByText(/Expense recorded: (US)?\$3\.00 for Transport/).waitFor(T);
+  const summ = await api(`/cash-sessions/${session.id}/summary`, { token });
+  expectEq(Number(summ.total_cash_in).toFixed(2), '10.00', 'cash in on the server');
+  expectEq(Number(summ.total_paid_out).toFixed(2), '3.00', 'expense paid out of the drawer');
+});
+await step('close the shift counting each currency: $2 short in USD, ZiG exact', async () => {
+  const regs = await api('/cash-registers', { token });
+  const session = await api(`/cash-registers/${regs[0].id}/sessions/open`, { token });
+  const summ = await api(`/cash-sessions/${session.id}/summary`, { token });
+  const usd = Number(summ.calculated_expected_cash);
+  const zig = Number(summ.currencies.find((c) => c.currency_code === 'ZWG').calculated_expected_cash);
+  await button('Close shift').click();
+  await button('Close the shift').click();
+  await page.getByText(/Enter the USD cash you counted/).waitFor(T);
+  await page.getByLabel('Counted cash (USD)').fill((usd - 2).toFixed(2));
+  await page.getByLabel('Counted cash (ZWG)').fill(zig.toFixed(2));
+  await page.getByLabel('Notes').fill('Two dollars missing');
+  await button('Close the shift').click();
+  await page.getByTestId('shift-closed').waitFor(T);
+  await page.getByTestId('closed-USD').getByText(/short (US)?\$2\.00/).waitFor(T);
+  await page.getByTestId('closed-ZWG').getByText(/exact/).waitFor(T);
+  await shot('M29-shift-closed');
+  await button('Open shift').waitFor(T);
+  await button('Back').click();
+  await page.getByTestId('shift-status').getByText('Phone Till closed').waitFor(T);
+});
+
 section('Owner overview');
 await step('the overview shows today’s sales, matching the server', async () => {
   // set up things to be alerted about: oil below its reorder level, the phone till closed $2 short, a late delivery
@@ -761,11 +810,7 @@ await step('the overview shows today’s sales, matching the server', async () =
   const oilProduct = (Array.isArray(prod) ? prod : prod.items)[0];
   const ov = oilProduct.variants[0];
   await api(`/products/${oilProduct.id}/variants/${ov.id}`, { method: 'PUT', token, body: { name: ov.name, sku: ov.sku, barcode: ov.barcode, unit_id: ov.unit_id, selling_price: ov.selling_price, cost_price: ov.cost_price, reorder_level: '100', expected_version: ov.version } });
-  const regs = await api('/cash-registers', { token });
-  const session = await api(`/cash-registers/${regs[0].id}/sessions/open`, { token });
-  const summ = await api(`/cash-sessions/${session.id}/summary`, { token });
-  const counts = (summ.currencies ?? []).map((c) => ({ currency_code: c.currency_code, amount: String(c.calculated_expected_cash) }));
-  await api(`/cash-sessions/${session.id}/close`, { method: 'POST', token, body: { closing_cash_count: (Number(summ.calculated_expected_cash) - 2).toFixed(2), currency_counts: counts } });
+  // (the till was closed $2 short on the phone, in the shift steps above)
   const sup = await api('/suppliers', { method: 'POST', token, body: { name: 'Late Supplies', payment_terms_days: 7 } });
   const po2 = await api('/purchases', { method: 'POST', token, body: { supplier_id: sup.id, order_date: '2026-01-01', expected_delivery_date: '2026-01-05', items: [{ variant_id: sugar.id, ordered_quantity: '10', unit_cost: '1.50' }] } });
   await api(`/purchases/${po2.id}/submit`, { method: 'POST', token });

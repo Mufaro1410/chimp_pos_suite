@@ -195,7 +195,7 @@ The details, including the steps to go live with ZIMRA, are in `backend/docs/FIS
 
 ## 5. Phone app
 
-The phone app has three tabs: each person sees the ones their role allows.
+The phone app has four tabs: each person sees the ones their role allows.
 
 * **Overview** (owners and managers): sales for today, 7 or 30 days against the period before, gross
   profit, a daily trend, best sellers, how customers paid, which tills are open and how much cash is in
@@ -205,7 +205,13 @@ The phone app has three tabs: each person sees the ones their role allows.
   tab shows a badge when something needs doing.
 * **Sell**: a till that fits in a pocket. The camera scans barcodes; it sells in USD or ZiG at the
   manager's rate, takes cash (into the phone's register), card or mobile money, and shows, prints or shares
-  the receipt (with the fiscal QR code when fiscalisation is on).
+  the receipt (with the fiscal QR code when fiscalisation is on). Tap a line to change the quantity, lower
+  the price or give a discount (with the discount permission). Choose a customer for their name on the
+  receipt, and sell **on account** to customers with credit. **Park** a sale to serve someone else and
+  resume it later. Tap the register's name for the **shift**: what should be in the drawer, cash in and out,
+  expenses paid from the drawer, and closing the shift counting each currency.
+* **Sales**: recent sales with their receipts; **return** items (back on the shelf, damaged or unsellable)
+  and refund them, or **void** a whole sale.
 * **Offline**: when the server cannot be reached (Wi-Fi down, power cut at the server), the Sell tab keeps
   working from a copy of the products kept on the phone (refreshed every minute while online). Sales are
   saved on the phone with their own receipt number ("Recorded offline: not a tax invoice") and sent by
@@ -213,7 +219,8 @@ The phone app has three tabs: each person sees the ones their role allows.
   app also opens offline, as the last person signed in. Offline sales are in the shop's own currency; cash
   goes to the register whose shift was open. A sale the server cannot accept (for example not enough
   stock) is kept for a manager under **Administration → Sync issues** on the desktop. Settings on the phone
-  shows what is waiting. Stock work and the Overview need a connection.
+  shows what is waiting. Offline sales keep the time they were made. Stock work, the Overview, sales
+  history, customers, parking and the shift screen need a connection.
 * **Stock**: work on the shop floor, all with the camera.
   * *Look up an item*: price, codes and stock at every location.
   * *Count stock*: each scan counts one, or type the number. The count is saved on the phone until it is
