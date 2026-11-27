@@ -11,6 +11,8 @@ export interface ClientOptions {
   fetchImpl?: typeof fetch;
   timeoutMs?: number;
   autoRefresh?: boolean;
+  /** See AuthOptions.resumeOffline. */
+  resumeOffline?: boolean;
 }
 
 export interface ChimpClient {
@@ -25,6 +27,7 @@ export function createClient(o: ClientOptions): ChimpClient {
     companyId: o.companyId,
     deviceLabel: o.deviceLabel,
     autoRefresh: o.autoRefresh,
+    resumeOffline: o.resumeOffline,
   });
   const http = new HttpClient({
     baseUrl: o.baseUrl,

@@ -1,12 +1,12 @@
-import { ApiError, payLabel, uuid, type PaymentMethod, type Sale } from '@chimppos/core';
+import { ApiError, NetworkError, payLabel, uuid, type PaymentMethod, type Sale, type SalePaymentInput } from '@chimppos/core';
 import { useEffect, useRef, useState } from 'react';
 import { KeyboardAvoidingView, Platform, ScrollView, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { METHODS, cashSuggestions, change, checkoutMessage, payProblem, payment } from '../lib/pay';
-import { useApi, useMoneyIn } from '../session';
+import { useApi, useCurrencies, useMoneyIn } from '../session';
 import { Banner, Button, Card, Field, Header, s } from '../ui';
 
-export function PayView({ total, currency, cashOpen, registerId, registerName, prepare, onBack, onPaid, onRateChanged }: {
+export function PayView({ total, currency, cashOpen, registerId, registerName, prepare, onBack, onPaid, onRateChanged, offline, onSaveOffline }: {
   total: string;
   currency: string;
   cashOpen: boolean;
@@ -16,9 +16,14 @@ export function PayView({ total, currency, cashOpen, registerId, registerName, p
   onBack: () => void;
   onPaid: (s: Sale) => void;
   onRateChanged: () => void;
+  /** no connection: the sale is saved on the phone instead */
+  offline: boolean;
+  /** keep the sale for sending later; `key` doubles as the checkout key, so a sale the server did complete is never recorded twice */
+  onSaveOffline: (payment: SalePaymentInput, key: string, draftId: number | null) => Promise<void>;
 }) {
   const api = useApi();
   const moneyIn = useMoneyIn();
+  const baseCurrency = useCurrencies().base;
   const money = (v: string | number) => moneyIn(v, currency);
   const [method, setMethod] = useState<PaymentMethod>(cashOpen ? 'cash' : 'card');
   const [tendered, setTendered] = useState('');
@@ -27,6 +32,9 @@ export function PayView({ total, currency, cashOpen, registerId, registerName, p
   const [busy, setBusy] = useState(false);
   // One key for this payment screen: pressing again after a lost response can never charge twice.
   const [key] = useState(uuid);
+  // the connection dropped during this payment: the cashier may keep the sale on the phone instead
+  const [lost, setLost] = useState(false);
+  const draftId = useRef<number | null>(null);
 
   // the total moves if the exchange rate changes while paying
   const first = useRef(total);
@@ -41,13 +49,27 @@ export function PayView({ total, currency, cashOpen, registerId, registerName, p
   const input = { method, total, tendered, reference, cashOpen };
   const due = change(input);
 
+  async function saveOffline() {
+    const problem = payProblem(input);
+    if (problem) return setError(problem);
+    setBusy(true);
+    setError(null);
+    try {
+      await onSaveOffline(payment(input), key, draftId.current);
+    } finally {
+      setBusy(false);
+    }
+  }
+
   async function confirm() {
+    if (offline) return saveOffline();
     const problem = payProblem(input);
     if (problem) return setError(problem);
     setBusy(true);
     setError(null);
     try {
       const draft = await prepare();
+      draftId.current = draft.id;
       const sale = await api.sales.checkout(draft.id, {
         expected_version: draft.version,
         idempotency_key: key,
@@ -58,6 +80,7 @@ export function PayView({ total, currency, cashOpen, registerId, registerName, p
       onPaid(sale);
     } catch (e) {
       if (e instanceof ApiError && e.code === 'EXCHANGE_RATE_CHANGED') onRateChanged();
+      if (e instanceof NetworkError && currency === baseCurrency) setLost(true);
       setError(checkoutMessage(e));
     } finally {
       setBusy(false);
@@ -73,7 +96,9 @@ export function PayView({ total, currency, cashOpen, registerId, registerName, p
             <Text style={s.muted}>To pay</Text>
             <Text style={[s.big, { fontSize: 40 }]} testID="pay-total">{money(total)}</Text>
           </View>
+          {offline && <Banner tone="warn" testID="pay-offline">Offline: this sale is saved on the phone and sent to the server when the connection is back.</Banner>}
           {error && <Banner tone="danger" testID="pay-error">{error}</Banner>}
+          {lost && !offline && <Button title="Save it on the phone instead" label="Save offline" onPress={() => void saveOffline()} />}
           <View style={[s.row, { flexWrap: 'wrap' }]} accessibilityRole="radiogroup" accessibilityLabel="Payment method">
             {METHODS.map((m) => (
               <Button key={m} title={payLabel(m)} pressed={method === m} style={{ flexGrow: 1, flexBasis: '45%' }} onPress={() => { setMethod(m); setError(null); }} />
@@ -100,7 +125,7 @@ export function PayView({ total, currency, cashOpen, registerId, registerName, p
               <Field label="Reference" value={reference} onChangeText={setReference} placeholder={method === 'card' ? 'Approval code' : 'Transaction code'} autoCapitalize="characters" hint="Optional: the code on the slip or message." />
             </Card>
           )}
-          <Button variant="primary" title="Complete sale" loading={busy} onPress={() => void confirm()} />
+          <Button variant="primary" title={offline ? 'Complete sale (offline)' : 'Complete sale'} label="Complete sale" loading={busy} onPress={() => void confirm()} />
         </ScrollView>
       </KeyboardAvoidingView>
     </SafeAreaView>

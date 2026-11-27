@@ -1,7 +1,7 @@
-import { errorMessage, type Api } from '@chimppos/core';
+import { NetworkError, errorMessage, type Api } from '@chimppos/core';
 import { matchCode, sellable, type Pick } from './cart';
 
-export type Lookup = { ok: true; pick: Pick } | { ok: false; message: string };
+export type Lookup = { ok: true; pick: Pick } | { ok: false; message: string; /** the server could not be reached */ network?: boolean };
 
 /** The one product a scanned or typed code names (barcode or SKU), or why there isn't one. */
 export async function findByCode(api: Api, code: string): Promise<Lookup> {
@@ -11,7 +11,7 @@ export async function findByCode(api: Api, code: string): Promise<Lookup> {
     if (pick) return { ok: true, pick };
     return { ok: false, message: page.items.length ? `More than one product matches “${code}”. Search for it instead.` : `No product has the code “${code}”.` };
   } catch (e) {
-    return { ok: false, message: errorMessage(e) };
+    return { ok: false, message: errorMessage(e), network: e instanceof NetworkError };
   }
 }
 

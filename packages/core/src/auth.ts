@@ -18,9 +18,16 @@ export interface AuthOptions {
   deviceLabel?: string;
   /** Refresh the access token shortly before it expires (default true). */
   autoRefresh?: boolean;
+  /**
+   * Keep working when the app starts without a connection (default false): the last signed-in user is
+   * remembered with the refresh token, and a restore that cannot reach the server signs that user back in
+   * with `offline: true`. Call restore() again once the server is reachable to get a fresh access token.
+   */
+  resumeOffline?: boolean;
 }
 
 const refreshKey = (companyId: string) => `refresh_token:${companyId}`;
+const userKey = (companyId: string) => `user:${companyId}`;
 
 /**
  * Holds the session: the short-lived access token lives in memory, the rotating refresh token in the
@@ -84,12 +91,23 @@ export class AuthManager {
       if (ok) await this.loadUser();
       else this.set({ status: 'signed_out', user: null, offline: false });
     } catch (e) {
-      if (e instanceof NetworkError) {
-        // Keep the stored token: the session may be fine, we just cannot tell right now.
-        this.set({ status: 'signed_out', user: null, offline: true });
+      if (!(e instanceof NetworkError)) throw e;
+      // Keep the stored token: the session may be fine, we just cannot tell right now.
+      const cached = this.opts.resumeOffline ? await this.cachedUser() : null;
+      if (cached && !cached.must_change_password) {
+        this.set({ status: 'signed_in', user: cached, mustChangePassword: false, offline: true });
       } else {
-        throw e;
+        this.set({ status: 'signed_out', user: null, offline: true });
       }
+    }
+  }
+
+  private async cachedUser(): Promise<MeUser | null> {
+    try {
+      const raw = await this.store.get(userKey(this.opts.companyId));
+      return raw ? (JSON.parse(raw) as MeUser) : null;
+    } catch {
+      return null;
     }
   }
 
@@ -198,6 +216,7 @@ export class AuthManager {
 
   private async loadUser(): Promise<void> {
     const me = await this.http.get<MeUser>('/auth/me');
+    if (this.opts.resumeOffline) await this.store.set(userKey(this.opts.companyId), JSON.stringify(me));
     this.set({ status: 'signed_in', user: me, mustChangePassword: me.must_change_password, offline: false });
   }
 
@@ -211,7 +230,8 @@ export class AuthManager {
     this.timer = null;
     this.access = null;
     await this.store.delete(refreshKey(this.opts.companyId));
-    this.set({ status: 'signed_out', user: null, mustChangePassword: false });
+    await this.store.delete(userKey(this.opts.companyId));
+    this.set({ status: 'signed_out', user: null, mustChangePassword: false, offline: false });
   }
 
   /** Test hook: simulate an expired access token. */

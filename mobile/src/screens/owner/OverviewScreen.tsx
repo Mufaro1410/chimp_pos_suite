@@ -9,7 +9,7 @@ import { Pressable, RefreshControl, ScrollView, StyleSheet, Text, View } from 'r
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { TrendChart } from '../../components/TrendChart';
 import { PERIODS, alertList, bars, change, previousRange, range, type Alert, type Period } from '../../lib/owner';
-import { useApi, useMoneyIn, useShop } from '../../session';
+import { useApi, useMoneyIn, useOffline, useShop } from '../../session';
 import { Banner, Button, C, Card, Header, Loading, s } from '../../ui';
 import { SaleDetail } from './SaleDetail';
 
@@ -25,6 +25,7 @@ export function OverviewScreen({ tabs, onSettings, active, onUrgent }: {
   const api = useApi();
   const shop = useShop();
   const moneyIn = useMoneyIn();
+  const off = useOffline();
   const [period, setPeriod] = useState<Period>('today');
   const [openSale, setOpenSale] = useState<number | null>(null);
   const live = { refetchInterval: active ? EVERY_MINUTE : (false as const) };
@@ -50,13 +51,12 @@ export function OverviewScreen({ tabs, onSettings, active, onUrgent }: {
   const urgent = alerts.filter((a) => a.tone !== 'info').length;
   useEffect(() => onUrgent(urgent), [urgent, onUrgent]);
 
+  const all = [dash, summary, before, trend, profit, best, methods, tills, alertsQ];
   // back on screen: bring everything up to date at once
   useEffect(() => {
-    if (active) for (const q of [dash, alertsQ, tills]) void q.refetch();
+    if (active) for (const q of all) if (q.isEnabled) void q.refetch();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [active]);
-
-  const all = [dash, summary, before, trend, profit, best, methods, tills, alertsQ];
   const refreshing = all.some((q) => q.isRefetching && !q.isPending);
   const failed = all.find((q) => q.isError);
 
@@ -74,12 +74,13 @@ export function OverviewScreen({ tabs, onSettings, active, onUrgent }: {
   return (
     <SafeAreaView style={s.screen} edges={['top', 'bottom']}>
       <Header title={shop?.name ?? 'Overview'} left={<Button small variant="ghost" title="Settings" onPress={onSettings} />} />
-      {!dash.data && dash.isPending ? <Loading /> : (
+      {!dash.data && dash.isPending ? (off.online ? <Loading /> : <View style={s.pad}><Banner tone="warn">Offline: the overview needs a connection.</Banner></View>) : (
         <ScrollView
           contentContainerStyle={s.pad}
           refreshControl={<RefreshControl refreshing={refreshing} onRefresh={() => { for (const q of all) void q.refetch(); }} />}
         >
-          {failed && <Banner tone="danger">{errorMessage(failed.error)}</Banner>}
+          {!off.online ? <Banner tone="warn" testID="overview-offline">Offline: these figures are from {dash.dataUpdatedAt ? new Date(dash.dataUpdatedAt).toLocaleTimeString(undefined, { hour: '2-digit', minute: '2-digit' }) : 'earlier'} and update when the connection is back.</Banner>
+            : failed && <Banner tone="danger">{errorMessage(failed.error)}</Banner>}
           <View style={s.row} accessibilityRole="radiogroup" accessibilityLabel="Period">
             {PERIODS.map((p) => <Button key={p.id} small style={{ flex: 1 }} title={p.title} pressed={period === p.id} onPress={() => setPeriod(p.id)} />)}
           </View>

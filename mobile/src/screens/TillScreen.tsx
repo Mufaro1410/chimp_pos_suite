@@ -2,18 +2,20 @@
  * The phone till: find or scan products, adjust quantities, choose the currency, take payment.
  * Pricing, VAT and rounding follow the server exactly (see lib/cart.ts); the server has the final word.
  */
-import { P, convertPrice, d, errorMessage, rateText, type Sale } from '@chimppos/core';
+import { P, convertPrice, d, errorMessage, formatDateTime, offlineReceipt, rateText, type ReceiptDoc, type Sale, type SalePaymentInput } from '@chimppos/core';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { FlatList, KeyboardAvoidingView, Platform, Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { Scanner, type ScanFeedback } from '../components/Scanner';
 import { addLine, lineTotal, reprice, saleItems, sellable, setQty, step, totals, validQty, type Line, type Pick } from '../lib/cart';
-import { findByCode, pickName } from '../lib/lookup';
+import { findByCode, pickName, type Lookup } from '../lib/lookup';
+import { findLocal, search as searchLocal } from '../offline/catalog';
 import { useTill, useUnits } from '../lib/till';
-import { useApi, useAuth, useCurrencies, useMoneyIn, useShop, useTaxSetup } from '../session';
+import { useApi, useAuth, useCurrencies, useMoneyIn, useOffline, useShop, useTaxSetup } from '../session';
 import { Banner, Button, C, Header, s } from '../ui';
 import { DoneView } from './DoneView';
+import { OfflineDoneView } from './OfflineDoneView';
 import { PayView } from './PayView';
 
 interface Draft { id: number; version: number }
@@ -31,6 +33,9 @@ export function TillScreen({ onSettings, tabs }: { onSettings: () => void; tabs?
   const cur = useCurrencies();
   const till = useTill();
   const allowsDecimal = useUnits();
+  const off = useOffline();
+  const { user } = useAuth();
+  const offline = !off.online;
 
   const [currency, setCurrency] = useState<string | null>(null);
   const rate = cur.rateOf(currency);
@@ -45,6 +50,7 @@ export function TillScreen({ onSettings, tabs }: { onSettings: () => void; tabs?
   const [term, setTerm] = useState('');
   const [view, setView] = useState<'cart' | 'scan' | 'pay'>('cart');
   const [done, setDone] = useState<Sale | null>(null);
+  const [offlineDone, setOfflineDone] = useState<{ number: string; change: string | null; doc: ReceiptDoc } | null>(null);
   const [notice, setNotice] = useState<{ tone: 'info' | 'danger' | 'success'; text: string } | null>(null);
 
   // search as you type, a moment after typing stops
@@ -54,11 +60,13 @@ export function TillScreen({ onSettings, tabs }: { onSettings: () => void; tabs?
   }, [search]);
   const results = useQuery({
     queryKey: ['till-products', term],
-    enabled: term.length > 0,
+    enabled: term.length > 0 && !offline,
     queryFn: ({ signal }) => api.products.page({ search: term, pageSize: 30, signal }),
     staleTime: 30_000,
   });
-  const picks = sellable(results.data?.items ?? []);
+  // offline: search the copy kept on the phone
+  const localPicks = useMemo(() => (offline && term ? searchLocal(off.engine.products(), term) : []), [offline, term, off.engine, off.catalogAt]);
+  const picks = offline ? localPicks : sellable(results.data?.items ?? []);
 
   const t = totals(lines, tax);
 
@@ -68,7 +76,12 @@ export function TillScreen({ onSettings, tabs }: { onSettings: () => void; tabs?
 
   /** A scanned or typed code: look it up and add the one product it names. */
   async function addCode(code: string): Promise<ScanFeedback> {
-    const found = await findByCode(api, code);
+    let found: Lookup = offline ? { ok: false, message: '', network: true } : await findByCode(api, code);
+    if (!found.ok && found.network) {
+      off.engine.markOffline();
+      const local = findLocal(off.engine.products(), code);
+      found = local ? { ok: true, pick: local } : { ok: false, message: off.catalogAt ? `No product has the code “${code}” in the copy on this phone.` : 'Offline, and this phone has no copy of the products yet.' };
+    }
     if (!found.ok) return found;
     const pick = found.pick;
     const next = addLine(linesRef.current, pick, rate ?? '1', allowsDecimal(pick.v.unit_id));
@@ -96,6 +109,16 @@ export function TillScreen({ onSettings, tabs }: { onSettings: () => void; tabs?
     setLines((ls) => reprice(ls, r));
   }
 
+  // No connection: offline sales are in the shop's own currency (the server takes no rates offline).
+  useEffect(() => {
+    if (offline && currency) {
+      setCurrency(null);
+      setLines((ls) => reprice(ls, '1'));
+      setNotice({ tone: 'info', text: `Offline: sales are in ${cur.base} until the connection is back.` });
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [offline]);
+
   // A manager set a new rate (or stopped accepting the currency) while this sale is open: re-price.
   const lastRate = useRef(rate);
   useEffect(() => {
@@ -122,6 +145,37 @@ export function TillScreen({ onSettings, tabs }: { onSettings: () => void; tabs?
     return next;
   }
 
+  /** Keeps a paid sale on the phone; it is sent when the server can be reached. */
+  async function saveOffline(pay: SalePaymentInput, key: string, draftId: number | null) {
+    if (!till.locationId || !user) return;
+    const number = await off.engine.nextNumber();
+    const at = new Date().toISOString();
+    const cash = pay.payment_method === 'cash';
+    const changeDue = d(pay.tendered_amount ?? pay.amount).minus(d(pay.amount));
+    await off.engine.record({
+      client_op_id: key, op_type: 'sale.checkout', client_created_at: at,
+      payload: {
+        location_id: till.locationId, register_id: cash ? till.register?.id ?? null : null, customer_id: null,
+        notes: `Sold offline: receipt ${number}`, items: saleItems(lines), payments: [pay],
+      },
+      user_id: user.user_id, user_name: user.name, local_number: number, total: t.total.toFixed(2), currency: cur.base,
+      draft_sale_id: draftId, status: 'pending', attempts: 0,
+    });
+    const doc = offlineReceipt({
+      shop: { name: shop?.name ?? '', currency: cur.base, locale: shop?.locale?.replace('_', '-') }, number, at, cashier: user.name,
+      lines: lines.map((l) => ({ name: `${l.name}${l.variantName && l.variantName !== 'Default' ? ` ${l.variantName}` : ''}`, quantity: l.qty, unitPrice: l.unitPrice, total: lineTotal(l).toFixed(2) })),
+      total: t.total.toFixed(2), vat: tax.vatRegistered ? { inclusive: tax.inclusive, amount: t.tax.toFixed(4) } : null,
+      payment: { method: pay.payment_method, amount: pay.amount, tendered: pay.tendered_amount ?? pay.amount, change: changeDue.toFixed(2), reference: pay.reference },
+    });
+    setLines([]);
+    setDraft(null);
+    setCurrency(null);
+    setSearch('');
+    setNotice(null);
+    setView('cart');
+    setOfflineDone({ number, change: cash && changeDue.gt(0) ? money(changeDue.toFixed(2)) : null, doc });
+  }
+
   function clear() {
     // a sale already sent to the server but not paid would otherwise sit there as a draft
     if (draft && can(P.salesCancel)) void api.sales.cancel(draft.id).catch(() => undefined);
@@ -134,6 +188,9 @@ export function TillScreen({ onSettings, tabs }: { onSettings: () => void; tabs?
 
   if (done) {
     return <DoneView sale={done} onNewSale={() => setDone(null)} />;
+  }
+  if (offlineDone) {
+    return <OfflineDoneView {...offlineDone} onNewSale={() => setOfflineDone(null)} />;
   }
 
   if (view === 'scan') {
@@ -159,6 +216,8 @@ export function TillScreen({ onSettings, tabs }: { onSettings: () => void; tabs?
         prepare={saveDraft}
         onBack={() => setView('cart')}
         onRateChanged={() => void qc.invalidateQueries({ queryKey: ['currencies'] })}
+        offline={offline}
+        onSaveOffline={saveOffline}
         onPaid={(sale) => {
           for (const k of AFTER_SALE) void qc.invalidateQueries({ queryKey: [k] });
           setLines([]);
@@ -174,6 +233,8 @@ export function TillScreen({ onSettings, tabs }: { onSettings: () => void; tabs?
   }
 
   const searching = search.trim().length > 0;
+  const waiting = off.outbox.filter((o) => o.status === 'pending').length;
+  const stuck = off.outbox.filter((o) => o.status === 'rejected').length;
   const canSell = can(P.salesCreate) && can(P.salesCheckout);
 
   return (
@@ -182,9 +243,13 @@ export function TillScreen({ onSettings, tabs }: { onSettings: () => void; tabs?
         title={shop?.name ?? 'Sell'}
         left={<Button small variant="ghost" title="Settings" onPress={onSettings} />}
         right={
-          <Text style={[st.pill, till.cashOpen ? st.pillOpen : st.pillClosed]} testID="shift-status" numberOfLines={1}>
-            {till.register ? (till.cashOpen ? `${till.register.name} open` : `${till.register.name} closed`) : 'No register'}
-          </Text>
+          offline ? (
+            <Text style={[st.pill, st.pillOffline]} testID="offline-status" numberOfLines={1}>Offline{waiting ? ` · ${waiting}` : ''}</Text>
+          ) : (
+            <Text style={[st.pill, till.cashOpen ? st.pillOpen : st.pillClosed]} testID="shift-status" numberOfLines={1}>
+              {till.register ? (till.cashOpen ? `${till.register.name} open` : `${till.register.name} closed`) : 'No register'}
+            </Text>
+          )
         }
       />
       <KeyboardAvoidingView style={{ flex: 1 }} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
@@ -193,7 +258,7 @@ export function TillScreen({ onSettings, tabs }: { onSettings: () => void; tabs?
             <View style={s.spread}>
               <View style={s.row} accessibilityRole="radiogroup" accessibilityLabel="Sale currency">
                 {[cur.base, ...cur.sellable.map((c) => c.currency_code)].map((code) => (
-                  <Button key={code} small title={code} pressed={saleCurrency === code} onPress={() => switchCurrency(code)} />
+                  <Button key={code} small title={code} pressed={saleCurrency === code} disabled={offline && code !== cur.base} onPress={() => switchCurrency(code)} />
                 ))}
               </View>
               {currency && rate ? <Text style={s.muted} testID="sale-rate">{rateText(cur.base, currency, rate)}</Text> : null}
@@ -214,6 +279,15 @@ export function TillScreen({ onSettings, tabs }: { onSettings: () => void; tabs?
             />
             <Button variant="primary" title="Scan" label="Scan barcodes" onPress={() => setView('scan')} />
           </View>
+          {offline && (
+            <Banner tone="warn" testID="offline-banner">
+              {off.catalogAt
+                ? `Offline: selling from the copy on this phone (updated ${formatDateTime(off.catalogAt)}). Sales are sent when the connection is back${waiting ? `; ${waiting} waiting` : ''}.`
+                : 'Offline, and this phone has no copy of the products yet. Connect once to download them.'}
+            </Banner>
+          )}
+          {!offline && waiting > 0 && <Banner tone="info" testID="sending-banner">Sending {waiting} sale{waiting === 1 ? '' : 's'} made offline…</Banner>}
+          {stuck > 0 && <Banner tone="danger">{stuck} offline sale{stuck === 1 ? ' was' : 's were'} not accepted by the server. See Settings.</Banner>}
           {!till.register && can(P.cashView) && <Banner tone="info">To take cash, choose this phone’s register in Settings.</Banner>}
           {till.register && !till.session.isPending && !till.cashOpen && <Banner tone="info">{till.register.name} is closed: card and mobile money still work. Open the shift in Settings to take cash.</Banner>}
           {notice && <Banner tone={notice.tone}>{notice.text}</Banner>}
@@ -226,7 +300,7 @@ export function TillScreen({ onSettings, tabs }: { onSettings: () => void; tabs?
             data={picks}
             keyExtractor={(x) => String(x.v.id)}
             accessibilityLabel="Products"
-            ListEmptyComponent={<Text style={[s.muted, { padding: 16 }]}>{results.isFetching || term !== search.trim() ? 'Searching…' : results.isError ? errorMessage(results.error) : 'No matching products.'}</Text>}
+            ListEmptyComponent={<Text style={[s.muted, { padding: 16 }]}>{term !== search.trim() || (!offline && results.isFetching) ? 'Searching…' : !offline && results.isError ? errorMessage(results.error) : 'No matching products.'}</Text>}
             renderItem={({ item }) => (
               <Pressable
                 style={({ pressed }) => [st.result, pressed && { backgroundColor: C.primarySoft }]}
@@ -322,6 +396,7 @@ const st = StyleSheet.create({
   pill: { fontSize: 12, fontWeight: '600', paddingHorizontal: 8, paddingVertical: 4, borderRadius: 999, overflow: 'hidden' },
   pillOpen: { backgroundColor: C.successSoft, color: C.success },
   pillClosed: { backgroundColor: C.warnSoft, color: C.warn },
+  pillOffline: { backgroundColor: C.dangerSoft, color: C.danger },
   result: { flexDirection: 'row', alignItems: 'center', gap: 12, paddingHorizontal: 16, paddingVertical: 12, borderBottomWidth: 1, borderBottomColor: C.border, backgroundColor: C.surface },
   line: { backgroundColor: C.surface, borderRadius: 12, borderWidth: 1, borderColor: C.border, padding: 12, gap: 8 },
   qty: { width: 64, minHeight: 36, textAlign: 'center', paddingHorizontal: 4 },

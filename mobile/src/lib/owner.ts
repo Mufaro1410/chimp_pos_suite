@@ -142,7 +142,7 @@ export function alertList(a: AlertsReport, money: (v: Numeric, currency?: string
     });
   }
   if (a.sync_rejected) {
-    out.push({ key: 'sync', tone: 'warn', title: `${plural(a.sync_rejected, 'offline sale or entry', 'offline sales or entries')} need a decision`, lines: ['See Administration → Sync issues on the desktop app.'] });
+    out.push({ key: 'sync', tone: 'warn', title: a.sync_rejected === 1 ? '1 offline sale or entry needs a decision' : `${a.sync_rejected} offline sales or entries need a decision`, lines: ['See Administration → Sync issues on the desktop app.'] });
   }
   const rank: Record<Tone, number> = { danger: 0, warn: 1, info: 2 };
   return out.sort((x, y) => rank[x.tone] - rank[y.tone]);

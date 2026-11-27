@@ -146,6 +146,51 @@ export function saleReceipt({ sale, shop, customerName, cashier, fiscal }: SaleR
   return { testId: 'receipt', blocks: b };
 }
 
+export interface OfflineReceiptInput {
+  shop: ReceiptShop;
+  /** the phone's own number, e.g. "P3-0007": the server gives the sale its real number on sync */
+  number: string;
+  at: string;
+  cashier?: string | null;
+  lines: { name: string; quantity: string; unitPrice: string; total: string }[];
+  total: string;
+  /** VAT in the total (inclusive pricing) or added to it */
+  vat?: { inclusive: boolean; amount: string } | null;
+  payment: { method: string; amount: string; tendered: string; change: string; reference?: string | null };
+}
+
+/**
+ * The receipt for a sale made without a connection. It says so plainly: the server records the sale
+ * (and issues any fiscal tax invoice) when the phone is back online.
+ */
+export function offlineReceipt(r: OfflineReceiptInput): ReceiptDoc {
+  const money = (v: string | number) => fmt(v, r.shop.currency, r.shop.locale);
+  const b: ReceiptBlock[] = [
+    center(r.shop.name, { big: true }),
+    { t: 'banner', lines: ['RECORDED OFFLINE', 'Not a tax invoice', 'Ask for the tax invoice later if you need one'] },
+    center(`Receipt ${r.number}`, { testId: 'offline-number' }),
+    center(formatDateTime(r.at)),
+  ];
+  if (r.cashier) b.push(center(`Served by ${r.cashier}`));
+  b.push(rule);
+  for (const l of r.lines) {
+    b.push(text(l.name));
+    b.push(pair(`${formatQty(l.quantity)} × ${money(l.unitPrice)}`, money(l.total)));
+  }
+  b.push(rule);
+  const vat = r.vat && d(r.vat.amount).gt(0) ? r.vat : null;
+  if (vat && !vat.inclusive) b.push(pair('VAT', money(vat.amount)));
+  b.push(pair('TOTAL', money(r.total), { big: true }));
+  if (vat && vat.inclusive) b.push(pair('includes VAT', money(d(vat.amount).toDecimalPlaces(2).toFixed())));
+  b.push(rule);
+  const p = r.payment;
+  b.push(pair(`${payLabel(p.method)}${d(p.tendered).gt(d(p.amount)) ? ` (tendered ${money(p.tendered)})` : ''}`, money(p.amount)));
+  if (p.reference) b.push(pair('Reference', p.reference));
+  if (d(p.change).gt(0)) b.push(pair('Change', money(p.change)));
+  b.push(rule, center('Thank you!'));
+  return { testId: 'receipt', blocks: b };
+}
+
 /** A fiscal credit note (return or void), from the fiscal document alone. */
 export function creditNote(doc: FiscalDocument, shop: ReceiptShop): ReceiptDoc {
   const money = (v: string | number) => fmt(v, doc.currency || shop.currency, shop.locale);

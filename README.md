@@ -206,6 +206,14 @@ The phone app has three tabs: each person sees the ones their role allows.
 * **Sell**: a till that fits in a pocket. The camera scans barcodes; it sells in USD or ZiG at the
   manager's rate, takes cash (into the phone's register), card or mobile money, and shows, prints or shares
   the receipt (with the fiscal QR code when fiscalisation is on).
+* **Offline**: when the server cannot be reached (Wi-Fi down, power cut at the server), the Sell tab keeps
+  working from a copy of the products kept on the phone (refreshed every minute while online). Sales are
+  saved on the phone with their own receipt number ("Recorded offline: not a tax invoice") and sent by
+  themselves when the connection is back; the server then records them and issues any fiscal receipt. The
+  app also opens offline, as the last person signed in. Offline sales are in the shop's own currency; cash
+  goes to the register whose shift was open. A sale the server cannot accept (for example not enough
+  stock) is kept for a manager under **Administration → Sync issues** on the desktop. Settings on the phone
+  shows what is waiting. Stock work and the Overview need a connection.
 * **Stock**: work on the shop floor, all with the camera.
   * *Look up an item*: price, codes and stock at every location.
   * *Count stock*: each scan counts one, or type the number. The count is saved on the phone until it is

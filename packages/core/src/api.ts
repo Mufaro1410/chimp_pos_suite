@@ -2,7 +2,7 @@ import { ApiError, HttpClient, type Query } from './http';
 import { fetchPage } from './pagination';
 import { uuid } from './uuid';
 import type {
-  AccountBalance, AdjustmentType, AlertsReport, StockCount, StockCountLineInput, StockCountSummary, AuditEntry, CashRegister, Category, Company, Customer, DashboardReport,
+  AccountBalance, AdjustmentType, AlertsReport, SyncBootstrap, SyncPullPage, SyncPushOperation, SyncPushResult, StockCount, StockCountLineInput, StockCountSummary, AuditEntry, CashRegister, Category, Company, Customer, DashboardReport,
   Dec, Expense, Location, Page, Permission, Product, ProductInput, PurchaseOrder, Role, Sale,
   SalesSummaryReport, StatementLine, StockMovement, StockRow, Supplier, Unit, UserRow, Variant, VariantInput,
   OutstandingSale, CustomerInput, SupplierInput, PartyPaymentInput, PostingResult, PaymentDetail, SupplierInvoice,
@@ -298,6 +298,13 @@ export function createApi(http: HttpClient) {
     },
 
     sync: {
+      bootstrap: () => http.get<SyncBootstrap>('/sync/bootstrap'),
+      /** One page of an entity's change feed; pass the saved cursor (none = from the start). */
+      pull: <T = Record<string, unknown>>(entity: string, cursor?: string | null, limit = 1000) =>
+        http.get<SyncPullPage<T>>(`/sync/pull/${entity}`, { cursor: cursor ?? undefined, limit }),
+      /** Up to max_operations_per_push operations, in the order they happened. Safe to resend unchanged. */
+      push: (deviceId: string, operations: SyncPushOperation[]) =>
+        http.post<{ results: SyncPushResult[]; server_time: string }>('/sync/push', { device_id: deviceId, operations }),
       operations: (a: PageArgs & { status?: string }) =>
         fetchPage<SyncOperation>(http, '/sync/operations', { status: a.status }, ...pg(a)),
       retry: (id: number, runAsReviewer = false) =>

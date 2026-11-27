@@ -27,6 +27,12 @@ const T = { timeout: 10000 };
 const results = [];
 const pageErrors = [];
 let page;
+let ctx;
+// Cutting the phone off from the server (the app itself stays loaded): every request to the API fails
+// the way a dropped Wi-Fi does.
+const API_ROUTE = new RegExp(`^${API.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}/`);
+const goOffline = () => ctx.route(API_ROUTE, (route) => route.abort('internetdisconnected'));
+const goOnline = () => ctx.unroute(API_ROUTE);
 
 async function step(name, fn) {
   const t0 = Date.now();
@@ -122,6 +128,7 @@ async function phone(video, preset) {
     window.print = () => { const top = window.top; top.__printed = [...(top.__printed ?? []), document.body?.innerText ?? '']; };
   });
   page = await context.newPage();
+  ctx = context;
   page.setDefaultTimeout(10000);
   page.on('pageerror', (e) => pageErrors.push(`pageerror: ${e.message}`));
   page.on('console', (m) => { if (m.type() === 'error' && !/Failed to load resource|net::ERR|status of 4\d\d/.test(m.text())) pageErrors.push(`console.error: ${m.text()}`); });
@@ -506,6 +513,133 @@ await step('send stock: availability is checked, then moved in one step', async 
   await button('Back').click();
   await page.getByRole('tab', { name: 'Sell' }).click();
   await page.getByText('The cart is empty').waitFor(T);
+});
+
+section('Offline selling');
+// Settings → the "send now" button (its words depend on whether the phone thinks it is online)
+const syncNow = () => page.getByRole('button', { name: /^(Send and update now|Try to connect now)$/ }).click();
+let offlineBefore;
+await step('the phone keeps a copy of the products for offline selling', async () => {
+  await page.getByRole('tab', { name: 'Sell' }).click();
+  await button('Settings').click();
+  await page.getByTestId('offline-copy').getByText(/\d+ products on this phone, updated/).waitFor({ timeout: 30000 });
+  await page.getByTestId('offline-status-line').getByText('Online · nothing waiting').waitFor(T);
+  await button('Back').click();
+  offlineBefore = { bread: await stockOf(bread.id), sales: (await api('/sales?status=completed&limit=100', { token })).length };
+});
+let regSession;
+await step('when the server cannot be reached, the till sells from the copy: scan, search, cash with change', async () => {
+  // the shift must be open (it was, on Phone Till) before the connection goes
+  const regs = await api('/cash-registers', { token });
+  regSession = await api(`/cash-registers/${regs[0].id}/sessions/open`, { token });
+  await goOffline();
+  await page.getByRole('textbox', { name: 'Find a product' }).fill('brea');
+  await page.getByTestId('offline-banner').getByText(/Offline: selling from the copy on this phone/).waitFor({ timeout: 20000 });
+  await page.getByTestId('offline-status').getByText('Offline').waitFor(T);
+  await page.getByRole('button', { name: 'Add Bread Default' }).click();
+  await button('Scan barcodes').click();
+  await page.getByTestId('scan-feedback').getByText(/Added Bread\. 2 items/).waitFor({ timeout: 20000 });
+  await button('Close scanner').click();
+  await total().getByText(/2\.20/).waitFor(T);
+  if (!(await button('ZWG').isDisabled())) throw new Error('ZiG should be off while offline');
+  await shot('M19-offline-till');
+  await button('Charge').click();
+  await page.getByTestId('pay-offline').waitFor(T);
+  await button('Cash given 5.00').click();
+  await button('Complete sale').click();
+  await page.getByTestId('offline-saved').waitFor(T);
+  await page.getByTestId('change-due').getByText(/2\.80/).waitFor(T);
+  await page.getByTestId('receipt').getByText('RECORDED OFFLINE').waitFor(T);
+  await page.getByTestId('offline-number').getByText(/^Receipt [A-Z0-9]{3}-0001$/).waitFor(T);
+  await shot('M20-offline-receipt');
+  await button('New sale').click();
+});
+await step('a second offline sale (card); the app restarts without a connection and carries on', async () => {
+  await page.getByRole('textbox', { name: 'Find a product' }).fill(`SUG-${sfx}`);
+  await page.getByRole('textbox', { name: 'Find a product' }).press('Enter');
+  await total().getByText(/2\.35/).waitFor(T);
+  await button('Charge').click();
+  await button('Card').click();
+  await button('Complete sale').click();
+  await page.getByTestId('offline-saved').waitFor(T);
+  await button('New sale').click();
+  await page.reload();
+  await page.getByRole('tab', { name: 'Sell' }).click();
+  await page.getByTestId('offline-status').getByText('Offline · 2').waitFor({ timeout: 20000 });
+  await page.getByText('The cart is empty').waitFor(T);
+  await button('Settings').click();
+  await page.getByTestId('offline-status-line').getByText('Offline · 2 sales waiting to be sent').waitFor(T);
+  await page.getByText(/2 sales made offline are still on this phone/).waitFor(T);
+  await page.getByTestId('shift-offline').getByText(/Phone Till was open when last checked/).waitFor(T);
+  await shot('M21-offline-settings');
+  await button('Back').click();
+  expectEq((await api('/sales?status=completed&limit=100', { token })).length, offlineBefore.sales, 'nothing reached the server yet');
+});
+await step('back online, the sales are sent and recorded on the server', async () => {
+  await goOnline();
+  await button('Settings').click();
+  await syncNow();
+  await page.getByTestId('offline-status-line').getByText(/^Online.*nothing waiting/).waitFor({ timeout: 30000 });
+  await button('Back').click();
+  const sales = await api('/sales?status=completed&limit=100', { token });
+  expectEq(sales.length, offlineBefore.sales + 2, 'two more sales on the server');
+  const offlineSales = sales.filter((x) => /Sold offline: receipt/.test(x.notes ?? ''));
+  expectEq(offlineSales.length, 2, 'marked as sold offline');
+  const cashSale = offlineSales.find((x) => x.payments[0].payment_method === 'cash');
+  expectEq(Number(cashSale.total_amount).toFixed(2), '2.20', 'cash sale total');
+  expectEq(Number(cashSale.payments[0].change_given).toFixed(2), '2.80', 'change recorded');
+  expectEq(Number(await stockOf(bread.id)), Number(offlineBefore.bread) - 2, 'bread stock went down');
+  const summary = await api(`/cash-sessions/${regSession.id}/summary`, { token });
+  if (Number(summary.cash_sales) < 2.2) throw new Error(`cash sale not in the shift: ${summary.cash_sales}`);
+});
+await step('a sale the server cannot accept is kept for a manager, not lost', async () => {
+  await goOffline();
+  await page.getByRole('textbox', { name: 'Find a product' }).fill(`OIL-${sfx}`);
+  await page.getByRole('textbox', { name: 'Find a product' }).press('Enter');
+  await page.getByTestId('offline-status').waitFor({ timeout: 20000 });
+  await page.getByLabel('Quantity of Cooking Oil').fill('999');
+  await button('Charge').click();
+  await button('Card').click();
+  await button('Complete sale').click();
+  await page.getByTestId('offline-saved').waitFor(T);
+  await button('New sale').click();
+  await goOnline();
+  await button('Settings').click();
+  await syncNow();
+  await page.getByTestId('offline-rejected').getByText(/Not enough|stock/i).first().waitFor({ timeout: 30000 });
+  const ops = await api('/sync/operations?status=rejected', { token });
+  const list = Array.isArray(ops) ? ops : ops.items;
+  expectEq(list.length, 1, 'one rejected operation on the server for a manager');
+  expectEq(list[0].error_code, 'INSUFFICIENT_STOCK', 'its reason');
+  await shot('M22-offline-rejected');
+  await button('Clear these from this phone').click();
+  await page.getByTestId('offline-rejected').waitFor({ state: 'detached', timeout: 5000 });
+  await button('Back').click();
+});
+await step('the connection drops during payment: saved on the phone, sent later, never charged twice', async () => {
+  const drafts = async () => { const r = await api('/sales?status=draft&limit=100', { token }); return (Array.isArray(r) ? r : r.items).length; };
+  const draftsBefore = await drafts();
+  const salesBefore = (await api('/sales?status=completed&limit=100', { token })).length;
+  await page.getByRole('textbox', { name: 'Find a product' }).fill(`SUG-${sfx}`);
+  await page.getByRole('textbox', { name: 'Find a product' }).press('Enter');
+  await page.getByTestId('cart-line').waitFor(T);
+  await button('Charge').click();
+  await button('Card').click();
+  // the sale is created on the server, then the line drops just as it is paid
+  const CHECKOUT = /\/api\/v1\/sales\/\d+\/checkout$/;
+  await ctx.route(CHECKOUT, (route) => route.abort('internetdisconnected'));
+  await button('Complete sale').click();
+  await button('Save offline').click();
+  await page.getByTestId('offline-saved').waitFor(T);
+  await button('New sale').click();
+  await ctx.unroute(CHECKOUT);
+  await button('Settings').click();
+  await syncNow();
+  await page.getByTestId('offline-status-line').getByText(/^Online.*nothing waiting/).waitFor({ timeout: 30000 });
+  await button('Back').click();
+  expectEq((await api('/sales?status=completed&limit=100', { token })).length, salesBefore + 1, 'exactly one sale');
+  await wait(1000);
+  expectEq(await drafts(), draftsBefore, 'the half-finished draft was cancelled');
 });
 
 section('Owner overview');

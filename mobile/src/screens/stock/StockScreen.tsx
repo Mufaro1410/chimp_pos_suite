@@ -6,8 +6,8 @@ import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { Choice } from '../../components/StockUi';
 import { useTill } from '../../lib/till';
-import { useApi, useAuth } from '../../session';
-import { Button, C, Header, s } from '../../ui';
+import { useApi, useAuth, useOffline } from '../../session';
+import { Banner, Button, C, Header, s } from '../../ui';
 import { CountScreen } from './CountScreen';
 import { LookupScreen } from './LookupScreen';
 import { OrdersScreen } from './OrdersScreen';
@@ -19,9 +19,10 @@ export function StockScreen({ tabs, onSettings, active }: { tabs: ReactNode; onS
   const api = useApi();
   const { can } = useAuth();
   const till = useTill();
+  const off = useOffline();
   const [route, setRoute] = useState<Route>('home');
   const [chosen, setChosen] = useState<number | null>(null);
-  const locations = (till.locations.data ?? []).filter((l) => l.is_active);
+  const locations = till.locationList.filter((l) => l.is_active);
   const locationId = chosen ?? till.locationId;
   const location = locations.find((l) => l.id === locationId) ?? null;
 
@@ -59,6 +60,7 @@ export function StockScreen({ tabs, onSettings, active }: { tabs: ReactNode; onS
     <SafeAreaView style={s.screen} edges={['top', 'bottom']}>
       <Header title="Stock" left={<Button small variant="ghost" title="Settings" onPress={onSettings} />} />
       <ScrollView contentContainerStyle={s.pad}>
+        {!off.online && <Banner tone="warn" testID="stock-offline">Offline: stock work needs a connection. Selling still works.</Banner>}
         {locations.length > 1 ? (
           <Choice label="Working at" options={locations.map((l) => ({ id: l.id, name: l.name }))} value={locationId} onChange={setChosen} />
         ) : (

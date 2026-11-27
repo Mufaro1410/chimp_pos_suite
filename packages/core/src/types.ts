@@ -899,6 +899,43 @@ export interface ShopInput {
 
 /* ============================================================================ sync */
 
+export interface SyncBootstrap {
+  server_time: string;
+  company: { id: string; name: string; timezone: string; default_currency: string };
+  units: { id: number; code: string; name: string; symbol: string | null; allows_decimal: boolean }[];
+  permissions: string[];
+  entities: string[];
+  operation_types: string[];
+  max_operations_per_push: number;
+}
+
+export interface SyncPullPage<T = Record<string, unknown>> {
+  entity: string;
+  items: T[];
+  next_cursor: string;
+  has_more: boolean;
+  server_time: string;
+}
+
+export type SyncOpType = 'sale.checkout' | 'expense.create' | 'stock.adjust' | 'customer.payment' | 'cash.movement';
+
+export interface SyncPushOperation {
+  client_op_id: string;
+  op_type: SyncOpType;
+  client_created_at: string;
+  payload: unknown;
+}
+
+export interface SyncPushResult {
+  client_op_id: string;
+  op_type: string;
+  /** applied | duplicate | rejected | error | in_progress */
+  status: 'applied' | 'duplicate' | 'rejected' | 'error' | 'in_progress';
+  result: Record<string, unknown> | null;
+  error: { code: string; message: string } | null;
+  retryable: boolean;
+}
+
 export interface SyncOperation {
   id: number;
   client_op_id: string;
