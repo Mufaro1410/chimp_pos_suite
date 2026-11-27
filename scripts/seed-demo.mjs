@@ -236,13 +236,15 @@ const items = []; // one per variant
 let skuNo = 100;
 for (const [cat, name, variants, code, pop, opening, sup] of CATALOGUE) {
   const [first, ...rest] = variants;
-  const mkV = ([vn, unit, price, cost]) => ({
+  // reorder at about a third of the usual stock, so the owner's alerts show what is running low
+  const mkV = ([vn, unit, price, cost], i) => ({
     name: vn, sku: `CM${++skuNo}`, barcode: `6009${String(skuNo).padStart(9, '0')}`, unit_id: units[unit].id,
     selling_price: money(price), cost_price: money(cost), tax_rate_id: code === 'A' ? null : rateByCode[code],
+    reorder_level: String(Math.max(2, Math.round(opening / (i + 1) / 3))),
   });
-  const p = await post(t.owner, '/products', { name, category_id: catIds[cat], track_inventory: true, variant: mkV(first) });
+  const p = await post(t.owner, '/products', { name, category_id: catIds[cat], track_inventory: true, variant: mkV(first, 0) });
   const pid = p.id ?? p.product?.id;
-  for (const v of rest) await post(t.owner, `/products/${pid}/variants`, mkV(v));
+  for (const [i, v] of rest.entries()) await post(t.owner, `/products/${pid}/variants`, mkV(v, i + 1));
   const vs = await get(t.owner, `/products/${pid}/variants`);
   variants.forEach(([vn, unit, price, cost], i) => {
     const v = vs.find((x) => x.name === vn);

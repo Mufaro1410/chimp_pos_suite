@@ -134,7 +134,7 @@ function ProductDialog({ productId, onClose }: { productId: number | null; onClo
   );
 }
 
-interface FormState { name: string; description: string; categoryId: string; track: boolean; vName: string; sku: string; barcode: string; unitId: string; price: string; cost: string; taxRateId: string }
+interface FormState { name: string; description: string; categoryId: string; track: boolean; vName: string; sku: string; barcode: string; unitId: string; price: string; cost: string; reorder: string; taxRateId: string }
 
 function ProductForm({ product, readOnly, onSaved, onCancel, extra }: { product?: Product; readOnly: boolean; onSaved: () => void; onCancel: () => void; extra?: React.ReactNode }) {
   const api = useApi();
@@ -144,7 +144,7 @@ function ProductForm({ product, readOnly, onSaved, onCancel, extra }: { product?
   const dv = product ? defaultVariant(product) : undefined;
   const [f, setF] = useState<FormState>({
     name: product?.name ?? '', description: product?.description ?? '', categoryId: product?.category_id ? String(product.category_id) : '', track: product?.track_inventory ?? true,
-    vName: dv?.name ?? 'Default', sku: dv?.sku ?? '', barcode: dv?.barcode ?? '', unitId: dv ? String(dv.unit_id) : '', price: dv ? d(dv.selling_price).toFixed() : '', cost: dv?.cost_price ? d(dv.cost_price).toFixed() : '', taxRateId: dv?.tax_rate_id ? String(dv.tax_rate_id) : '',
+    vName: dv?.name ?? 'Default', sku: dv?.sku ?? '', barcode: dv?.barcode ?? '', unitId: dv ? String(dv.unit_id) : '', price: dv ? d(dv.selling_price).toFixed() : '', cost: dv?.cost_price ? d(dv.cost_price).toFixed() : '', reorder: dv?.reorder_level ? d(dv.reorder_level).toFixed() : '', taxRateId: dv?.tax_rate_id ? String(dv.tax_rate_id) : '',
   });
   const [errors, setErrors] = useState<Partial<Record<keyof FormState, string>>>({});
   const [formError, setFormError] = useState<string | null>(null);
@@ -153,7 +153,7 @@ function ProductForm({ product, readOnly, onSaved, onCancel, extra }: { product?
   const save = useMutation({
     mutationFn: async () => {
       const prod: ProductInput = { name: f.name.trim(), description: f.description.trim() || null, category_id: f.categoryId ? Number(f.categoryId) : null, track_inventory: f.track };
-      const variant: VariantInput = { name: f.vName.trim(), sku: f.sku.trim() || null, barcode: f.barcode.trim() || null, unit_id: Number(f.unitId), selling_price: d(f.price).toFixed(), cost_price: f.cost.trim() ? d(f.cost).toFixed() : null, tax_rate_id: f.taxRateId ? Number(f.taxRateId) : null };
+      const variant: VariantInput = { name: f.vName.trim(), sku: f.sku.trim() || null, barcode: f.barcode.trim() || null, unit_id: Number(f.unitId), selling_price: d(f.price).toFixed(), cost_price: f.cost.trim() ? d(f.cost).toFixed() : null, tax_rate_id: f.taxRateId ? Number(f.taxRateId) : null, reorder_level: f.reorder.trim() ? d(f.reorder).toFixed() : null };
       return product ? api.products.update(product.id, prod, variant) : api.products.create(prod, variant);
     },
     onSuccess: () => { toast.success(product ? 'Product saved' : 'Product created'); onSaved(); },
@@ -169,6 +169,7 @@ function ProductForm({ product, readOnly, onSaved, onCancel, extra }: { product?
     if (!f.unitId) er.unitId = 'Choose a unit';
     if (!isDecimalString(f.price)) er.price = 'Enter a number such as 2.50';
     if (f.cost.trim() && !isDecimalString(f.cost)) er.cost = 'Enter a number such as 1.20';
+    if (f.reorder.trim() && !isDecimalString(f.reorder, 4)) er.reorder = 'Enter a number such as 6';
     setErrors(er);
     if (Object.keys(er).length === 0) save.mutate();
   }
@@ -196,6 +197,7 @@ function ProductForm({ product, readOnly, onSaved, onCancel, extra }: { product?
         <TextField label="Barcode" value={f.barcode} onChange={(e) => set('barcode', e.target.value)} disabled={readOnly} className="mono" />
         <TextField label="Selling price" inputMode="decimal" value={f.price} error={errors.price} onChange={(e) => set('price', e.target.value)} disabled={readOnly} />
         <TextField label="Cost price" inputMode="decimal" value={f.cost} error={errors.cost} onChange={(e) => set('cost', e.target.value)} disabled={readOnly} hint="Optional. Used for profit reports." />
+        <TextField label="Reorder at" inputMode="decimal" value={f.reorder} error={errors.reorder} onChange={(e) => set('reorder', e.target.value)} disabled={readOnly} hint="Optional. At or below this (all locations together) it shows as low on stock." />
         <TaxSelect value={f.taxRateId} onChange={(v) => set('taxRateId', v)} disabled={readOnly} />
       </div>
       <div className="spread">
@@ -263,13 +265,13 @@ function VariantDialog({ productId, variant, onClose, onSaved }: { productId: nu
   const api = useApi();
   const toast = useToast();
   const units = useUnits();
-  const [f, setF] = useState({ name: variant?.name ?? '', sku: variant?.sku ?? '', barcode: variant?.barcode ?? '', unitId: variant ? String(variant.unit_id) : '', price: variant ? d(variant.selling_price).toFixed() : '', cost: variant?.cost_price ? d(variant.cost_price).toFixed() : '', taxRateId: variant?.tax_rate_id ? String(variant.tax_rate_id) : '' });
+  const [f, setF] = useState({ name: variant?.name ?? '', sku: variant?.sku ?? '', barcode: variant?.barcode ?? '', unitId: variant ? String(variant.unit_id) : '', price: variant ? d(variant.selling_price).toFixed() : '', cost: variant?.cost_price ? d(variant.cost_price).toFixed() : '', reorder: variant?.reorder_level ? d(variant.reorder_level).toFixed() : '', taxRateId: variant?.tax_rate_id ? String(variant.tax_rate_id) : '' });
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [formError, setFormError] = useState<string | null>(null);
 
   const save = useMutation({
     mutationFn: () => {
-      const v: VariantInput = { name: f.name.trim(), sku: f.sku.trim() || null, barcode: f.barcode.trim() || null, unit_id: Number(f.unitId), selling_price: d(f.price).toFixed(), cost_price: f.cost.trim() ? d(f.cost).toFixed() : null, tax_rate_id: f.taxRateId ? Number(f.taxRateId) : null };
+      const v: VariantInput = { name: f.name.trim(), sku: f.sku.trim() || null, barcode: f.barcode.trim() || null, unit_id: Number(f.unitId), selling_price: d(f.price).toFixed(), cost_price: f.cost.trim() ? d(f.cost).toFixed() : null, tax_rate_id: f.taxRateId ? Number(f.taxRateId) : null, reorder_level: f.reorder.trim() ? d(f.reorder).toFixed() : null };
       return variant ? api.products.variants.update(productId, variant.id, { ...v, expected_version: variant.version }) : api.products.variants.create(productId, v);
     },
     onSuccess: () => { toast.success(variant ? 'Variant saved' : 'Variant added'); onSaved(); },
@@ -284,6 +286,7 @@ function VariantDialog({ productId, variant, onClose, onSaved }: { productId: nu
     if (!f.unitId) er.unitId = 'Choose a unit';
     if (!isDecimalString(f.price)) er.price = 'Enter a number such as 2.50';
     if (f.cost.trim() && !isDecimalString(f.cost)) er.cost = 'Enter a number such as 1.20';
+    if (f.reorder.trim() && !isDecimalString(f.reorder, 4)) er.reorder = 'Enter a number such as 6';
     setErrors(er);
     if (!Object.keys(er).length) save.mutate();
   }
@@ -303,6 +306,7 @@ function VariantDialog({ productId, variant, onClose, onSaved }: { productId: nu
           <TextField label="Barcode" value={f.barcode} onChange={(e) => setF({ ...f, barcode: e.target.value })} className="mono" />
           <TextField label="Selling price" inputMode="decimal" value={f.price} error={errors.price} onChange={(e) => setF({ ...f, price: e.target.value })} />
           <TextField label="Cost price" inputMode="decimal" value={f.cost} error={errors.cost} onChange={(e) => setF({ ...f, cost: e.target.value })} />
+          <TextField label="Reorder at" inputMode="decimal" value={f.reorder} error={errors.reorder} onChange={(e) => setF({ ...f, reorder: e.target.value })} hint="Optional. At or below this it shows as low on stock." />
           <TaxSelect value={f.taxRateId} onChange={(v) => setF({ ...f, taxRateId: v })} />
         </div>
         <div className="row" style={{ justifyContent: 'flex-end' }}>

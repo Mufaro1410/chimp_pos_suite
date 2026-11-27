@@ -123,7 +123,7 @@ fn entity(name: &str) -> Option<Entity> {
         ),
         "variants" => e!(
             "products.view",
-            "'id',id,'product_id',product_id,'name',name,'sku',sku,'barcode',barcode,'unit_id',unit_id,'selling_price',selling_price::text,'cost_price',cost_price::text,'tax_rate_id',tax_rate_id,'is_default',is_default,'is_active',is_active,'version',version,'updated_at',updated_at",
+            "'id',id,'product_id',product_id,'name',name,'sku',sku,'barcode',barcode,'unit_id',unit_id,'selling_price',selling_price::text,'cost_price',cost_price::text,'reorder_level',reorder_level::text,'tax_rate_id',tax_rate_id,'is_default',is_default,'is_active',is_active,'version',version,'updated_at',updated_at",
             "product_variants",
             "id",
             "0"

@@ -36,6 +36,12 @@ fn map_error(error: ProductError) -> (StatusCode, Json<ApiErrorResponse>) {
             "A variant with this SKU or barcode already exists",
         ),
 
+        ProductError::InvalidReorderLevel => (
+            StatusCode::BAD_REQUEST,
+            "INVALID_REORDER_LEVEL",
+            "The reorder level must be zero or more (at most 4 decimals)",
+        ),
+
         ProductError::InvalidName => (
             StatusCode::BAD_REQUEST,
             "INVALID_NAME",

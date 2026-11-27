@@ -88,7 +88,7 @@ function ReceiveOrder({ id, location, onBack }: { id: number; location: Location
     setError(null);
     try {
       const r = await api.purchases.receive(id, { location_id: location.id, idempotency_key: key, notes: notes.trim() || null, items: orderReceiptItems(current) });
-      for (const k of ['receivable-orders', 'purchase', 'purchases', 'stock', 'movements', 'dashboard', 'report']) void qc.invalidateQueries({ queryKey: [k] });
+      for (const k of ['receivable-orders', 'purchase', 'purchases', 'stock', 'movements', 'dashboard', 'report', 'alerts']) void qc.invalidateQueries({ queryKey: [k] });
       setDone(r);
     } catch (e) {
       setError(errorMessage(e));

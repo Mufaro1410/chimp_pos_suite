@@ -99,10 +99,11 @@ pub async fn dashboard(
       'average_transaction_value', COALESCE((SELECT AVG(total_amount)::text FROM sales_today),'0'),
       'sales_by_payment_method', COALESCE((SELECT jsonb_agg(jsonb_build_object('payment_method',payment_method,'amount',amount::text) ORDER BY payment_method) FROM payment_methods),'[]'::jsonb),
       'low_stock_threshold', $2::text,
-      'low_stock_product_count', CASE WHEN $2::numeric IS NULL THEN NULL ELSE (
+      'low_stock_product_count', (
         SELECT COUNT(DISTINCT p.id) FROM products p JOIN product_variants v ON v.product_id=p.id AND v.company_id=p.company_id
-        JOIN stock x ON x.variant_id=v.id WHERE p.company_id=$1 AND p.is_active AND v.is_active AND x.quantity>0 AND x.quantity<=$2::numeric
-      ) END,
+        JOIN stock x ON x.variant_id=v.id WHERE p.company_id=$1 AND p.is_active AND v.is_active AND p.track_inventory AND x.quantity>0
+          AND x.quantity<=COALESCE($2::numeric, v.reorder_level)
+      ),
       'out_of_stock_product_count', (SELECT COUNT(*) FROM (
         SELECT p.id FROM products p JOIN product_variants v ON v.product_id=p.id AND v.company_id=p.company_id
         LEFT JOIN stock x ON x.variant_id=v.id WHERE p.company_id=$1 AND p.is_active AND v.is_active
@@ -252,12 +253,7 @@ pub async fn inventory_stock(
     if !["all", "low", "out"].contains(&status) {
         return Err(ReportingError::Invalid("status must be all, low, or out"));
     }
-    if status == "low" && threshold.is_none() {
-        return Err(ReportingError::Invalid(
-            "low stock report requires an explicit threshold",
-        ));
-    }
-    let sql = r#"WITH stock AS (SELECT p.id product_id,p.name product_name,p.is_active,v.id variant_id,v.name variant_name,v.sku,v.cost_price,SUM(sb.quantity_on_hand) quantity_on_hand,SUM(sb.reserved_quantity) reserved_quantity FROM products p JOIN product_variants v ON v.product_id=p.id AND v.company_id=p.company_id LEFT JOIN stock_balances sb ON sb.variant_id=v.id AND sb.company_id=v.company_id AND ($2::bigint IS NULL OR sb.location_id=$2) WHERE p.company_id=$1 GROUP BY p.id,p.name,p.is_active,v.id,v.name,v.sku,v.cost_price) SELECT COALESCE(jsonb_agg(jsonb_build_object('product_id',product_id,'product_name',product_name,'product_active',is_active,'variant_id',variant_id,'variant_name',variant_name,'sku',sku,'quantity_on_hand',COALESCE(quantity_on_hand,0)::text,'reserved_quantity',COALESCE(reserved_quantity,0)::text,'available_quantity',(COALESCE(quantity_on_hand,0)-COALESCE(reserved_quantity,0))::text,'cost_price',cost_price::text) ORDER BY product_name,variant_name),'[]'::jsonb) FROM (SELECT * FROM stock WHERE ($3='all' OR ($3='out' AND COALESCE(quantity_on_hand,0)<=0) OR ($3='low' AND COALESCE(quantity_on_hand,0)>0 AND COALESCE(quantity_on_hand,0)<=$4::numeric)) ORDER BY product_name,variant_name OFFSET $5 LIMIT $6) x"#;
+    let sql = r#"WITH stock AS (SELECT p.id product_id,p.name product_name,p.is_active,v.id variant_id,v.name variant_name,v.sku,v.cost_price,v.reorder_level,SUM(sb.quantity_on_hand) quantity_on_hand,SUM(sb.reserved_quantity) reserved_quantity FROM products p JOIN product_variants v ON v.product_id=p.id AND v.company_id=p.company_id LEFT JOIN stock_balances sb ON sb.variant_id=v.id AND sb.company_id=v.company_id AND ($2::bigint IS NULL OR sb.location_id=$2) WHERE p.company_id=$1 GROUP BY p.id,p.name,p.is_active,v.id,v.name,v.sku,v.cost_price,v.reorder_level) SELECT COALESCE(jsonb_agg(jsonb_build_object('product_id',product_id,'product_name',product_name,'product_active',is_active,'variant_id',variant_id,'variant_name',variant_name,'sku',sku,'quantity_on_hand',COALESCE(quantity_on_hand,0)::text,'reserved_quantity',COALESCE(reserved_quantity,0)::text,'available_quantity',(COALESCE(quantity_on_hand,0)-COALESCE(reserved_quantity,0))::text,'cost_price',cost_price::text,'reorder_level',reorder_level::text) ORDER BY product_name,variant_name),'[]'::jsonb) FROM (SELECT * FROM stock WHERE ($3='all' OR ($3='out' AND COALESCE(quantity_on_hand,0)<=0) OR ($3='low' AND COALESCE(quantity_on_hand,0)>0 AND COALESCE(quantity_on_hand,0)<=COALESCE($4::numeric,reorder_level))) ORDER BY product_name,variant_name OFFSET $5 LIMIT $6) x"#;
     let items = sqlx::query_scalar::<_, Value>(sql)
         .bind(company)
         .bind(q.location_id)
@@ -654,4 +650,93 @@ async fn vat_return_in(db: &PgPool, company: Uuid, q: &ReportQuery, currency: &s
     ) FROM co, output, input"#;
     let v: Value = sqlx::query_scalar(sql).bind(company).bind(from).bind(to).bind(currency).fetch_optional(db).await?.ok_or(ReportingError::NotFound)?;
     Ok(v)
+}
+
+/// Things the owner should look at, gathered in one call for the phone app's overview (and any other
+/// client). Each section is data, not wording: the client decides how to say it.
+pub async fn alerts(db: &PgPool, company: Uuid) -> Result<Value, ReportingError> {
+    let sql = r#"WITH local_day AS (
+      SELECT timezone(c.timezone, now())::date AS local_date, c.timezone tz FROM companies c WHERE c.id=$1
+    ), stock AS (
+      SELECT sb.variant_id, SUM(sb.quantity_on_hand) quantity FROM stock_balances sb WHERE sb.company_id=$1 GROUP BY sb.variant_id
+    ), tracked AS (
+      SELECT v.id variant_id, p.name product_name, v.name variant_name, v.sku, u.code unit_code, v.reorder_level,
+             COALESCE(x.quantity, 0) quantity
+      FROM product_variants v JOIN products p ON p.id=v.product_id AND p.company_id=v.company_id
+      JOIN units_of_measure u ON u.id=v.unit_id
+      LEFT JOIN stock x ON x.variant_id=v.id
+      WHERE v.company_id=$1 AND v.is_active AND p.is_active AND p.track_inventory
+    ), low AS (
+      SELECT * FROM tracked WHERE reorder_level IS NOT NULL AND quantity > 0 AND quantity <= reorder_level
+    ), sold_recently AS (
+      SELECT si.variant_id, MAX(s.completed_at) last_sold_at FROM sale_items si
+      JOIN sales s ON s.id=si.sale_id AND s.company_id=si.company_id
+      WHERE si.company_id=$1 AND s.status='completed' AND s.completed_at >= now() - interval '30 days'
+      GROUP BY si.variant_id
+    ), out_ AS (
+      SELECT t.*, r.last_sold_at FROM tracked t JOIN sold_recently r ON r.variant_id=t.variant_id WHERE t.quantity <= 0
+    ), variances AS (
+      SELECT cs.id session_id, r.name register_name, cs.closed_at, u.name closed_by_name, c.default_currency::text currency_code, cs.cash_variance variance
+      FROM cash_register_sessions cs JOIN cash_registers r ON r.id=cs.register_id AND r.company_id=cs.company_id
+      JOIN companies c ON c.id=cs.company_id LEFT JOIN users u ON u.id=cs.closed_by
+      WHERE cs.company_id=$1 AND cs.status='closed' AND cs.closed_at >= now() - interval '7 days' AND COALESCE(cs.cash_variance,0) <> 0
+      UNION ALL
+      SELECT cs.id, r.name, cs.closed_at, u.name, btrim(cc.currency_code), cc.cash_variance
+      FROM cash_session_currencies cc JOIN cash_register_sessions cs ON cs.id=cc.session_id AND cs.company_id=cc.company_id
+      JOIN cash_registers r ON r.id=cs.register_id AND r.company_id=cs.company_id LEFT JOIN users u ON u.id=cs.closed_by
+      WHERE cc.company_id=$1 AND cs.status='closed' AND cs.closed_at >= now() - interval '7 days' AND COALESCE(cc.cash_variance,0) <> 0
+    ), open_long AS (
+      SELECT cs.id session_id, r.name register_name, cs.opened_at, u.name opened_by_name
+      FROM cash_register_sessions cs JOIN cash_registers r ON r.id=cs.register_id AND r.company_id=cs.company_id
+      LEFT JOIN users u ON u.id=cs.opened_by
+      WHERE cs.company_id=$1 AND cs.status='open' AND cs.opened_at < now() - interval '18 hours'
+    ), overdue AS (
+      SELECT po.id, po.order_number, s.name supplier_name, po.expected_delivery_date
+      FROM purchase_orders po JOIN suppliers s ON s.id=po.supplier_id AND s.company_id=po.company_id, local_day d
+      WHERE po.company_id=$1 AND po.status IN ('ordered','partially_received') AND po.expected_delivery_date < d.local_date
+    ), slow_transfers AS (
+      SELECT t.id, t.transfer_number, fl.name from_location_name, tl.name to_location_name, t.sent_at
+      FROM stock_transfers t JOIN inventory_locations fl ON fl.id=t.from_location_id JOIN inventory_locations tl ON tl.id=t.to_location_id
+      WHERE t.company_id=$1 AND t.status='in_transit' AND t.sent_at < now() - interval '2 days'
+    ), count_losses AS (
+      SELECT c.id, c.count_number, l.name location_name, c.posted_at,
+             (SELECT COALESCE(SUM(ROUND(i.variance * COALESCE(i.unit_cost,0), 2)),0) FROM stock_count_items i WHERE i.count_id=c.id) variance_value
+      FROM stock_counts c JOIN inventory_locations l ON l.id=c.location_id
+      WHERE c.company_id=$1 AND c.posted_at >= now() - interval '7 days'
+    ), voids_today AS (
+      SELECT v.id, s.sale_number, ROUND(s.total_amount/s.exchange_rate,4) amount, v.reason, v.created_at, u.name voided_by_name
+      FROM sale_voids v JOIN sales s ON s.id=v.sale_id AND s.company_id=v.company_id LEFT JOIN users u ON u.id=v.created_by, local_day d
+      WHERE v.company_id=$1 AND timezone(d.tz, v.created_at)::date = d.local_date
+    )
+    SELECT jsonb_build_object(
+      'generated_at', now(),
+      'currency_code', (SELECT default_currency::text FROM companies WHERE id=$1),
+      'low_stock', jsonb_build_object('count', (SELECT COUNT(*) FROM low), 'items', COALESCE((SELECT jsonb_agg(jsonb_build_object(
+          'variant_id',variant_id,'product_name',product_name,'variant_name',variant_name,'sku',sku,'unit_code',unit_code,
+          'quantity_on_hand',quantity::text,'reorder_level',reorder_level::text) ORDER BY quantity/NULLIF(reorder_level,0), product_name)
+        FROM (SELECT * FROM low ORDER BY quantity/NULLIF(reorder_level,0), product_name LIMIT 50) x), '[]'::jsonb)),
+      'out_of_stock', jsonb_build_object('count', (SELECT COUNT(*) FROM out_), 'items', COALESCE((SELECT jsonb_agg(jsonb_build_object(
+          'variant_id',variant_id,'product_name',product_name,'variant_name',variant_name,'sku',sku,'unit_code',unit_code,
+          'quantity_on_hand',quantity::text,'last_sold_at',last_sold_at) ORDER BY last_sold_at DESC)
+        FROM (SELECT * FROM out_ ORDER BY last_sold_at DESC LIMIT 50) x), '[]'::jsonb)),
+      'till_variances', COALESCE((SELECT jsonb_agg(jsonb_build_object('session_id',session_id,'register_name',register_name,'closed_at',closed_at,
+          'closed_by_name',closed_by_name,'currency_code',currency_code,'variance',variance::text) ORDER BY closed_at DESC, currency_code) FROM variances), '[]'::jsonb),
+      'tills_open_long', COALESCE((SELECT jsonb_agg(jsonb_build_object('session_id',session_id,'register_name',register_name,'opened_at',opened_at,
+          'opened_by_name',opened_by_name) ORDER BY opened_at) FROM open_long), '[]'::jsonb),
+      'overdue_orders', COALESCE((SELECT jsonb_agg(jsonb_build_object('id',id,'order_number',order_number,'supplier_name',supplier_name,
+          'expected_delivery_date',expected_delivery_date::text) ORDER BY expected_delivery_date) FROM overdue), '[]'::jsonb),
+      'slow_transfers', COALESCE((SELECT jsonb_agg(jsonb_build_object('id',id,'transfer_number',transfer_number,'from_location_name',from_location_name,
+          'to_location_name',to_location_name,'sent_at',sent_at) ORDER BY sent_at) FROM slow_transfers), '[]'::jsonb),
+      'count_losses', COALESCE((SELECT jsonb_agg(jsonb_build_object('id',id,'count_number',count_number,'location_name',location_name,
+          'posted_at',posted_at,'variance_value',variance_value::text) ORDER BY posted_at DESC) FROM count_losses WHERE variance_value < 0), '[]'::jsonb),
+      'voids_today', jsonb_build_object('count', (SELECT COUNT(*) FROM voids_today), 'amount', COALESCE((SELECT SUM(amount) FROM voids_today),0)::text,
+          'items', COALESCE((SELECT jsonb_agg(jsonb_build_object('id',id,'sale_number',sale_number,'amount',amount::text,'reason',reason,
+            'created_at',created_at,'voided_by_name',voided_by_name) ORDER BY created_at DESC) FROM voids_today), '[]'::jsonb)),
+      'fiscal', jsonb_build_object(
+          'pending_over_an_hour', (SELECT COUNT(*) FROM fiscal_receipts WHERE company_id=$1 AND status='pending' AND created_at < now() - interval '1 hour'),
+          'rejected_last_30_days', (SELECT COUNT(*) FROM fiscal_receipts WHERE company_id=$1 AND status='rejected' AND created_at >= now() - interval '30 days'),
+          'days_close_failed', (SELECT COUNT(*) FROM fiscal_days WHERE company_id=$1 AND status='close_failed')),
+      'sync_rejected', (SELECT COUNT(*) FROM sync_operations WHERE company_id=$1 AND status='rejected')
+    )"#;
+    Ok(sqlx::query_scalar::<_, Value>(sql).bind(company).fetch_one(db).await?)
 }

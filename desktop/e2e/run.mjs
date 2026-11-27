@@ -141,6 +141,10 @@ await step('create a product with its first variant', async () => {
   await page.getByLabel('Barcode').fill(`600${sfx}`);
   await page.getByLabel('Selling price').fill('1.50');
   await page.getByLabel('Cost price').fill('1.00');
+  await page.getByLabel('Reorder at').fill('abc');
+  await page.getByRole('button', { name: 'Create product' }).click();
+  await page.getByText('Enter a number such as 6').waitFor(T);
+  await page.getByLabel('Reorder at').fill('12');
   await page.getByRole('button', { name: 'Create product' }).click();
   await page.getByRole('cell', { name: /Cola/ }).waitFor(T);
   await page.getByText(/\$1\.50/).first().waitFor(T);
@@ -156,6 +160,7 @@ await step('search finds it by SKU; a nonsense search shows the empty state', as
 });
 await step('edit the product and add / edit a variant', async () => {
   await page.getByRole('cell', { name: /Cola/ }).click();
+  if ((await page.getByLabel('Reorder at').inputValue()) !== '12') throw new Error('reorder level not saved');
   await page.getByLabel('Description').fill('Sparkling soft drink');
   await page.getByRole('button', { name: 'Save changes' }).click();
   await page.getByText('Product saved').waitFor(T);

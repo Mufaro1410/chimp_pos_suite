@@ -14,7 +14,7 @@ import { useUnits } from '../../lib/till';
 import { useApi, useAuth } from '../../session';
 import { Banner, Button, C, Field, Header, Loading, s } from '../../ui';
 
-const AFTER = ['incoming-transfers', 'transfers', 'stock', 'movements', 'dashboard'];
+const AFTER = ['incoming-transfers', 'transfers', 'stock', 'movements', 'dashboard', 'alerts'];
 
 export function TransfersScreen({ location, locations, onBack }: { location: Location; locations: Location[]; onBack: () => void }) {
   const api = useApi();

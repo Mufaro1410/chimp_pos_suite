@@ -2,7 +2,7 @@ import { ApiError, HttpClient, type Query } from './http';
 import { fetchPage } from './pagination';
 import { uuid } from './uuid';
 import type {
-  AccountBalance, AdjustmentType, StockCount, StockCountLineInput, StockCountSummary, AuditEntry, CashRegister, Category, Company, Customer, DashboardReport,
+  AccountBalance, AdjustmentType, AlertsReport, StockCount, StockCountLineInput, StockCountSummary, AuditEntry, CashRegister, Category, Company, Customer, DashboardReport,
   Dec, Expense, Location, Page, Permission, Product, ProductInput, PurchaseOrder, Role, Sale,
   SalesSummaryReport, StatementLine, StockMovement, StockRow, Supplier, Unit, UserRow, Variant, VariantInput,
   OutstandingSale, CustomerInput, SupplierInput, PartyPaymentInput, PostingResult, PaymentDetail, SupplierInvoice,
@@ -238,6 +238,8 @@ export function createApi(http: HttpClient) {
 
     reports: {
       dashboard: () => http.get<DashboardReport>('/reports/dashboard'),
+      /** What the owner should look at: low and out of stock, till shortfalls, overdue orders, voids, … */
+      alerts: () => http.get<AlertsReport>('/reports/alerts'),
       salesSummary: (q: { from?: string; to?: string; interval?: 'day' | 'week' | 'month' }) =>
         http.get<SalesSummaryReport>('/reports/sales/summary', q),
       /** Any report under /reports, e.g. `get('sales/by-product', {from, to})`. */

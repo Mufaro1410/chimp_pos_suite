@@ -12,7 +12,7 @@ BASE="${1:-http://127.0.0.1:3000}"
 LOG="${2:-/tmp/server.log}"
 cd "$(dirname "$0")/.."
 rc=0
-for t in smoke_test offline_sync_test auth_test concurrency_test currency_test transfer_test count_test; do
+for t in smoke_test offline_sync_test auth_test concurrency_test currency_test transfer_test count_test alerts_test; do
   echo "================ $t"
   if [ "$t" = auth_test ]; then python3 scripts/$t.py "$BASE" "$LOG" || rc=1; else python3 scripts/$t.py "$BASE" || rc=1; fi
 done

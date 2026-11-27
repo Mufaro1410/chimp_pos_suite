@@ -40,6 +40,8 @@ pub struct ProductVariant {
     pub unit_symbol: String,
     pub selling_price: Decimal,
     pub cost_price: Option<Decimal>,
+    /// At or below this (all locations together) the product is low on stock; `null` = not set.
+    pub reorder_level: Option<Decimal>,
     /// Tax category; `null` = the shop's default category.
     pub tax_rate_id: Option<i64>,
     pub is_default: bool,
@@ -82,6 +84,9 @@ pub struct ProductVariantRequest {
     /// Tax category; omit or `null` for the shop's default category.
     #[serde(default)]
     pub tax_rate_id: Option<i64>,
+    /// Low-stock level. Left out: unchanged (on create: none). `null`: none.
+    #[serde(default, deserialize_with = "present")]
+    pub reorder_level: Option<Option<Decimal>>,
 }
 
 #[derive(Debug, Deserialize)]
@@ -95,6 +100,9 @@ pub struct UpdateProductVariantRequest {
     /// Tax category; omit or `null` for the shop's default category.
     #[serde(default)]
     pub tax_rate_id: Option<i64>,
+    /// Low-stock level. Left out: unchanged (on create: none). `null`: none.
+    #[serde(default, deserialize_with = "present")]
+    pub reorder_level: Option<Option<Decimal>>,
 
     // The version the client last retrieved.
     pub expected_version: i32,
@@ -134,8 +142,18 @@ pub(crate) struct ProductQueryRow {
     pub unit_symbol: String,
     pub selling_price: Decimal,
     pub cost_price: Option<Decimal>,
+    pub reorder_level: Option<Decimal>,
     pub tax_rate_id: Option<i64>,
     pub is_default: bool,
     pub variant_is_active: bool,
     pub variant_version: i32,
+}
+
+/// Tells a field that was sent as `null` (Some(None)) from one that was left out (None).
+fn present<'de, D, T>(d: D) -> Result<Option<Option<T>>, D::Error>
+where
+    D: serde::Deserializer<'de>,
+    T: Deserialize<'de>,
+{
+    Option::<T>::deserialize(d).map(Some)
 }

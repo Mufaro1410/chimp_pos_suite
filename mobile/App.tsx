@@ -8,6 +8,7 @@ import { SettingsScreen } from './src/screens/SettingsScreen';
 import { ChangePasswordScreen, SignInScreen } from './src/screens/SignInScreen';
 import { TillScreen } from './src/screens/TillScreen';
 import { StockScreen } from './src/screens/stock/StockScreen';
+import { OverviewScreen } from './src/screens/owner/OverviewScreen';
 import { Tabs, type Tab } from './src/components/Tabs';
 import { P } from '@chimppos/core';
 import { ClientProvider, useAuth } from './src/session';
@@ -58,22 +59,31 @@ function Signed({ onChangeServer, onDisconnect }: { onChangeServer: () => void; 
 function Workspace({ onDisconnect }: { onDisconnect: () => void }) {
   const { can } = useAuth();
   const [settings, setSettings] = useState(false);
-  const [tab, setTab] = useState<Tab>('sell');
-  const available: { id: Tab; title: string }[] = [
+  const [tab, setTab] = useState<Tab | null>(null);
+  const [urgent, setUrgent] = useState(0);
+  const owner = can(P.reportsView);
+  const available: { id: Tab; title: string; badge?: number }[] = [
+    ...(owner ? [{ id: 'overview' as const, title: 'Overview', badge: urgent }] : []),
     ...(can(P.salesCreate) ? [{ id: 'sell' as const, title: 'Sell' }] : []),
     ...(can(P.inventoryView) ? [{ id: 'stock' as const, title: 'Stock' }] : []),
   ];
-  const current = available.some((t) => t.id === tab) ? tab : available[0]?.id ?? 'sell';
+  const current = available.some((t) => t.id === tab) ? tab! : available[0]?.id ?? 'sell';
   const tabs = <Tabs tabs={available} value={current} onChange={setTab} />;
+  const shown = (t: Tab) => !settings && current === t;
   return (
     <View style={s.screen}>
-      {/* both tabs stay mounted behind Settings and each other, so a cart or a count survives switching */}
-      <View style={[s.screen, (settings || current !== 'sell') && { display: 'none' }]}>
+      {/* every tab stays mounted behind Settings and the others, so a cart or a count survives switching */}
+      {owner && (
+        <View style={[s.screen, !shown('overview') && { display: 'none' }]}>
+          <OverviewScreen tabs={tabs} active={shown('overview')} onUrgent={setUrgent} onSettings={() => setSettings(true)} />
+        </View>
+      )}
+      <View style={[s.screen, !shown('sell') && { display: 'none' }]}>
         <TillScreen tabs={tabs} onSettings={() => setSettings(true)} />
       </View>
       {can(P.inventoryView) && (
-        <View style={[s.screen, (settings || current !== 'stock') && { display: 'none' }]}>
-          <StockScreen tabs={tabs} active={!settings && current === 'stock'} onSettings={() => setSettings(true)} />
+        <View style={[s.screen, !shown('stock') && { display: 'none' }]}>
+          <StockScreen tabs={tabs} active={shown('stock')} onSettings={() => setSettings(true)} />
         </View>
       )}
       {settings && <SettingsScreen onBack={() => setSettings(false)} onDisconnect={onDisconnect} />}

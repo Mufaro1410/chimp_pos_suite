@@ -87,6 +87,15 @@ pub async fn dashboard(
         .map(Json)
         .map_err(error)
 }
+pub async fn alerts(
+    State(state): State<SharedState>,
+    Extension(auth): Extension<AuthUser>,
+) -> Result<Json<Value>, (StatusCode, Json<ApiErrorResponse>)> {
+    reporting_service::alerts(&state.db, auth.company_id)
+        .await
+        .map(Json)
+        .map_err(error)
+}
 pub async fn supplier_purchase_history(
     State(state): State<SharedState>,
     Extension(auth): Extension<AuthUser>,

@@ -19,7 +19,7 @@ import { PayView } from './PayView';
 interface Draft { id: number; version: number }
 
 /** Everything the till refreshes after a sale, so other screens show it straight away. */
-export const AFTER_SALE = ['sales', 'stock', 'movements', 'dashboard', 'sales-trend', 'till-products', 'session-summary', 'report'];
+export const AFTER_SALE = ['sales', 'stock', 'movements', 'dashboard', 'sales-trend', 'till-products', 'session-summary', 'report', 'alerts'];
 
 export function TillScreen({ onSettings, tabs }: { onSettings: () => void; tabs?: ReactNode }) {
   const api = useApi();

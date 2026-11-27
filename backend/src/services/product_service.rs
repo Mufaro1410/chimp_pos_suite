@@ -18,6 +18,7 @@ pub enum ProductError {
     AlreadyExists,
     Database(Error),
     InvalidPrice,
+    InvalidReorderLevel,
     InvalidName,
     InvalidUnit,
     InvalidCategory,
@@ -38,9 +39,16 @@ fn map_database_error(error: Error) -> ProductError {
     ProductError::Database(error)
 }
 
+fn bad_reorder_level(level: Option<Option<Decimal>>) -> bool {
+    matches!(level, Some(Some(l)) if l < Decimal::ZERO || l.scale() > 4 || l >= Decimal::from(1_000_000_000))
+}
+
 fn validate_product(name: &str, variant: &ProductVariantRequest) -> Result<(), ProductError> {
     if name.trim().is_empty() || variant.name.trim().is_empty() {
         return Err(ProductError::InvalidName);
+    }
+    if bad_reorder_level(variant.reorder_level) {
+        return Err(ProductError::InvalidReorderLevel);
     }
 
     if variant.selling_price < Decimal::ZERO
@@ -125,6 +133,9 @@ async fn validate_references(
 fn validate_variant(variant: &ProductVariantRequest) -> Result<(), ProductError> {
     if variant.name.trim().is_empty() {
         return Err(ProductError::InvalidName);
+    }
+    if bad_reorder_level(variant.reorder_level) {
+        return Err(ProductError::InvalidReorderLevel);
     }
 
     if variant.selling_price < Decimal::ZERO
@@ -274,6 +285,7 @@ async fn fetch_products(
             u.symbol AS unit_symbol,
             v.selling_price,
             v.cost_price,
+            v.reorder_level,
             v.tax_rate_id,
             v.is_default,
             v.is_active AS variant_is_active,
@@ -329,6 +341,7 @@ async fn fetch_products(
             unit_symbol: row.unit_symbol,
             selling_price: row.selling_price,
             cost_price: row.cost_price,
+            reorder_level: row.reorder_level,
             tax_rate_id: row.tax_rate_id,
             is_default: row.is_default,
             is_active: row.variant_is_active,
@@ -390,9 +403,9 @@ pub async fn create_product(
         r#"
         INSERT INTO product_variants (
             company_id, product_id, name, sku, barcode, unit_id,
-            selling_price, cost_price, is_default, tax_rate_id
+            selling_price, cost_price, is_default, tax_rate_id, reorder_level
         )
-        VALUES ($1, $2, $3, $4, $5, $6, $7, $8, TRUE, $9)
+        VALUES ($1, $2, $3, $4, $5, $6, $7, $8, TRUE, $9, $10)
         RETURNING id
         "#,
     )
@@ -405,6 +418,7 @@ pub async fn create_product(
     .bind(request.variant.selling_price)
     .bind(request.variant.cost_price)
     .bind(request.variant.tax_rate_id)
+    .bind(request.variant.reorder_level.flatten())
     .fetch_one(&mut *transaction)
     .await
     .map_err(map_database_error)?;
@@ -525,6 +539,7 @@ pub async fn update_product(
             selling_price = $5,
             cost_price = $6,
             tax_rate_id = $9,
+            reorder_level = CASE WHEN $10 THEN $11 ELSE reorder_level END,
             updated_at = NOW(),
             version = version + 1
         WHERE product_id = $7
@@ -542,6 +557,8 @@ pub async fn update_product(
     .bind(id)
     .bind(company_id)
     .bind(request.variant.tax_rate_id)
+    .bind(request.variant.reorder_level.is_some())
+    .bind(request.variant.reorder_level.flatten())
     .execute(&mut *transaction)
     .await
     .map_err(map_database_error)?;
@@ -636,9 +653,9 @@ pub async fn create_product_variant(
         r#"
         INSERT INTO product_variants (
             company_id, product_id, name, sku, barcode, unit_id,
-            selling_price, cost_price, is_default, tax_rate_id
+            selling_price, cost_price, is_default, tax_rate_id, reorder_level
         )
-        VALUES ($1, $2, $3, $4, $5, $6, $7, $8, FALSE, $9)
+        VALUES ($1, $2, $3, $4, $5, $6, $7, $8, FALSE, $9, $10)
         RETURNING id
         "#,
     )
@@ -651,6 +668,7 @@ pub async fn create_product_variant(
     .bind(request.selling_price)
     .bind(request.cost_price)
     .bind(request.tax_rate_id)
+    .bind(request.reorder_level.flatten())
     .fetch_one(&mut *transaction)
     .await
     .map_err(map_database_error)?;
@@ -697,6 +715,10 @@ pub async fn update_product_variant(
         return Err(ProductError::InvalidPrice);
     }
 
+    if bad_reorder_level(request.reorder_level) {
+        return Err(ProductError::InvalidReorderLevel);
+    }
+
     if request.expected_version <= 0 {
         return Err(ProductError::VersionConflict);
     }
@@ -721,6 +743,7 @@ pub async fn update_product_variant(
             selling_price = $5,
             cost_price = $6,
             tax_rate_id = $11,
+            reorder_level = CASE WHEN $12 THEN $13 ELSE reorder_level END,
             updated_at = NOW(),
             version = version + 1
         WHERE id = $7
@@ -741,6 +764,8 @@ pub async fn update_product_variant(
     .bind(company_id)
     .bind(request.expected_version)
     .bind(request.tax_rate_id)
+    .bind(request.reorder_level.is_some())
+    .bind(request.reorder_level.flatten())
     .execute(&mut *transaction)
     .await
     .map_err(map_database_error)?;

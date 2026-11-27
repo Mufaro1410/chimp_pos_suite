@@ -39,7 +39,7 @@ use crate::{
         },
         reporting::{
             cash_movements as report_cash_movements, cash_registers as report_cash_registers,
-            cash_sessions as report_cash_sessions, dashboard as report_dashboard,
+            alerts as report_alerts, cash_sessions as report_cash_sessions, dashboard as report_dashboard,
             goods_received as report_goods_received, gross_profit as report_gross_profit, vat_return as report_vat_return,
             inventory_activity as report_inventory_activity,
             inventory_movements as report_inventory_movements,
@@ -220,6 +220,7 @@ pub fn create_routes(state: SharedState) -> Router {
 
     let reporting_routes = Router::new()
         .route("/api/v1/reports/dashboard", get(report_dashboard))
+        .route("/api/v1/reports/alerts", get(report_alerts))
         .route("/api/v1/reports/sales/summary", get(report_sales_summary))
         .route(
             "/api/v1/reports/sales/by-product",
@@ -691,6 +692,8 @@ mod tests {
             "/api/v1/reports/inventory/stock",
             "/api/v1/reports/purchasing/summary",
             "/api/v1/reports/cash/sessions",
+            "/api/v1/reports/alerts",
+            "/api/v1/inventory/counts",
         ] {
             let response = app
                 .clone()

@@ -99,6 +99,8 @@ export interface Variant {
   unit_symbol: string;
   selling_price: Dec;
   cost_price: Dec | null;
+  /** at or below this (all locations together) the product is low on stock */
+  reorder_level?: Dec | null;
   /** Tax category; null = the shop's default category. */
   tax_rate_id?: number | null;
   is_default: boolean;
@@ -125,6 +127,8 @@ export interface VariantInput {
   selling_price: Dec;
   cost_price?: Dec | null;
   tax_rate_id?: number | null;
+  /** low-stock level (all locations together); null clears it, left out keeps it */
+  reorder_level?: Dec | null;
 }
 
 export interface ProductInput {
@@ -509,6 +513,21 @@ export interface DashboardReport {
   sales_by_payment_method: { amount: Dec; payment_method: string }[];
   sales_total: Dec;
   sales_transaction_count: number;
+}
+
+export interface AlertsReport {
+  generated_at: string;
+  currency_code: string;
+  low_stock: { count: number; items: { variant_id: number; product_name: string; variant_name: string; sku: string | null; unit_code: string; quantity_on_hand: Dec; reorder_level: Dec }[] };
+  out_of_stock: { count: number; items: { variant_id: number; product_name: string; variant_name: string; sku: string | null; unit_code: string; quantity_on_hand: Dec; last_sold_at: string }[] };
+  till_variances: { session_id: number; register_name: string; closed_at: string; closed_by_name: string | null; currency_code: string; variance: Dec }[];
+  tills_open_long: { session_id: number; register_name: string; opened_at: string; opened_by_name: string | null }[];
+  overdue_orders: { id: number; order_number: number; supplier_name: string; expected_delivery_date: string }[];
+  slow_transfers: { id: number; transfer_number: number; from_location_name: string; to_location_name: string; sent_at: string }[];
+  count_losses: { id: number; count_number: number; location_name: string; posted_at: string; variance_value: Dec }[];
+  voids_today: { count: number; amount: Dec; items: { id: number; sale_number: number; amount: Dec; reason: string; created_at: string; voided_by_name: string | null }[] };
+  fiscal: { pending_over_an_hour: number; rejected_last_30_days: number; days_close_failed: number };
+  sync_rejected: number;
 }
 
 export interface SalesSummaryReport {

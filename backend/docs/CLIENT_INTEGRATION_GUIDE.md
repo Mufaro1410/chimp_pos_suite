@@ -184,3 +184,26 @@ How a count changes stock:
 * Each line keeps the product's cost price at posting, so `variance_value` is the variance in money.
 * Posted counts cannot be changed or deleted. Retrying with the same `idempotency_key` returns the
   original count; the same key with different lines is `409 IDEMPOTENCY_CONFLICT`.
+
+## Reorder levels and alerts
+
+**Reorder level.** Each product variant can have a `reorder_level`. When the stock at all locations together
+is at or below it, the product counts as low on stock. Send it with the variant when creating or
+updating a product or variant: a number sets it, `null` clears it, and leaving it out keeps it as it is.
+`GET /reports/dashboard` counts low products by their reorder level (a `threshold` still overrides it), and
+`GET /reports/inventory/stock?status=low` lists them.
+
+**`GET /reports/alerts`** (`reports.view`) gathers what the owner should look at, as data:
+
+| Section | What |
+|---|---|
+| `low_stock` | `{count, items}`: products at or below their reorder level |
+| `out_of_stock` | `{count, items}`: products with no stock that sold in the last 30 days |
+| `till_variances` | shifts closed in the last 7 days whose cash count was off, per currency |
+| `tills_open_long` | shifts open for more than 18 hours |
+| `overdue_orders` | purchase orders past their expected delivery date |
+| `slow_transfers` | transfers in transit for more than 2 days |
+| `count_losses` | stock counts in the last 7 days whose difference at cost was negative |
+| `voids_today` | `{count, amount, items}`: sales voided today (amounts in the shop's currency) |
+| `fiscal` | `{pending_over_an_hour, rejected_last_30_days, days_close_failed}` |
+| `sync_rejected` | offline operations waiting for a manager |

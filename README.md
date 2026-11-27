@@ -195,8 +195,14 @@ The details, including the steps to go live with ZIMRA, are in `backend/docs/FIS
 
 ## 5. Phone app
 
-The phone app has two tabs. The owner's view comes next.
+The phone app has three tabs: each person sees the ones their role allows.
 
+* **Overview** (owners and managers): sales for today, 7 or 30 days against the period before, gross
+  profit, a daily trend, best sellers, how customers paid, which tills are open and how much cash is in
+  them, and the latest sales (tap one for its receipt). **Needs attention** lists till shortfalls, products
+  out of stock or below their reorder level (set "Reorder at" on the product in the desktop app), stock
+  missing in counts, tills left open, voids, overdue deliveries, slow transfers and fiscal problems; the
+  tab shows a badge when something needs doing.
 * **Sell**: a till that fits in a pocket. The camera scans barcodes; it sells in USD or ZiG at the
   manager's rate, takes cash (into the phone's register), card or mobile money, and shows, prints or shares
   the receipt (with the fiscal QR code when fiscalisation is on).

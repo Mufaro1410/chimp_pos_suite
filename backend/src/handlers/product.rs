@@ -31,6 +31,11 @@ fn map_error(error: ProductError) -> (StatusCode, Json<ApiErrorResponse>) {
             "A product with these details already exists".to_string(),
         ),
 
+        ProductError::InvalidReorderLevel => (
+            StatusCode::BAD_REQUEST,
+            "INVALID_REORDER_LEVEL",
+            "The reorder level must be zero or more (at most 4 decimals)".to_string(),
+        ),
         ProductError::InvalidPrice => (
             StatusCode::BAD_REQUEST,
             "INVALID_PRICE",

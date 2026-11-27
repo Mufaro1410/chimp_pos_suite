@@ -82,7 +82,7 @@ export function CountScreen({ location, onBack }: { location: Location; onBack: 
     try {
       const c = await api.inventory.postCount({ location_id: location.id, notes: draft.notes.trim() || null, items: countItems(draft.lines), idempotency_key: draft.key });
       await settings.remove(storeKey);
-      for (const k of ['stock', 'movements', 'dashboard', 'report']) void qc.invalidateQueries({ queryKey: [k] });
+      for (const k of ['stock', 'movements', 'dashboard', 'report', 'alerts']) void qc.invalidateQueries({ queryKey: [k] });
       setPosted(c);
     } catch (e) {
       setError(errorMessage(e));

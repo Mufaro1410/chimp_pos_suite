@@ -183,9 +183,13 @@ await step('signs in to the till; the session survives a restart', async () => {
   await page.getByLabel('Username').fill('owner');
   await page.getByLabel('Password').fill(PW);
   await button('Sign in').click();
+  // an owner starts on the Overview tab
+  await page.getByRole('tab', { name: 'Overview', selected: true }).waitFor(T);
+  await page.getByRole('tab', { name: 'Sell' }).click();
   await page.getByText('The cart is empty').waitFor(T);
   await page.getByTestId('shift-status').getByText('No register').waitFor(T);
   await page.reload();
+  await page.getByRole('tab', { name: 'Sell' }).click();
   await page.getByText('The cart is empty').waitFor(T);
   await shot('M03-till-empty');
 });
@@ -350,6 +354,7 @@ await step('with the fiscal simulator on, the phone receipt carries the verifica
   await page.getByLabel('Username').fill('owner');
   await page.getByLabel('Password').fill(PW);
   await button('Sign in').click();
+  await page.getByRole('tab', { name: 'Sell' }).click();
   await button('USD').click();
   await page.getByRole('textbox', { name: 'Find a product' }).fill(`SUG-${sfx}`);
   await page.getByRole('textbox', { name: 'Find a product' }).press('Enter');
@@ -501,6 +506,79 @@ await step('send stock: availability is checked, then moved in one step', async 
   await button('Back').click();
   await page.getByRole('tab', { name: 'Sell' }).click();
   await page.getByText('The cart is empty').waitFor(T);
+});
+
+section('Owner overview');
+await step('the overview shows today’s sales, matching the server', async () => {
+  // set up things to be alerted about: oil below its reorder level, the phone till closed $2 short, a late delivery
+  const prod = (await api(`/products?search=OIL-${sfx}`, { token }));
+  const oilProduct = (Array.isArray(prod) ? prod : prod.items)[0];
+  const ov = oilProduct.variants[0];
+  await api(`/products/${oilProduct.id}/variants/${ov.id}`, { method: 'PUT', token, body: { name: ov.name, sku: ov.sku, barcode: ov.barcode, unit_id: ov.unit_id, selling_price: ov.selling_price, cost_price: ov.cost_price, reorder_level: '100', expected_version: ov.version } });
+  const regs = await api('/cash-registers', { token });
+  const session = await api(`/cash-registers/${regs[0].id}/sessions/open`, { token });
+  const summ = await api(`/cash-sessions/${session.id}/summary`, { token });
+  const counts = (summ.currencies ?? []).map((c) => ({ currency_code: c.currency_code, amount: String(c.calculated_expected_cash) }));
+  await api(`/cash-sessions/${session.id}/close`, { method: 'POST', token, body: { closing_cash_count: (Number(summ.calculated_expected_cash) - 2).toFixed(2), currency_counts: counts } });
+  const sup = await api('/suppliers', { method: 'POST', token, body: { name: 'Late Supplies', payment_terms_days: 7 } });
+  const po2 = await api('/purchases', { method: 'POST', token, body: { supplier_id: sup.id, order_date: '2026-01-01', expected_delivery_date: '2026-01-05', items: [{ variant_id: sugar.id, ordered_quantity: '10', unit_cost: '1.50' }] } });
+  await api(`/purchases/${po2.id}/submit`, { method: 'POST', token });
+
+  await page.getByRole('tab', { name: 'Overview' }).click();
+  const dash = await api('/reports/dashboard', { token });
+  const today = await api(`/reports/sales/summary?from=${dash.date}&to=${dash.date}&interval=day`, { token });
+  const want = Number(today.net_sales).toFixed(2);
+  await page.getByTestId('owner-sales').getByText(new RegExp(want.replace('.', '\\.'))).waitFor(T);
+  await page.getByTestId('owner-sales-detail').getByText(new RegExp(`^${today.transaction_count} sales`)).waitFor(T);
+  await page.getByTestId('owner-profit').waitFor(T);
+  await page.getByTestId('trend-chart').waitFor(T);
+  await page.getByTestId('owner-best').getByText(/Bread/).waitFor(T);
+  await shot('M16-overview');
+});
+await step('what needs attention: a till short, low stock, a late delivery; the tab shows a badge', async () => {
+  await page.getByRole('heading', { name: 'Needs attention' }).waitFor(T);
+  await page.getByRole('tab', { name: 'Overview' }).getByTestId('badge-overview').waitFor(T);
+  const tillAlert = page.getByRole('button', { name: '1 till short in the last 7 days' });
+  await tillAlert.click();
+  await page.getByTestId('alert-line').getByText(/^Phone Till: short (US)?\$2\.00/).waitFor(T);
+  await page.getByRole('button', { name: /products? low on stock/ }).click();
+  await page.getByTestId('alert-line').getByText(/Cooking Oil: \d+ \w+ \(reorder at 100\)/).waitFor(T);
+  await page.getByRole('button', { name: '1 delivery overdue' }).click();
+  await page.getByTestId('alert-line').getByText(/PO #\d+ from Late Supplies: due 2026-01-05/).waitFor(T);
+  await page.getByTestId('owner-tills').getByText('Closed').waitFor(T);
+  await shot('M17-alerts');
+});
+await step('7 and 30 days compare with the period before; tapping a sale opens its receipt', async () => {
+  await button('7 days').click();
+  await page.getByRole('button', { name: '7 days', pressed: true }).waitFor(T);
+  await page.getByText('Sales', { exact: true }).waitFor(T);
+  await button('30 days').click();
+  await page.getByText('Last 30 days').waitFor(T);
+  await page.getByTestId('owner-recent').getByRole('button').first().click();
+  await page.getByRole('heading', { name: /Sale #\d+/ }).waitFor(T);
+  await page.getByTestId('receipt').getByText('TOTAL').first().waitFor(T);
+  await shot('M18-sale-detail');
+  await button('Back').click();
+  await button('Today').click();
+});
+await step('a cashier sees no Overview tab', async () => {
+  const roles = await api('/roles', { token });
+  await api('/users', { method: 'POST', token, body: { name: 'Chipo Cashier', username: 'chipo', initial_password: PW, role_ids: [roles.find((r) => r.role_key === 'cashier').id] } });
+  await button('Settings').click();
+  await button('Sign out').click();
+  await page.getByLabel('Username').fill('chipo');
+  await page.getByLabel('Password').fill(PW);
+  await button('Sign in').click();
+  // a new user may have to choose their own password first
+  await page.getByRole('heading', { name: 'Choose a new password' }).or(page.getByText('The cart is empty')).first().waitFor(T);
+  if (await page.getByRole('heading', { name: 'Choose a new password' }).count()) {
+  await page.getByLabel('Current password').fill(PW);
+  await page.getByLabel('New password', { exact: true }).fill(`${PW}-chipo`);
+  await page.getByLabel('New password again').fill(`${PW}-chipo`);
+  await button('Save password').click();
+  }
+  await page.getByText('The cart is empty').waitFor(T);
+  expectEq(await page.getByRole('tab', { name: 'Overview' }).count(), 0, 'overview tabs for a cashier');
 });
 
 section('Leaving');
