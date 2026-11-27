@@ -1,12 +1,12 @@
-import { ApiError, NetworkError, payLabel, uuid, type PaymentMethod, type Sale, type SalePaymentInput } from '@chimppos/core';
+import { ApiError, NetworkError, P, d, payLabel, uuid, type Customer, type Sale, type SalePaymentInput } from '@chimppos/core';
 import { useEffect, useRef, useState } from 'react';
 import { KeyboardAvoidingView, Platform, ScrollView, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import { METHODS, cashSuggestions, change, checkoutMessage, payProblem, payment } from '../lib/pay';
-import { useApi, useCurrencies, useMoneyIn } from '../session';
+import { METHODS, cashSuggestions, change, checkoutMessage, payProblem, payment, type PayMethod } from '../lib/pay';
+import { useApi, useAuth, useCurrencies, useMoneyIn } from '../session';
 import { Banner, Button, Card, Field, Header, s } from '../ui';
 
-export function PayView({ total, currency, cashOpen, registerId, registerName, prepare, onBack, onPaid, onRateChanged, offline, onSaveOffline }: {
+export function PayView({ total, currency, cashOpen, registerId, registerName, prepare, onBack, onPaid, onRateChanged, offline, onSaveOffline, customer }: {
   total: string;
   currency: string;
   cashOpen: boolean;
@@ -20,12 +20,18 @@ export function PayView({ total, currency, cashOpen, registerId, registerName, p
   offline: boolean;
   /** keep the sale for sending later; `key` doubles as the checkout key, so a sale the server did complete is never recorded twice */
   onSaveOffline: (payment: SalePaymentInput, key: string, draftId: number | null) => Promise<void>;
+  /** the customer on the sale (null = walk-in) */
+  customer: Customer | null;
 }) {
   const api = useApi();
   const moneyIn = useMoneyIn();
   const baseCurrency = useCurrencies().base;
   const money = (v: string | number) => moneyIn(v, currency);
-  const [method, setMethod] = useState<PaymentMethod>(cashOpen ? 'cash' : 'card');
+  const { can } = useAuth();
+  const [method, setMethod] = useState<PayMethod>(cashOpen ? 'cash' : 'card');
+  // customer accounts are kept in the shop's own currency, and need a connection
+  const canAccount = !!customer?.credit_enabled && can(P.customersCredit) && currency === baseCurrency && !offline;
+  const methods: PayMethod[] = canAccount ? [...METHODS, 'account'] : METHODS;
   const [tendered, setTendered] = useState('');
   const [reference, setReference] = useState('');
   const [error, setError] = useState<string | null>(null);
@@ -55,7 +61,8 @@ export function PayView({ total, currency, cashOpen, registerId, registerName, p
     setBusy(true);
     setError(null);
     try {
-      await onSaveOffline(payment(input), key, draftId.current);
+      const p = payment(input);
+      if (p) await onSaveOffline(p, key, draftId.current);
     } finally {
       setBusy(false);
     }
@@ -75,7 +82,7 @@ export function PayView({ total, currency, cashOpen, registerId, registerName, p
         idempotency_key: key,
         // the register goes with cash only: the server refuses one on a card sale
         register_id: method === 'cash' ? registerId : null,
-        payments: [payment(input)],
+        payments: method === 'account' ? [] : [payment(input)!],
       });
       onPaid(sale);
     } catch (e) {
@@ -100,11 +107,15 @@ export function PayView({ total, currency, cashOpen, registerId, registerName, p
           {error && <Banner tone="danger" testID="pay-error">{error}</Banner>}
           {lost && !offline && <Button title="Save it on the phone instead" label="Save offline" onPress={() => void saveOffline()} />}
           <View style={[s.row, { flexWrap: 'wrap' }]} accessibilityRole="radiogroup" accessibilityLabel="Payment method">
-            {METHODS.map((m) => (
-              <Button key={m} title={payLabel(m)} pressed={method === m} style={{ flexGrow: 1, flexBasis: '45%' }} onPress={() => { setMethod(m); setError(null); }} />
+            {methods.map((m) => (
+              <Button key={m} title={m === 'account' ? 'On account' : payLabel(m)} pressed={method === m} style={{ flexGrow: 1, flexBasis: '45%' }} onPress={() => { setMethod(m); setError(null); }} />
             ))}
           </View>
-          {method === 'cash' ? (
+          {method === 'account' ? (
+            <Card>
+              <Text style={s.text} testID="pay-account">The whole {money(total)} goes on {customer!.name}’s account (credit limit {money(d(customer!.credit_limit ?? 0).toFixed(2))}).</Text>
+            </Card>
+          ) : method === 'cash' ? (
             <Card>
               {!cashOpen && <Banner tone="warn">{registerName ? `${registerName} is closed.` : 'This phone has no register.'} Open the shift in Settings to take cash.</Banner>}
               <Field label="Cash given" value={tendered} onChangeText={setTendered} placeholder={total} keyboardType="decimal-pad" hint="Leave empty if the customer paid the exact amount." />

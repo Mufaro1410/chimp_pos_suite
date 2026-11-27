@@ -350,6 +350,62 @@ await step('the server agrees: stock went down and the ZiG cash is in the drawer
   expectEq(Number(zig.calculated_expected_cash).toFixed(2), (500 + 240.76 + 63.45).toFixed(2), 'ZiG expected in the drawer');
 });
 
+section('Customers, price changes and parked sales');
+const tendai = await api('/customers', { method: 'POST', token, body: { name: 'Tendai Moyo', phone: '0772 000 111' } });
+await api(`/customers/${tendai.id}/credit-policy`, { method: 'PATCH', token, body: { expected_version: tendai.version, credit_enabled: true, credit_limit: '100', payment_terms_days: 30 } });
+await step('park a sale to serve someone else, then resume it', async () => {
+  await button('USD').click();
+  await page.getByRole('textbox', { name: 'Find a product' }).fill('brea');
+  await page.getByRole('button', { name: 'Add Bread Default' }).click();
+  await button('One more Bread').click();
+  await button('Park sale').click();
+  await page.getByText(/Sale parked as #\d+/).waitFor(T);
+  await page.getByText('The cart is empty').waitFor(T);
+  await button('Parked sales').click();
+  await page.getByTestId('parked-sale').first().waitFor(T);
+  await shot('M23-parked');
+  await page.getByRole('button', { name: /^Resume sale \d+$/ }).first().click();
+  await page.getByText(/Resumed sale #\d+/).waitFor(T);
+  expectEq(await page.getByLabel('Quantity of Bread').inputValue(), '2', 'bread quantity after resuming');
+});
+await step('lower the price and give a discount on a line', async () => {
+  await button('Edit Bread').click();
+  await page.getByLabel('Price each').fill('1.50');
+  await page.getByText(/Up to the list price/).waitFor(T);
+  await page.getByLabel('Price each').fill('1.00');
+  await page.getByLabel('Discount on this line').fill('0.50');
+  await page.getByTestId('line-total').getByText(/1\.50/).waitFor(T);
+  await shot('M24-line-edit');
+  await button('Save').click();
+  await page.getByTestId('line-changed').getByText(/1\.00 each \(was (US)?\$1\.10\) · (US)?\$0\.50 off/).waitFor(T);
+  await total().getByText(/1\.50/).waitFor(T);
+});
+await step('a walk-in cannot buy on account; a credit customer can', async () => {
+  await button('Charge').click();
+  expectEq(await button('On account').count(), 0, 'on account for a walk-in');
+  await button('Back').click();
+  await button('Choose customer').click();
+  await page.getByLabel('Find a customer').fill('tendai');
+  await page.getByRole('button', { name: 'Choose Tendai Moyo' }).click();
+  await page.getByTestId('sale-customer').getByText('Tendai Moyo').waitFor(T);
+  await button('Charge').click();
+  await button('On account').click();
+  await page.getByTestId('pay-account').getByText(/goes on Tendai Moyo’s account/).waitFor(T);
+  await button('Complete sale').click();
+  await page.getByRole('heading', { name: /Sale #\d+ complete/ }).waitFor(T);
+  const r = page.getByTestId('receipt');
+  await r.getByText('Customer: Tendai Moyo').waitFor(T);
+  await r.getByText('On account').waitFor(T);
+  await shot('M25-on-account');
+  const acct = await api(`/customers/${tendai.id}/account`, { token });
+  expectEq(Number(acct.balance).toFixed(2), '1.50', 'Tendai owes 1.50');
+  const sale = (await completedSales())[0];
+  expectEq(sale.customer_id, tendai.id, 'the sale is Tendai’s');
+  expectEq(Number(sale.discount_total).toFixed(2), '0.50', 'the discount is recorded');
+  await button('New sale').click();
+  await page.getByTestId('sale-customer').getByText('Walk-in customer').waitFor(T);
+});
+
 section('Fiscal receipt');
 await step('with the fiscal simulator on, the phone receipt carries the verification code and QR', async () => {
   const st = await api('/tax/settings', { token });

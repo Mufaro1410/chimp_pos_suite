@@ -9,14 +9,14 @@ import { useSaleReceipt } from '../lib/useReceipt';
 import { useAuth, useMoneyIn } from '../session';
 import { Banner, Button, Header, Loading, s } from '../ui';
 
-export function DoneView({ sale, onNewSale }: { sale: Sale; onNewSale: () => void }) {
+export function DoneView({ sale, customerName = null, onNewSale }: { sale: Sale; customerName?: string | null; onNewSale: () => void }) {
   const { user } = useAuth();
   const moneyIn = useMoneyIn();
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState<'print' | 'share' | null>(null);
 
   // The fiscal tax invoice is issued with the sale; a shop without a fiscal device has none.
-  const { doc: built, invoice, loading } = useSaleReceipt(sale, user?.name ?? null);
+  const { doc: built, invoice, loading } = useSaleReceipt(sale, user?.name ?? null, customerName);
   const doc = built!;
   const title = `Receipt ${sale.sale_number}`;
   const change = sale.payments.reduce((a, p) => a.plus(d(p.change_given)), d(0));

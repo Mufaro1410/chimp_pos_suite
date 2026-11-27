@@ -3,8 +3,11 @@ import { ApiError, NetworkError, d, errorMessage, isDecimalString, type Decimal,
 
 export const METHODS: PaymentMethod[] = ['cash', 'card', 'mobile_money', 'other'];
 
+/** a payment method, or the whole amount on the customer's account */
+export type PayMethod = PaymentMethod | 'account';
+
 export interface PayInput {
-  method: PaymentMethod;
+  method: PayMethod;
   total: string;
   /** cash handed over ('' = exact) */
   tendered: string;
@@ -29,7 +32,9 @@ export function payProblem(p: PayInput): string | null {
   return null;
 }
 
-export function payment(p: PayInput): SalePaymentInput {
+/** The payment to send; none for a sale put on the customer's account. */
+export function payment(p: PayInput): SalePaymentInput | null {
+  if (p.method === 'account') return null;
   return {
     payment_method: p.method,
     amount: d(p.total).toFixed(),
@@ -59,7 +64,9 @@ export function checkoutMessage(e: unknown): string {
   if (e instanceof NetworkError) return 'The connection dropped. Press “Complete sale” again: it is safe, the sale cannot be charged twice.';
   if (e instanceof ApiError) {
     switch (e.code) {
-      case 'INVALID_PAYMENT': return 'The payment does not match the total.';
+      case 'INVALID_PAYMENT': return 'The payment does not match the total, or the customer’s credit limit would be exceeded.';
+      case 'CREDIT_CURRENCY': return 'Sales on account are in the shop’s own currency only.';
+      case 'DISCOUNT_PERMISSION_REQUIRED': return 'Your role cannot lower prices or give discounts.';
       case 'INVALID_PRICE': return 'A price is higher than the product’s list price.';
       case 'DECIMAL_QUANTITY_NOT_ALLOWED': return 'One of the products is sold in whole units only.';
       case 'VERSION_CONFLICT': return 'This sale was changed somewhere else. Go back and try again.';

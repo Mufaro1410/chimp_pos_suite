@@ -86,3 +86,51 @@ describe('payment', () => {
     expect(payment({ method: 'mobile_money', total: '7.30', tendered: '', reference: ' EC123 ', cashOpen: false })).toEqual({ payment_method: 'mobile_money', amount: '7.3', tendered_amount: '7.3', reference: 'EC123' });
   });
 });
+
+import { changed, edit, lineTotal, linesFromSale, reprice as repriceAll, validLine } from '../src/lib/cart';
+import type { Sale } from '@chimppos/core';
+
+describe('price changes and discounts', () => {
+  const base = () => addLine([], { p: sugar, v: sugar.variants[0]! }, '1', false);
+  it('lowers a price, never raises it', () => {
+    let ls = edit(base(), base()[0]!.key, {});
+    const key = ls[0]!.key;
+    ls = edit(ls, key, { unitPrice: '2.00', qty: '3' });
+    expect(validLine(ls[0]!)).toBe(true);
+    expect(changed(ls[0]!)).toBe(true);
+    expect(lineTotal(ls[0]!).toFixed(2)).toBe('6.00');
+    expect(validLine(edit(ls, key, { unitPrice: '2.40' })[0]!)).toBe(false);
+  });
+  it('takes money off a line, up to its value, and the sale sends it', () => {
+    let ls = base();
+    const key = ls[0]!.key;
+    ls = edit(ls, key, { qty: '2', discount: '0.70' });
+    expect(lineTotal(ls[0]!).toFixed(2)).toBe('4.00'); // 4.70 − 0.70
+    expect(saleItems(ls)[0]).toMatchObject({ discount_amount: '0.7' });
+    expect(validLine(edit(ls, key, { discount: '5.00' })[0]!)).toBe(false);
+    expect(validLine(edit(ls, key, { discount: '0.705' })[0]!)).toBe(false);
+  });
+  it('a currency switch clears price changes, and a changed line is not merged with a new scan', () => {
+    let ls = edit(base(), base()[0]!.key, {});
+    ls = edit(ls, ls[0]!.key, { discount: '0.10' });
+    ls = addLine(ls, { p: sugar, v: sugar.variants[0]! }, '1', false);
+    expect(ls).toHaveLength(2);
+    expect(repriceAll(ls, '1').every((l) => !l.discount)).toBe(true);
+  });
+  it('resumes a parked sale at the prices it was parked at', () => {
+    const sale = {
+      id: 5, sale_number: 12, version: 3, currency_code: 'USD', exchange_rate: '1',
+      items: [{ id: 1, variant_id: 21, product_name: 'Sugar', variant_name: 'Default', sku: 'SUG-2', unit_code: 'ea', quantity: '2.0000', unit_price: '2.2000', discount_amount: '0.5000', tax_code: 'A' }],
+    } as unknown as Sale;
+    const ls = linesFromSale(sale, () => false, () => 1);
+    expect(ls[0]).toMatchObject({ qty: '2', unitPrice: '2.2', listPrice: '2.2', discount: '0.5', taxCode: 'A', allowsDecimal: false });
+    expect(lineTotal(ls[0]!).toFixed(2)).toBe('3.90');
+  });
+});
+
+describe('on account', () => {
+  it('sends no payment: the whole total goes on the account', () => {
+    expect(payment({ method: 'account', total: '7.30', tendered: '', reference: '', cashOpen: false })).toBeNull();
+    expect(payProblem({ method: 'account', total: '7.30', tendered: '', reference: '', cashOpen: false })).toBeNull();
+  });
+});

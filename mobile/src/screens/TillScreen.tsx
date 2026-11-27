@@ -2,19 +2,23 @@
  * The phone till: find or scan products, adjust quantities, choose the currency, take payment.
  * Pricing, VAT and rounding follow the server exactly (see lib/cart.ts); the server has the final word.
  */
-import { P, convertPrice, d, errorMessage, formatDateTime, offlineReceipt, rateText, type ReceiptDoc, type Sale, type SalePaymentInput } from '@chimppos/core';
+import { P, convertPrice, d, errorMessage, formatDateTime, offlineReceipt, rateText, type Customer, type ReceiptDoc, type Sale, type SalePaymentInput } from '@chimppos/core';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { FlatList, KeyboardAvoidingView, Platform, Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { Scanner, type ScanFeedback } from '../components/Scanner';
-import { addLine, lineTotal, reprice, saleItems, sellable, setQty, step, totals, validQty, type Line, type Pick } from '../lib/cart';
+import { addLine, changed, edit, lineTotal, linesFromSale, remove, reprice, saleItems, sellable, setQty, step, totals, validLine, validQty, type Line, type Pick } from '../lib/cart';
+import { checkoutMessage } from '../lib/pay';
 import { findByCode, pickName, type Lookup } from '../lib/lookup';
 import { findLocal, search as searchLocal } from '../offline/catalog';
 import { useTill, useUnits } from '../lib/till';
 import { useApi, useAuth, useCurrencies, useMoneyIn, useOffline, useShop, useTaxSetup } from '../session';
 import { Banner, Button, C, Header, s } from '../ui';
+import { CustomerPicker } from './CustomerPicker';
 import { DoneView } from './DoneView';
+import { LineEditor } from './LineEditor';
+import { ParkedSales } from './ParkedSales';
 import { OfflineDoneView } from './OfflineDoneView';
 import { PayView } from './PayView';
 
@@ -48,8 +52,12 @@ export function TillScreen({ onSettings, tabs }: { onSettings: () => void; tabs?
   const [draft, setDraft] = useState<Draft | null>(null);
   const [search, setSearch] = useState('');
   const [term, setTerm] = useState('');
-  const [view, setView] = useState<'cart' | 'scan' | 'pay'>('cart');
+  const [view, setView] = useState<'cart' | 'scan' | 'pay' | 'customer' | 'parked' | 'line'>('cart');
+  const [customer, setCustomer] = useState<Customer | null>(null);
+  const [editing, setEditing] = useState<string | null>(null);
   const [done, setDone] = useState<Sale | null>(null);
+  const [doneCustomer, setDoneCustomer] = useState<string | null>(null);
+  const [parking, setParking] = useState(false);
   const [offlineDone, setOfflineDone] = useState<{ number: string; change: string | null; doc: ReceiptDoc } | null>(null);
   const [notice, setNotice] = useState<{ tone: 'info' | 'danger' | 'success'; text: string } | null>(null);
 
@@ -138,7 +146,7 @@ export function TillScreen({ onSettings, tabs }: { onSettings: () => void; tabs?
   /** Creates the sale on the server, or brings it up to date with the cart. */
   async function saveDraft(): Promise<Draft> {
     if (!till.locationId) throw new Error('No stock location is set up for this shop.');
-    const body = { location_id: till.locationId, customer_id: null, currency_code: currency, exchange_rate: currency ? rate : null, items: saleItems(lines) };
+    const body = { location_id: till.locationId, customer_id: customer?.id ?? null, currency_code: currency, exchange_rate: currency ? rate : null, items: saleItems(lines) };
     const sale = draft ? await api.sales.update(draft.id, { ...body, expected_version: draft.version }) : await api.sales.create(body);
     const next = { id: sale.id, version: sale.version };
     setDraft(next);
@@ -176,18 +184,77 @@ export function TillScreen({ onSettings, tabs }: { onSettings: () => void; tabs?
     setOfflineDone({ number, change: cash && changeDue.gt(0) ? money(changeDue.toFixed(2)) : null, doc });
   }
 
-  function clear() {
-    // a sale already sent to the server but not paid would otherwise sit there as a draft
-    if (draft && can(P.salesCancel)) void api.sales.cancel(draft.id).catch(() => undefined);
+  function reset() {
     setLines([]);
     setDraft(null);
     setCurrency(null);
+    setCustomer(null);
     setSearch('');
     setNotice(null);
   }
 
+  function clear() {
+    // a sale already sent to the server but not paid would otherwise sit there as a draft
+    if (draft && can(P.salesCancel)) void api.sales.cancel(draft.id).catch(() => undefined);
+    reset();
+  }
+
+  /** Puts the sale aside on the server (as a draft) to serve the next customer. */
+  async function park() {
+    setParking(true);
+    try {
+      const dr = await saveDraft();
+      void qc.invalidateQueries({ queryKey: ['sales'] });
+      reset();
+      setNotice({ tone: 'success', text: `Sale parked as #${(await api.sales.get(dr.id)).sale_number}. Resume it from Parked sales.` });
+    } catch (e) {
+      setNotice({ tone: 'danger', text: checkoutMessage(e) });
+    } finally {
+      setParking(false);
+    }
+  }
+
+  /** Brings a parked sale back into the cart (at the prices it was parked at). */
+  async function resume(sale: Sale) {
+    if (draft && can(P.salesCancel) && draft.id !== sale.id) void api.sales.cancel(draft.id).catch(() => undefined);
+    const other = !!sale.currency_code && sale.currency_code !== cur.base;
+    if (other && cur.rateOf(sale.currency_code) === null) {
+      setNotice({ tone: 'danger', text: `This sale is in ${sale.currency_code}, which has no rate now.` });
+      setView('cart');
+      return;
+    }
+    let c: Customer | null = null;
+    if (sale.customer_id) {
+      try {
+        const page = await api.customers.page({ pageSize: 200, active: true });
+        c = page.items.find((x) => x.id === sale.customer_id) ?? null;
+      } catch { /* the sale keeps its customer on the server either way */ }
+    }
+    setLines(linesFromSale(sale, allowsDecimal, () => undefined));
+    setCurrency(other ? sale.currency_code : null);
+    lastRate.current = other ? cur.rateOf(sale.currency_code) : '1';
+    setCustomer(c);
+    setDraft({ id: sale.id, version: sale.version });
+    setNotice({ tone: 'info', text: `Resumed sale #${sale.sale_number}.` });
+    setView('cart');
+  }
+
   if (done) {
-    return <DoneView sale={done} onNewSale={() => setDone(null)} />;
+    return <DoneView sale={done} customerName={doneCustomer} onNewSale={() => setDone(null)} />;
+  }
+  if (view === 'customer') {
+    return <CustomerPicker onBack={() => setView('cart')} onPick={(c) => { setCustomer(c); setView('cart'); }} />;
+  }
+  if (view === 'parked') {
+    return <ParkedSales onBack={() => setView('cart')} onResume={(sale) => void resume(sale)} />;
+  }
+  const editLine = view === 'line' ? lines.find((l) => l.key === editing) : undefined;
+  if (editLine) {
+    return (
+      <LineEditor line={editLine} canDiscount={can(P.salesDiscount)} money={(v) => money(v)} onBack={() => setView('cart')}
+        onSave={(patch) => { setLines((ls) => edit(ls, editLine.key, patch)); setView('cart'); }}
+        onRemove={() => { setLines((ls) => remove(ls, editLine.key)); setView('cart'); }} />
+    );
   }
   if (offlineDone) {
     return <OfflineDoneView {...offlineDone} onNewSale={() => setOfflineDone(null)} />;
@@ -218,13 +285,11 @@ export function TillScreen({ onSettings, tabs }: { onSettings: () => void; tabs?
         onRateChanged={() => void qc.invalidateQueries({ queryKey: ['currencies'] })}
         offline={offline}
         onSaveOffline={saveOffline}
+        customer={customer}
         onPaid={(sale) => {
           for (const k of AFTER_SALE) void qc.invalidateQueries({ queryKey: [k] });
-          setLines([]);
-          setDraft(null);
-          setCurrency(null);
-          setSearch('');
-          setNotice(null);
+          setDoneCustomer(customer?.name ?? null);
+          reset();
           setView('cart');
           setDone(sale);
         }}
@@ -279,6 +344,18 @@ export function TillScreen({ onSettings, tabs }: { onSettings: () => void; tabs?
             />
             <Button variant="primary" title="Scan" label="Scan barcodes" onPress={() => setView('scan')} />
           </View>
+          {(can(P.customersView) || can(P.salesCreate)) && !offline && (
+            <View style={s.spread}>
+              {can(P.customersView) ? (
+                <View style={[s.row, { flex: 1 }]}>
+                  <Text style={[s.text, { flexShrink: 1 }]} numberOfLines={1} testID="sale-customer">{customer ? customer.name : 'Walk-in customer'}</Text>
+                  {customer && <Button small variant="ghost" title="✕" label="Remove customer" onPress={() => setCustomer(null)} />}
+                  <Button small title={customer ? 'Change' : 'Customer'} label={customer ? 'Change customer' : 'Choose customer'} onPress={() => setView('customer')} />
+                </View>
+              ) : <View />}
+              <Button small title="Parked" label="Parked sales" onPress={() => setView('parked')} />
+            </View>
+          )}
           {offline && (
             <Banner tone="warn" testID="offline-banner">
               {off.catalogAt
@@ -329,7 +406,7 @@ export function TillScreen({ onSettings, tabs }: { onSettings: () => void; tabs?
                 <Text style={[s.muted, { textAlign: 'center', marginTop: 6 }]}>Scan a barcode or search for a product.</Text>
               </View>
             }
-            renderItem={({ item: l }) => <CartLine line={l} money={money} onStep={(by) => setLines((ls) => step(ls, l.key, by))} onQty={(q) => setLines((ls) => setQty(ls, l.key, q))} />}
+            renderItem={({ item: l }) => <CartLine line={l} money={money} onStep={(by) => setLines((ls) => step(ls, l.key, by))} onQty={(q) => setLines((ls) => setQty(ls, l.key, q))} onEdit={() => { setEditing(l.key); setView('line'); }} />}
           />
         )}
 
@@ -345,7 +422,8 @@ export function TillScreen({ onSettings, tabs }: { onSettings: () => void; tabs?
             <Text style={[s.big, { fontSize: 28 }]} testID="cart-total">{money(t.total.toFixed())}</Text>
           </View>
           <View style={s.row}>
-            <Button title="Clear" variant="secondary" disabled={!lines.length} onPress={clear} />
+            <Button title="Clear" variant="secondary" disabled={!lines.length && !customer} onPress={clear} />
+            {!offline && can(P.salesCreate) && <Button title="Park" label="Park sale" variant="secondary" disabled={!t.valid} loading={parking} onPress={() => void park()} />}
             <Button
               style={{ flex: 1 }}
               variant="primary"
@@ -363,14 +441,19 @@ export function TillScreen({ onSettings, tabs }: { onSettings: () => void; tabs?
   );
 }
 
-function CartLine({ line: l, money, onStep, onQty }: { line: Line; money: (v: string) => string; onStep: (by: 1 | -1) => void; onQty: (q: string) => void }) {
+function CartLine({ line: l, money, onStep, onQty, onEdit }: { line: Line; money: (v: string) => string; onStep: (by: 1 | -1) => void; onQty: (q: string) => void; onEdit: () => void }) {
   const ok = validQty(l);
   return (
     <View style={st.line} testID="cart-line">
-      <View style={s.spread}>
-        <Text style={[s.text, { flex: 1, fontWeight: '600' }]} numberOfLines={2}>{l.name}{l.variantName && l.variantName !== 'Default' ? ` ${l.variantName}` : ''}</Text>
-        <Text style={[s.text, { fontWeight: '700' }]}>{ok ? money(lineTotal(l).toFixed()) : '—'}</Text>
-      </View>
+      <Pressable onPress={onEdit} accessibilityRole="button" accessibilityLabel={`Edit ${l.name}`} style={s.spread}>
+        <Text style={[s.text, { flex: 1, fontWeight: '600' }]} numberOfLines={2}>{l.name}{l.variantName && l.variantName !== 'Default' ? ` ${l.variantName}` : ''} <Text style={{ color: C.primary, fontWeight: '400' }}>›</Text></Text>
+        <Text style={[s.text, { fontWeight: '700' }]}>{validLine(l) ? money(lineTotal(l).toFixed()) : '—'}</Text>
+      </Pressable>
+      {changed(l) && validLine(l) && (
+        <Text style={[s.muted, { color: C.success }]} testID="line-changed">
+          {!d(l.unitPrice).eq(d(l.listPrice)) ? `${money(l.unitPrice)} each (was ${money(l.listPrice)})` : ''}{l.discount ? `${!d(l.unitPrice).eq(d(l.listPrice)) ? ' · ' : ''}${money(l.discount)} off` : ''}
+        </Text>
+      )}
       <View style={s.spread}>
         <View style={s.row}>
           <Button small title="−" label={`One less ${l.name}`} onPress={() => onStep(-1)} />
