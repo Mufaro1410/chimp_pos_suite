@@ -1,6 +1,7 @@
 // End-to-end tests for the phone app: the real web build in Chromium at phone size, the real backend,
 // and the real camera scanner reading barcodes from fake camera footage.
 //   npm run build:web && npm run test:e2e   (backend running; CHIMP_API / CHROMIUM_PATH if needed)
+// The backend must send push notifications to this script: start it with EXPO_PUSH_URL=http://127.0.0.1:18765/push
 import { createServer } from 'node:http';
 import { existsSync, mkdirSync, readFileSync, statSync } from 'node:fs';
 import { extname, join } from 'node:path';
@@ -92,6 +93,55 @@ async function completedSales() {
   const r = await api('/sales?status=completed&limit=5', { token });
   return Array.isArray(r) ? r : r.items;
 }
+
+
+// ------------------------------------------------------------------ a pretend Bluetooth printer and push service
+/** Reads ESC/POS back like a printer: the text lines, whether the drawer opened, how many images. */
+function escposText(bytes) {
+  const lines = [];
+  let cur = '', drawer = false, images = 0;
+  for (let i = 0; i < bytes.length;) {
+    const b = bytes[i];
+    if (b === 0x1b) {
+      const c = bytes[i + 1];
+      if (c === 0x40) i += 2;
+      else if (c === 0x70) { drawer = true; i += 5; }
+      else i += 3; // ESC a / E / d n
+    } else if (b === 0x1d) {
+      const c = bytes[i + 1];
+      if (c === 0x76) { const w = bytes[i + 4] | (bytes[i + 5] << 8), h = bytes[i + 6] | (bytes[i + 7] << 8); images++; i += 8 + w * h; }
+      else if (c === 0x56) i += 4;
+      else i += 3; // GS ! n
+    } else if (b === 0x0a) { lines.push(cur); cur = ''; i++; }
+    else { cur += String.fromCharCode(b); i++; }
+  }
+  if (cur) lines.push(cur);
+  return { lines, text: lines.join('\n'), drawer, images };
+}
+const PRINTER = { id: 'AA:BB:CC:01', name: 'MTP-II', rssi: -60, characteristics: [
+  { service: '000018f0-0000-1000-8000-00805f9b34fb', characteristic: '00002af1-0000-1000-8000-00805f9b34fb', properties: { Write: 'Write', WriteWithoutResponse: 'WriteWithoutResponse' } },
+] };
+const SPEAKER = { id: 'AA:BB:CC:02', name: 'JBL Flip 5', rssi: -40, characteristics: [
+  { service: '180f', characteristic: '2a19', properties: { Read: 'Read', Notify: 'Notify' } },
+] };
+const installPrinter = () => page.evaluate(([devices]) => { window.__CHIMPPOS_FAKE_BLE__ = { devices, printed: [] }; }, [[PRINTER, SPEAKER]]);
+const printedCount = () => page.evaluate(() => window.__CHIMPPOS_FAKE_BLE__.printed.length);
+const printedJob = async (i) => escposText(await page.evaluate((n) => window.__CHIMPPOS_FAKE_BLE__.printed.at(n).bytes, i));
+
+// Expo's push service, as the server sees it (start the server with EXPO_PUSH_URL=http://127.0.0.1:18765/push)
+const PUSH_TOKEN = `ExponentPushToken[e2e${sfx}phone0000]`;
+const pushed = [];
+const pushServer = createServer((req, res) => {
+  let body = '';
+  req.on('data', (c) => { body += c; });
+  req.on('end', () => {
+    const msgs = [].concat(JSON.parse(body || '[]'));
+    for (const m of msgs) if (m.to === PUSH_TOKEN) pushed.push(m);
+    res.writeHead(200, { 'content-type': 'application/json' });
+    res.end(JSON.stringify({ data: msgs.map(() => ({ status: 'ok', id: crypto.randomUUID() })) }));
+  });
+});
+await new Promise((r) => pushServer.listen(18765, '127.0.0.1', r));
 
 // ------------------------------------------------------------------ serve the web build
 const TYPES = { '.html': 'text/html', '.js': 'text/javascript', '.json': 'application/json', '.ico': 'image/x-icon', '.png': 'image/png', '.ttf': 'font/ttf', '.wasm': 'application/wasm' };
@@ -754,6 +804,85 @@ await step('the connection drops during payment: saved on the phone, sent later,
   expectEq(await drafts(), draftsBefore, 'the half-finished draft was cancelled');
 });
 
+section('Bluetooth receipt printer');
+await step('in a browser, Settings says Bluetooth printers need the phone app', async () => {
+  await page.getByRole('tab', { name: 'Sell' }).click();
+  await button('Settings').click();
+  await page.getByTestId('printer-unavailable').getByText(/not in a browser/).waitFor(T);
+  await page.getByTestId('printer-current').getByText(/phone's print service/).waitFor(T);
+  await button('Back').click();
+});
+await step('find nearby printers; a speaker is not a printer', async () => {
+  await installPrinter();
+  await button('Settings').click();
+  await button('Find a Bluetooth printer').click();
+  await page.getByRole('button', { name: 'Use MTP-II' }).waitFor(T);
+  // printers first; other devices are marked
+  await page.getByRole('button', { name: 'Use JBL Flip 5' }).getByText('JBL Flip 5 (may not be a printer)').waitFor(T);
+  await page.getByRole('button', { name: 'Use JBL Flip 5' }).click();
+  await page.getByTestId('printer-message').getByText(/does not take print data/).waitFor(T);
+  expectEq(await printedCount(), 0, 'pages printed on the speaker');
+});
+await step('choosing the printer prints a test page', async () => {
+  await page.getByRole('button', { name: 'Use MTP-II' }).click();
+  await page.getByTestId('printer-message').getByText('Receipts now print on MTP-II. A test page was printed.').waitFor(T);
+  await page.getByTestId('printer-current').getByText('Bluetooth: MTP-II').waitFor(T);
+  const job = await printedJob(0);
+  if (!/Printer test/.test(job.text) || !job.lines.includes('12345678901234567890123456789012') || job.images !== 1) throw new Error(`test page: ${job.text}`);
+});
+await step('80 mm paper, print every receipt, open the drawer on cash sales', async () => {
+  await button('80 mm').click();
+  await page.getByRole('button', { name: '80 mm', pressed: true }).waitFor(T);
+  await page.getByLabel('Print every receipt automatically').click();
+  await page.getByLabel('Open the cash drawer on cash sales').click();
+  if (!(await page.getByLabel('Print every receipt automatically').isChecked())) throw new Error('automatic printing is not on');
+  if (!(await page.getByLabel('Open the cash drawer on cash sales').isChecked())) throw new Error('the drawer is not on');
+  await wait(400); // let the switches finish moving
+  await shot('M30-printer');
+  await button('Back').click();
+});
+await step('a cash sale prints its receipt by itself and opens the drawer', async () => {
+  await button('USD').click();
+  await page.getByRole('textbox', { name: 'Find a product' }).fill(`SUG-${sfx}`);
+  await page.getByRole('textbox', { name: 'Find a product' }).press('Enter');
+  await total().getByText(/(US)?\$2\.35/).waitFor(T);
+  await button('Charge').click();
+  await button('Cash').click();
+  await button('Complete sale').click();
+  await page.getByRole('heading', { name: /Sale #\d+ complete/ }).waitFor(T);
+  await page.waitForFunction(() => window.__CHIMPPOS_FAKE_BLE__.printed.length === 2, null, T);
+  const job = await printedJob(1);
+  if (!job.drawer) throw new Error('the drawer did not open');
+  if (!job.lines.includes('-'.repeat(48))) throw new Error('not printed 48 characters wide');
+  if (!/TOTAL/.test(job.text) || !/Sugar/.test(job.text) || !/Phone Shop/.test(job.text)) throw new Error(`receipt: ${job.text}`);
+  await button('New sale').click();
+});
+await step('Sales: Print receipt reprints it on the printer (no drawer)', async () => {
+  const latest = (await completedSales())[0];
+  await page.getByRole('tab', { name: 'Sales' }).click();
+  await page.getByLabel('Find a sale').fill(String(latest.sale_number));
+  await page.getByRole('button', { name: `Sale ${latest.sale_number}` }).click();
+  await page.getByRole('heading', { name: `Sale #${latest.sale_number}` }).waitFor(T);
+  await button('Print receipt').click();
+  await page.waitForFunction(() => window.__CHIMPPOS_FAKE_BLE__.printed.length === 3, null, T);
+  const job = await printedJob(2);
+  if (job.drawer || !/TOTAL/.test(job.text)) throw new Error(`reprint: drawer ${job.drawer}, ${job.text.slice(0, 80)}`);
+});
+await step('a printer that does not answer says so', async () => {
+  await page.evaluate(() => { window.__CHIMPPOS_FAKE_BLE__.off = true; });
+  await button('Print receipt').click();
+  await page.getByText(/The printer did not answer/).waitFor(T);
+  await page.evaluate(() => { window.__CHIMPPOS_FAKE_BLE__.off = false; });
+  await button('Back').click();
+});
+await step('back to the phone\'s print service', async () => {
+  await page.getByRole('tab', { name: 'Sell' }).click();
+  await button('Settings').click();
+  await button("Use the phone's print service").click();
+  await page.getByTestId('printer-current').getByText(/phone's print service/).waitFor(T);
+  await button('Back').click();
+});
+
 section('Shift: cash in and out, expenses, closing');
 await step('the shift screen shows what should be in the drawer', async () => {
   await page.getByRole('tab', { name: 'Sell' }).click();
@@ -852,6 +981,54 @@ await step('7 and 30 days compare with the period before; tapping a sale opens i
   await button('Back').click();
   await button('Today').click();
 });
+await step('alerts on this phone: off in a browser', async () => {
+  await button('Settings').click();
+  await page.getByTestId('alerts-unavailable').getByText(/not in a browser/).waitFor(T);
+  await button('Back').click();
+});
+await step('turning alerts on registers the phone; a test arrives', async () => {
+  await page.evaluate((t) => { window.__CHIMPPOS_FAKE_PUSH__ = { token: t }; }, PUSH_TOKEN);
+  await button('Settings').click();
+  await page.getByLabel('Tell me about new alerts').click();
+  await page.getByTestId('alerts-message').getByText('Alerts are on. This phone will be told about new alerts.').waitFor(T);
+  await button('Send a test notification').click();
+  await page.getByTestId('alerts-message').getByText(/Test sent/).waitFor(T);
+  if (!pushed.some((m) => m.data?.kind === 'test' && /alerts are on/.test(m.title))) throw new Error(`no test notification reached the push service (is the server started with EXPO_PUSH_URL=http://127.0.0.1:18765/push?) ${JSON.stringify(pushed)}`);
+  await shot('M31-alerts-on');
+  await button('Back').click();
+});
+await step('a new alert is sent to the phone; tapping it opens the Overview', async () => {
+  pushed.length = 0;
+  // the alerts already showing were noted when alerts were turned on: void a sale to make a new one
+  const draft = await api('/sales', { method: 'POST', token, body: { location_id: loc, items: [{ variant_id: bread.id, quantity: '1', unit_price: '1.10' }] } });
+  const sale = await api(`/sales/${draft.id}/checkout`, { method: 'POST', token, body: { expected_version: draft.version, idempotency_key: crypto.randomUUID(),
+    payments: [{ payment_method: 'card', amount: draft.total_amount, tendered_amount: draft.total_amount }] } });
+  await api(`/sales/${sale.id}/void`, { method: 'POST', token, body: { idempotency_key: crypto.randomUUID(), reason: 'Customer changed mind',
+    refunds: [{ payment_method: 'card', amount: sale.total_amount }] } });
+  const r = await api('/notifications/check', { method: 'POST', token });
+  expectEq(r.new_alerts.map((a) => a.kind).join(','), 'void', 'new alerts');
+  const m = pushed.find((x) => x.data?.kind === 'alerts');
+  if (!m || !/Sale voided/.test(m.title) || !/Customer changed mind/.test(m.body)) throw new Error(`notification: ${JSON.stringify(pushed)}`);
+  await page.getByRole('tab', { name: 'Sell' }).click();
+  await button('Settings').click();
+  await page.evaluate(() => window.__chimpposPushTap({ kind: 'alerts' }));
+  await page.getByRole('heading', { name: 'Needs attention' }).waitFor(T);
+  await page.getByRole('button', { name: /voided today/ }).waitFor(T);
+});
+await step('signing out stops alerts coming to this phone', async () => {
+  await button('Settings').click();
+  await button('Sign out').click();
+  await page.getByRole('heading', { name: 'Sign in' }).waitFor(T);
+  const r = await fetch(`${API}/api/v1/notifications/test`, { method: 'POST', headers: { authorization: `Bearer ${token}` } });
+  expectEq(r.status, 404, 'test notification after signing out');
+  await page.getByLabel('Username').fill('owner');
+  await page.getByLabel('Password').fill(PW);
+  await button('Sign in').click();
+  await page.getByRole('heading', { name: 'Needs attention' }).waitFor(T);
+  await button('Settings').click();
+  if (await page.getByLabel('Tell me about new alerts').isChecked()) throw new Error('alerts still on after signing out');
+  await button('Back').click();
+});
 await step('a cashier sees no Overview tab', async () => {
   const roles = await api('/roles', { token });
   await api('/users', { method: 'POST', token, body: { name: 'Chipo Cashier', username: 'chipo', initial_password: PW, role_ids: [roles.find((r) => r.role_key === 'cashier').id] } });
@@ -886,6 +1063,7 @@ await step('no unexpected JavaScript errors during the whole run', async () => {
 
 await browser.close();
 server.close();
+pushServer.close();
 const failed = results.filter((r) => !r.ok);
 console.log('\n' + '='.repeat(60));
 if (failed.length) {

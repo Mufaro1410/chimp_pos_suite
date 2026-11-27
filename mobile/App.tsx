@@ -12,7 +12,8 @@ import { OverviewScreen } from './src/screens/owner/OverviewScreen';
 import { SalesScreen } from './src/screens/sales/SalesScreen';
 import { Tabs, type Tab } from './src/components/Tabs';
 import { P } from '@chimppos/core';
-import { ClientProvider, useAuth } from './src/session';
+import { push, refreshRegistration } from './src/notifications/alerts';
+import { ClientProvider, useApi, useAuth, useConfig } from './src/session';
 import { Loading, s } from './src/ui';
 
 export default function App() {
@@ -58,11 +59,27 @@ function Signed({ onChangeServer, onDisconnect }: { onChangeServer: () => void; 
 }
 
 function Workspace({ onDisconnect }: { onDisconnect: () => void }) {
-  const { can } = useAuth();
+  const { can, user } = useAuth();
+  const api = useApi();
+  const [config] = useConfig();
   const [settings, setSettings] = useState(false);
   const [tab, setTab] = useState<Tab | null>(null);
   const [urgent, setUrgent] = useState(0);
   const owner = can(P.reportsView);
+
+  // alerts on this phone: keep the push token registered, and open the Overview when one is tapped
+  useEffect(() => {
+    if (owner && user) void refreshRegistration(api, config.companyId, user.user_id);
+  }, [owner, user?.user_id]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => {
+    if (!owner) return;
+    return push.onTap((data) => {
+      if (data.kind === 'alerts' || data.kind === 'test') {
+        setSettings(false);
+        setTab('overview');
+      }
+    });
+  }, [owner]);
   const available: { id: Tab; title: string; badge?: number }[] = [
     ...(owner ? [{ id: 'overview' as const, title: 'Overview', badge: urgent }] : []),
     ...(can(P.salesCreate) ? [{ id: 'sell' as const, title: 'Sell' }] : []),

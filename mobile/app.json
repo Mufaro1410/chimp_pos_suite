@@ -2,7 +2,7 @@
   "expo": {
     "name": "ChimpPOS",
     "slug": "chimppos",
-    "version": "0.11.0",
+    "version": "0.12.0",
     "orientation": "portrait",
     "icon": "./assets/icon.png",
     "userInterfaceStyle": "light",
@@ -46,6 +46,22 @@
           "android": {
             "usesCleartextTraffic": true
           }
+        }
+      ],
+      [
+        "react-native-ble-manager",
+        {
+          "isBleRequired": false,
+          "neverForLocation": true,
+          "companionDeviceEnabled": false,
+          "bluetoothAlwaysPermission": "ChimpPOS uses Bluetooth to print receipts on your receipt printer."
+        }
+      ],
+      [
+        "expo-notifications",
+        {
+          "color": "#1d6fdc",
+          "defaultChannel": "alerts"
         }
       ]
     ]

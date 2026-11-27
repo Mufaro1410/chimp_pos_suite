@@ -118,6 +118,9 @@ fn required_permission(method: &Method, path: &str) -> Option<&'static str> {
         (&Method::GET, p) if p.starts_with("/api/v1/inventory/transfers") => Some("inventory.view"),
         (&Method::GET, p) if p.starts_with("/api/v1/inventory/counts") => Some("inventory.view"),
         (&Method::POST, "/api/v1/inventory/counts") => Some("inventory.adjust"),
+
+        // Alerts on the owner's phone go to people who may see reports
+        (&Method::POST, p) if p.starts_with("/api/v1/notifications/") => Some("reports.view"),
         (&Method::POST, p) if p.starts_with("/api/v1/inventory/transfers/") && p.ends_with("/receive") => Some("inventory.receive"),
         (&Method::POST, p) if p.starts_with("/api/v1/inventory/transfers") => Some("inventory.transfer"),
 

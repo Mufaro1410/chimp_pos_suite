@@ -13,6 +13,7 @@ pub mod financial_operations_service;
 pub mod financial_reversals_service;
 pub mod inventory_service;
 pub mod maintenance_service;
+pub mod notification_service;
 pub mod product_service;
 pub mod purchasing_service;
 pub mod reporting_service;

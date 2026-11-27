@@ -515,6 +515,25 @@ export interface DashboardReport {
   sales_transaction_count: number;
 }
 
+export interface PushDevice {
+  id: number;
+  platform: 'ios' | 'android';
+  device_name: string | null;
+  created_at: string;
+  /** false when the server is set not to send notifications */
+  push_enabled: boolean;
+  check_every_seconds: number;
+}
+
+export interface PushSendReport { sent: number; failed: number; removed: number; errors: string[] }
+
+export interface PushCheckReport {
+  new_alerts: { key: string; kind: string; text: string }[];
+  first_check: boolean;
+  notification: { title: string; body: string } | null;
+  delivery: PushSendReport;
+}
+
 export interface AlertsReport {
   generated_at: string;
   currency_code: string;

@@ -10,6 +10,7 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import { ReceiptView } from '../../components/ReceiptView';
 import { METHODS } from '../../lib/pay';
 import { shareHtml } from '../../lib/print';
+import { printReceipt } from '../../printer';
 import { receiptHtml } from '../../lib/receiptHtml';
 import { CONDITIONS, canVoid, leftToReturn, refundDue, returnProblem, returnedBy } from '../../lib/returns';
 import { useTill } from '../../lib/till';
@@ -86,7 +87,10 @@ export function SaleDetail({ id, onBack }: { id: number; onBack: () => void }) {
           </Card>
         )}
         <ReceiptView doc={doc} />
-        <Button title="Share receipt" onPress={() => void shareHtml(receiptHtml(doc, `Receipt ${x.sale_number}`), `Receipt ${x.sale_number}`).catch((e) => setError(errorMessage(e)))} />
+        <View style={s.row}>
+          <Button style={{ flex: 1 }} title="Print receipt" onPress={() => void printReceipt(doc, `Receipt ${x.sale_number}`).catch((e) => setError(errorMessage(e)))} />
+          <Button style={{ flex: 1 }} title="Share receipt" onPress={() => void shareHtml(receiptHtml(doc, `Receipt ${x.sale_number}`), `Receipt ${x.sale_number}`).catch((e) => setError(errorMessage(e)))} />
+        </View>
         {x.status === 'completed' && !voided.data && can(P.salesReturn) && anyLeft && <Button title="Return items" onPress={() => { setNotice(null); setView('return'); }} />}
         {x.status === 'completed' && !voided.data && can(P.salesVoid) && (voidable.ok
           ? <Button variant="danger" title="Void sale" onPress={() => { setNotice(null); setView('void'); }} />

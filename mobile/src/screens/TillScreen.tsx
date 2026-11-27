@@ -59,7 +59,7 @@ export function TillScreen({ onSettings, tabs }: { onSettings: () => void; tabs?
   const [done, setDone] = useState<Sale | null>(null);
   const [doneCustomer, setDoneCustomer] = useState<string | null>(null);
   const [parking, setParking] = useState(false);
-  const [offlineDone, setOfflineDone] = useState<{ number: string; change: string | null; doc: ReceiptDoc } | null>(null);
+  const [offlineDone, setOfflineDone] = useState<{ number: string; change: string | null; doc: ReceiptDoc; cash: boolean } | null>(null);
   const [notice, setNotice] = useState<{ tone: 'info' | 'danger' | 'success'; text: string } | null>(null);
 
   // search as you type, a moment after typing stops
@@ -182,7 +182,7 @@ export function TillScreen({ onSettings, tabs }: { onSettings: () => void; tabs?
     setSearch('');
     setNotice(null);
     setView('cart');
-    setOfflineDone({ number, change: cash && changeDue.gt(0) ? money(changeDue.toFixed(2)) : null, doc });
+    setOfflineDone({ number, change: cash && changeDue.gt(0) ? money(changeDue.toFixed(2)) : null, doc, cash });
   }
 
   function reset() {

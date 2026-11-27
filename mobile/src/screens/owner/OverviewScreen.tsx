@@ -1,6 +1,6 @@
 /**
  * The owner's overview: how trading is going (today, 7 or 30 days), which tills are open, what needs
- * attention, and the latest sales. Pull down to refresh; it also refreshes itself every minute.
+ * attention, and the latest sales. Pull down to refresh; it also refreshes itself every 5 minutes.
  */
 import { d, errorMessage, formatDateTime, payLabel, type Numeric } from '@chimppos/core';
 import { useQuery } from '@tanstack/react-query';
@@ -13,7 +13,8 @@ import { useApi, useMoneyIn, useOffline, useShop } from '../../session';
 import { Banner, Button, C, Card, Header, Loading, s } from '../../ui';
 import { SaleDetail } from '../sales/SaleDetail';
 
-const EVERY_MINUTE = 60_000;
+// pull to refresh and coming back to the tab still refresh at once
+const EVERY_FIVE_MINUTES = 5 * 60_000;
 
 export function OverviewScreen({ tabs, onSettings, active, onUrgent }: {
   tabs: ReactNode;
@@ -28,7 +29,7 @@ export function OverviewScreen({ tabs, onSettings, active, onUrgent }: {
   const off = useOffline();
   const [period, setPeriod] = useState<Period>('today');
   const [openSale, setOpenSale] = useState<number | null>(null);
-  const live = { refetchInterval: active ? EVERY_MINUTE : (false as const) };
+  const live = { refetchInterval: active ? EVERY_FIVE_MINUTES : (false as const) };
 
   const dash = useQuery({ queryKey: ['dashboard'], queryFn: () => api.reports.dashboard(), ...live });
   const today = dash.data?.date;

@@ -2,6 +2,9 @@ import { ApiError, HttpClient, type Query } from './http';
 import { fetchPage } from './pagination';
 import { uuid } from './uuid';
 import type {
+  PushCheckReport,
+  PushDevice,
+  PushSendReport,
   AccountBalance, AdjustmentType, AlertsReport, SyncBootstrap, SyncPullPage, SyncPushOperation, SyncPushResult, StockCount, StockCountLineInput, StockCountSummary, AuditEntry, CashRegister, Category, Company, Customer, DashboardReport,
   Dec, Expense, Location, Page, Permission, Product, ProductInput, PurchaseOrder, Role, Sale,
   SalesSummaryReport, StatementLine, StockMovement, StockRow, Supplier, Unit, UserRow, Variant, VariantInput,
@@ -236,6 +239,14 @@ export function createApi(http: HttpClient) {
       addRate: (code: string, b: { rate: Dec; notes?: string | null }) => http.post<ExchangeRate>(`/currencies/${code}/rates`, b),
     },
 
+    /** alerts on the owner's phone (Expo push tokens) */
+    notifications: {
+      register: (b: { token: string; platform: 'ios' | 'android'; device_name?: string | null }) =>
+        http.post<PushDevice>('/notifications/devices', b),
+      unregister: (token: string) => http.post<void>('/notifications/devices/remove', { token }),
+      test: () => http.post<PushSendReport>('/notifications/test'),
+      check: () => http.post<PushCheckReport>('/notifications/check'),
+    },
     reports: {
       dashboard: () => http.get<DashboardReport>('/reports/dashboard'),
       /** What the owner should look at: low and out of stock, till shortfalls, overdue orders, voids, … */

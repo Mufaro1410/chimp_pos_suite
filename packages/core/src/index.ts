@@ -13,3 +13,4 @@ export * from './tax';
 export * from './errors';
 export * from './receipt';
 export * from './connect';
+export * as escpos from './escpos';

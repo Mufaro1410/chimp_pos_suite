@@ -13,6 +13,7 @@ pub mod stock_transfer;
 pub mod fiscal;
 pub mod health;
 pub mod inventory;
+pub mod notifications;
 pub mod product;
 pub mod purchasing;
 pub mod reporting;

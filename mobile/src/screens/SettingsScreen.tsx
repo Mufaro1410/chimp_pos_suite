@@ -2,8 +2,11 @@ import { P, errorMessage, formatDateTime } from '@chimppos/core';
 import { ScrollView, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { OpenShift } from '../components/OpenShift';
+import { AlertsCard } from '../notifications/AlertsCard';
+import { beforeSignOut } from '../notifications/alerts';
+import { PrinterCard } from '../printer/PrinterCard';
 import { useTill } from '../lib/till';
-import { useAuth, useClient, useConfig, useCurrencies, useMoneyIn, useOffline } from '../session';
+import { useApi, useAuth, useClient, useConfig, useCurrencies, useMoneyIn, useOffline } from '../session';
 import { Banner, Button, Card, Header, s } from '../ui';
 
 export function SettingsScreen({ onBack, onDisconnect }: { onBack: () => void; onDisconnect: () => void }) {
@@ -14,6 +17,9 @@ export function SettingsScreen({ onBack, onDisconnect }: { onBack: () => void; o
   const off = useOffline();
   const waiting = off.outbox.filter((o) => o.status === 'pending').length;
   const mine = off.outbox.filter((o) => o.status === 'pending' && o.user_id === user?.user_id).length;
+  const api = useApi();
+  // this person's alerts stop coming to this phone
+  const signOut = () => beforeSignOut(api, config.companyId, user?.user_id).finally(() => auth.logout());
 
   return (
     <SafeAreaView style={s.screen} edges={['top', 'bottom']}>
@@ -53,6 +59,10 @@ export function SettingsScreen({ onBack, onDisconnect }: { onBack: () => void; o
 
         {till.register && <ShiftCard />}
 
+        {(can(P.salesCreate) || can(P.salesView)) && <PrinterCard />}
+
+        {can(P.reportsView) && <AlertsCard />}
+
         <OfflineCard />
 
         <Card>
@@ -61,12 +71,12 @@ export function SettingsScreen({ onBack, onDisconnect }: { onBack: () => void; o
           <Text style={s.muted}>{user?.company.name} · {config.baseUrl}</Text>
           {mine > 0 && <Banner tone="warn">{mine} sale{mine === 1 ? '' : 's'} made offline {mine === 1 ? 'is' : 'are'} still on this phone. Signing out keeps {mine === 1 ? 'it' : 'them'}: {mine === 1 ? 'it is' : 'they are'} sent the next time you sign in here.</Banner>}
           {!off.online && <Banner tone="warn">Offline: after signing out, nobody can sign in on this phone until the connection is back.</Banner>}
-          <Button title="Sign out" onPress={() => void auth.logout()} />
+          <Button title="Sign out" onPress={() => void signOut()} />
           <Button variant="ghost" title="Connect to a different server or shop" disabled={waiting > 0}
-            onPress={() => void auth.logout().finally(onDisconnect)} />
+            onPress={() => void signOut().finally(onDisconnect)} />
           {waiting > 0 && <Text style={s.hint}>Send the sales made offline before connecting elsewhere.</Text>}
         </Card>
-        <Text style={[s.hint, { textAlign: 'center' }]}>ChimpPOS mobile 0.11.0 · {config.deviceLabel}</Text>
+        <Text style={[s.hint, { textAlign: 'center' }]}>ChimpPOS mobile 0.12.0 · {config.deviceLabel}</Text>
       </ScrollView>
     </SafeAreaView>
   );

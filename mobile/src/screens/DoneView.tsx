@@ -1,11 +1,12 @@
 import { d, errorMessage, type Sale } from '@chimppos/core';
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { ScrollView, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { ReceiptView } from '../components/ReceiptView';
-import { printHtml, shareHtml } from '../lib/print';
+import { shareHtml } from '../lib/print';
 import { receiptHtml } from '../lib/receiptHtml';
 import { useSaleReceipt } from '../lib/useReceipt';
+import { afterSale, loadPrinter, printReceipt } from '../printer';
 import { useAuth, useMoneyIn } from '../session';
 import { Banner, Button, Header, Loading, s } from '../ui';
 
@@ -20,12 +21,25 @@ export function DoneView({ sale, customerName = null, onNewSale }: { sale: Sale;
   const doc = built!;
   const title = `Receipt ${sale.sale_number}`;
   const change = sale.payments.reduce((a, p) => a.plus(d(p.change_given)), d(0));
+  const handled = useRef(false);
+
+  // the receipt prints (and the drawer opens) by itself on a Bluetooth printer set up for it
+  useEffect(() => {
+    if (loading || handled.current) return;
+    handled.current = true;
+    void loadPrinter().then((cfg) => {
+      const job = afterSale(cfg, doc, sale.payments.some((p) => p.payment_method === 'cash'));
+      if (!job) return;
+      setBusy('print');
+      job.catch((e) => setError(errorMessage(e))).finally(() => setBusy(null));
+    });
+  }, [loading]); // eslint-disable-line react-hooks/exhaustive-deps
 
   async function print() {
     setBusy('print');
     setError(null);
     try {
-      await printHtml(receiptHtml(doc, title));
+      await printReceipt(doc, title);
     } catch (e) {
       setError(errorMessage(e));
     } finally {

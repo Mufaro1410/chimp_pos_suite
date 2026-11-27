@@ -416,6 +416,17 @@ pub fn create_routes(state: SharedState) -> Router {
         )
     };
 
+    let notification_routes = {
+        use crate::handlers::notifications as n;
+        layers(
+            Router::new()
+                .route("/api/v1/notifications/devices", post(n::register))
+                .route("/api/v1/notifications/devices/remove", post(n::unregister))
+                .route("/api/v1/notifications/test", post(n::test))
+                .route("/api/v1/notifications/check", post(n::check)),
+        )
+    };
+
     let currency_routes = {
         use crate::handlers::currency as c;
         layers(
@@ -547,6 +558,7 @@ pub fn create_routes(state: SharedState) -> Router {
         .merge(currency_routes)
         .merge(transfer_routes)
         .merge(count_routes)
+        .merge(notification_routes)
         .merge(fiscal_routes)
         .merge(expense_routes)
         .merge(reversal_routes)

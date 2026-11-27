@@ -162,6 +162,8 @@ async fn serve() {
     // Housekeeping: expired tokens and old finished sync entries.
     // Deliver fiscal receipts and day closes to the FDMS (simulator or ZIMRA) in the background.
     chimpPOS_backend::services::fiscal::worker::spawn(db.clone());
+    // Send new alerts to the owner's phone (see notification_service).
+    chimpPOS_backend::services::notification_service::spawn(db.clone());
 
     let maintenance_db = db.clone();
     tokio::spawn(async move {

@@ -162,7 +162,7 @@ dialog. They support:
 cd desktop/src-tauri && cargo run --example print_raw -- network 192.168.1.50 9100 some-escpos.bin
 ```
 Receipts, credit notes and Z reports are described once (`desktop/src/lib/receipt-doc.ts`). That one
-description is drawn on screen and encoded for the printer (`desktop/src/lib/escpos.ts`), so both
+description is drawn on screen and encoded for the printer (`packages/core/src/escpos.ts`, shared with the phone), so both
 always match.
 
 ### USD and ZiG
@@ -240,11 +240,49 @@ npx expo start            # then scan the QR code it prints with the Expo Go app
 * **Connecting**: on the desktop app open **Settings → Connect a phone**, enter the server computer's
   network address (e.g. `192.168.1.5:3000`), then in the phone app tap **Scan connect code**. Or type the
   address and the shop ID into the phone.
-* **Settings** on the phone: choose which cash register the phone is, and open its shift (USD and ZiG
-  floats). Closing the shift and counting the drawer stay on the desktop app.
-* Tests: `npm run typecheck`, `npm test` (cart and payment maths), and `npm run build:web && npm run test:e2e`
-  (the real app in Chromium at phone size against a running backend; the camera is fed barcode and QR
-  footage, so the real scanner is tested). Set `CHROMIUM_PATH` if Playwright's own browser is not installed.
-* Installable builds (no Expo Go): `npx eas build -p android` (needs a free Expo account), or
-  `npx expo run:android` with Android Studio installed.
+* **Settings** on the phone: choose which cash register the phone is, open its shift (USD and ZiG
+  floats), the receipt printer, and alerts.
+* **Receipt printer**: receipts print through the phone's own print service (AirPrint, Android printing) or
+  go out as a PDF with Share. In the phone app built for your phones (below), **Settings → Receipt printer →
+  Find a Bluetooth printer** prints straight to a Bluetooth Low Energy receipt printer (most 58 mm and 80 mm
+  printers sold with "BLE" or "iOS" support; printers that only do classic Bluetooth are not supported).
+  Choosing a printer prints a test page. It can print every receipt by itself, and open a cash drawer
+  plugged into the printer on cash sales. The receipt is the same ESC/POS the desktop sends
+  (`packages/core/src/escpos.ts`).
+* **Alerts** (owners and managers): **Settings → Alerts on this phone** sends a notification when something
+  new needs attention: low or out of stock, a till closed short or over, a void, an overdue order, fiscal or
+  offline-sync problems. The server looks every 5 minutes (`PUSH_CHECK_SECONDS`), sends each alert once,
+  and needs internet access, because notifications go through Expo's push service to Apple and Google.
+  Tapping one opens the Overview. Signing out stops them on that phone. Also needs the phone app built for
+  your phones.
+* Tests: `npm run typecheck`, `npm test` (cart, payment, printer and alerts logic), and
+  `npm run build:web && npm run test:e2e` (the real app in Chromium at phone size against a running backend
+  started with `EXPO_PUSH_URL=http://127.0.0.1:18765/push`; the camera is fed barcode and QR footage, so the
+  real scanner is tested, and a pretend Bluetooth printer and push service record what is sent). Set
+  `CHROMIUM_PATH` if Playwright's own browser is not installed.
+
+### Building the phone app for your phones (Bluetooth printing and alerts)
+Expo Go runs everything else, but it cannot reach Bluetooth or receive notifications. For those, build
+ChimpPOS itself (a "development build") with Expo's build service, EAS. Once installed, it is used like
+Expo Go: `npx expo start` and the app on the phone finds it.
+
+1. **Once:** create a free account at expo.dev, then in `mobile/`:
+   ```bash
+   npx eas-cli login
+   npx eas-cli init      # links the app to your Expo project (adds extra.eas.projectId to app.json)
+   ```
+2. **Android:**
+   * For alerts: create a Firebase project, add an Android app with the package `com.chimppos.mobile`,
+     download its `google-services.json` into `mobile/` (it is picked up by `app.config.js`), and upload a
+     Firebase service account key for FCM V1: `npx eas-cli credentials` → Android → Google Service Account →
+     *Push Notifications (FCM V1)*. Expo's guide: https://docs.expo.dev/push-notifications/fcm-credentials/
+   * Build: `npx eas-cli build --profile development --platform android`, then open the link it prints
+     on the phone to install the APK.
+3. **iPhone:** needs a paid Apple Developer Program membership. Register the phone with
+   `npx eas-cli device:create`, then `npx eas-cli build --profile development --platform ios`; EAS creates
+   the push key for alerts during the build.
+4. Start it: `npx expo start` on the computer, open ChimpPOS on the phone.
+
+`eas.json` also has a `preview` profile: an app that runs without the computer, to install on the shop's
+phones. With Android Studio or Xcode installed, `npx expo run:android` / `npx expo run:ios` build locally.
 

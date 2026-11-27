@@ -212,3 +212,25 @@ updating a product or variant: a number sets it, `null` clears it, and leaving i
 | `voids_today` | `{count, amount, items}`: sales voided today (amounts in the shop's currency) |
 | `fiscal` | `{pending_over_an_hour, rejected_last_30_days, days_close_failed}` |
 | `sync_rejected` | offline operations waiting for a manager |
+
+## Push notifications for alerts
+
+Phones running a ChimpPOS build with notifications (not Expo Go) can be told about new alerts. The server
+checks each shop that has a phone registered every `PUSH_CHECK_SECONDS` (default 300) and sends what is
+new since the last check, through Expo's push service (which needs outbound HTTPS to `exp.host`). Each
+alert is sent once; one that clears and comes back is sent again. The first check for a shop only records
+what is already showing, so turning alerts on does not send a flood of old ones.
+
+All four endpoints need `reports.view`; alerts go only to active users who have it.
+
+| Endpoint | Body | What |
+|---|---|---|
+| `POST /notifications/devices` | `{token, platform: "ios"\|"android", device_name?}` | this phone wants alerts. `token` is the Expo push token (`ExponentPushToken[…]`). A token already registered moves to the person signing in. Returns `{id, platform, device_name, created_at, push_enabled, check_every_seconds}`. Errors: `INVALID_PUSH_TOKEN`, `INVALID_PLATFORM`. |
+| `POST /notifications/devices/remove` | `{token}` | this phone stops (send it when turning alerts off or signing out). 204 whether or not it was registered. |
+| `POST /notifications/test` | none | a test notification to the caller's phones. Returns `{sent, failed, removed, errors}`. `NO_PUSH_DEVICE` (404) when the caller has no phone registered, `PUSH_DISABLED` (409) when the server is set not to send. |
+| `POST /notifications/check` | none | look for new alerts now instead of at the next check. Returns `{new_alerts: [{key, kind, text}], first_check, notification, delivery}`. |
+
+Each notification has `data: {kind: "alerts"}` (or `"test"`) and uses the Android channel `alerts`.
+One new alert reads on its own ("Phone Shop: Low stock" / "Cooking Oil, 5 left"); several are summed up
+("Phone Shop: 3 new alerts" and the first three). Phones that the push service says no longer exist
+(`DeviceNotRegistered`) are removed.
