@@ -1,0 +1,5 @@
+node_modules/
+.expo/
+dist/
+e2e/screens/
+*.log

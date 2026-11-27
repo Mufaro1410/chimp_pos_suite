@@ -1,0 +1,26 @@
+import { formatMoney, type AcceptedCurrency, type Numeric } from '@chimppos/core';
+
+export { convertPrice, rateText } from '@chimppos/core';
+import { useQuery } from '@tanstack/react-query';
+import { useShopBasics } from './hooks';
+import { useApi } from './session';
+
+/** Currencies the shop accepts, with their current rates (units per 1 unit of the shop's own currency). */
+export function useCurrencies() {
+  const api = useApi();
+  const shop = useShopBasics();
+  const q = useQuery({ queryKey: ['currencies'], queryFn: () => api.currencies.get(), staleTime: 60_000, refetchInterval: 5 * 60_000 });
+  const base = q.data?.base_currency ?? shop?.default_currency ?? 'USD';
+  const others: AcceptedCurrency[] = (q.data?.currencies ?? []).filter((c) => !c.is_base && c.is_active);
+  /** other currencies a sale can be made in right now (active, with a rate) */
+  const sellable = others.filter((c) => c.rate !== null);
+  return { ...q, base, others, sellable, rateOf: (code: string | null | undefined) => (!code || code === base ? '1' : sellable.find((c) => c.currency_code === code)?.rate ?? null) };
+}
+
+/** Formats money in a given currency (the shop's locale). */
+export function useMoneyIn() {
+  const shop = useShopBasics();
+  const locale = shop?.locale?.replace('_', '-');
+  return (v: Numeric, currency: string | null | undefined) => formatMoney(v, currency || shop?.default_currency || 'USD', locale);
+}
+

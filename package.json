@@ -1,0 +1,36 @@
+{
+  "name": "chimppos",
+  "private": true,
+  "version": "0.1.0",
+  "workspaces": [
+    "packages/*",
+    "desktop"
+  ],
+  "scripts": {
+    "desktop": "npm run tauri dev -w @chimppos/desktop",
+    "desktop:ui": "npm run dev -w @chimppos/desktop",
+    "desktop:build": "npm run tauri build -w @chimppos/desktop",
+    "typecheck": "npm run typecheck -w @chimppos/core && npm run typecheck -w @chimppos/desktop",
+    "test": "npm run test -w @chimppos/core && npm run test -w @chimppos/desktop",
+    "test:e2e": "npm run test:e2e -w @chimppos/desktop",
+    "seed:demo": "node scripts/seed-demo.mjs"
+  },
+  "devDependencies": {
+    "@testing-library/jest-dom": "^6.9.1",
+    "@testing-library/react": "^16.3.3",
+    "@testing-library/user-event": "^14.6.12",
+    "@types/node": "^20.19.43",
+    "@types/react": "^18.3.31",
+    "@types/react-dom": "^18.3.7",
+    "@vitejs/plugin-react": "^4.7.0",
+    "jsdom": "^25.0.1",
+    "playwright-core": "^1.65.1",
+    "typescript": "^5.9.3",
+    "vite": "^5.4.21",
+    "vitest": "^2.1.9"
+  },
+  "overrides": {
+    "react": "18.3.1",
+    "react-dom": "18.3.1"
+  }
+}

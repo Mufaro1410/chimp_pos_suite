@@ -1,0 +1,48 @@
+# Continuous integration for the whole repo (not yet run on GitHub: check the first run).
+name: ci
+on: [push, pull_request]
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16
+        env: { POSTGRES_USER: chimp, POSTGRES_PASSWORD: chimp, POSTGRES_DB: chimp_ci }
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd "pg_isready -U chimp" --health-interval 5s --health-timeout 5s --health-retries 10
+    env:
+      DATABASE_URL: postgres://chimp:chimp@127.0.0.1:5432/chimp_ci
+      JWT_SECRET: ci-only-secret-ci-only-secret-ci-only-1234567890
+      REFRESH_ROTATION_GRACE_SECONDS: "2"
+      PASSWORD_RESET_DELIVERY: log
+      AUTH_RATE_LIMIT_PER_MINUTE: "100000"
+      RUN_MIGRATIONS: "true"
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+        with: { workspaces: backend }
+      - uses: actions/setup-node@v4
+        with: { node-version: 22, cache: npm }
+
+      # ---- backend
+      - run: cargo test
+        working-directory: backend
+      - run: cargo build
+        working-directory: backend
+      - name: Start backend and run its end-to-end suites
+        working-directory: backend
+        run: |
+          ./target/debug/chimpPOS_backend > /tmp/server.log 2>&1 &
+          for i in $(seq 1 30); do curl -sf localhost:3000/health && break; sleep 1; done
+          ./scripts/run_all_tests.sh http://127.0.0.1:3000 /tmp/server.log
+
+      # ---- desktop + shared core (against the backend started above)
+      - run: npm ci
+      - run: npm run typecheck
+      - run: npm test
+      - run: npm run build -w @chimppos/desktop
+
+      - run: cargo install cargo-audit --locked && cargo audit
+        working-directory: backend

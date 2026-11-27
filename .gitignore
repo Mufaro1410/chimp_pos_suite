@@ -1,0 +1,27 @@
+node_modules/
+dist/
+target/
+*.log
+.env
+desktop/e2e/screens/*.png
+desktop/src-tauri/gen/
+.DS_Store
+
+backend/.env
+
+/images
+/patches
+/builds
+
+# backups and database dumps anywhere
+*.sql.gz
+*.dump
+backend/backups/
+
+# editor folders
+.vscode/
+.idea/
+
+# the phone app's test screenshots and build cache
+mobile/e2e/screens/
+mobile/.expo/

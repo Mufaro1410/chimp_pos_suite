@@ -1,0 +1,29 @@
+{
+  "name": "@chimppos/desktop",
+  "version": "0.7.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "vite",
+    "build": "tsc --noEmit && vite build",
+    "typecheck": "tsc --noEmit",
+    "preview": "vite preview",
+    "test": "vitest run",
+    "test:e2e": "node e2e/run.mjs && node e2e/selling.mjs && node e2e/buying.mjs && node e2e/admin.mjs && node e2e/fiscal.mjs && node e2e/currency.mjs && node e2e/transfers.mjs",
+    "tauri": "tauri"
+  },
+  "dependencies": {
+    "@chimppos/core": "*",
+    "@tanstack/react-query": "^5.59.0",
+    "@tauri-apps/api": "^2.12.5",
+    "@tauri-apps/plugin-http": "^2.9.0",
+    "@types/qrcode": "^1.5.6",
+    "qrcode": "^1.5.4",
+    "react": "^18.3.1",
+    "react-dom": "^18.3.1",
+    "react-router-dom": "^6.27.0"
+  },
+  "devDependencies": {
+    "@tauri-apps/cli": "^2.12.6"
+  }
+}

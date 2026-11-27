@@ -1,0 +1,122 @@
+import { ApiError, checkHealth, createSetupClient } from '@chimppos/core';
+import { useState, type FormEvent } from 'react';
+import { UUID_RE, defaultDeviceLabel, normalizeBaseUrl, saveConfig, type AppConfig } from '../lib/config';
+import { errorMessage } from '../lib/errors';
+import { platformFetch } from '../lib/platform';
+import { Alert, Button, SelectField, TextField } from '../ui';
+
+type Mode = 'join' | 'create';
+
+export function SetupPage({ onDone, initialUrl = '' }: { onDone: (c: AppConfig) => void; initialUrl?: string }) {
+  const [url, setUrl] = useState(initialUrl || 'http://127.0.0.1:3000');
+  const [connected, setConnected] = useState<string | null>(null);
+  const [mode, setMode] = useState<Mode>('join');
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  const [companyId, setCompanyId] = useState('');
+  const [shop, setShop] = useState({ companyName: '', currency: 'USD', ownerName: '', username: '', email: '', password: '', confirm: '' });
+  const [created, setCreated] = useState<string | null>(null);
+
+  async function connect(e: FormEvent) {
+    e.preventDefault();
+    setError(null);
+    const base = normalizeBaseUrl(url);
+    if (!base) return setError('Enter the server address, for example 192.168.1.20:3000 or https://api.myshop.com');
+    setBusy(true);
+    const h = await checkHealth(base, platformFetch());
+    setBusy(false);
+    if (!h.ok) return setError(h.error ?? 'Cannot connect');
+    setConnected(base);
+  }
+
+  function finish(base: string, id: string) {
+    const config: AppConfig = { baseUrl: base, companyId: id, deviceLabel: defaultDeviceLabel() };
+    saveConfig(config);
+    onDone(config);
+  }
+
+  async function join(e: FormEvent) {
+    e.preventDefault();
+    setError(null);
+    const id = companyId.trim();
+    if (!UUID_RE.test(id)) return setError('The company ID looks like 123e4567-e89b-12d3-a456-426614174000. Ask your administrator.');
+    finish(connected!, id);
+  }
+
+  async function createShop(e: FormEvent) {
+    e.preventDefault();
+    setError(null);
+    if (shop.password.length < 15) return setError('The password must be at least 15 characters (a short sentence works well).');
+    if (shop.password !== shop.confirm) return setError('The passwords do not match.');
+    setBusy(true);
+    try {
+      const api = createSetupClient(connected!, platformFetch()).api;
+      const res = await api.registerShop({
+        companyName: shop.companyName.trim(), currency: shop.currency, ownerName: shop.ownerName.trim(),
+        username: shop.username.trim(), email: shop.email.trim(), password: shop.password,
+      });
+      setCreated(res.company_id);
+    } catch (err) {
+      setError(err instanceof ApiError && err.status === 409 ? 'That username or email is already registered.' : errorMessage(err));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <div className="auth-wrap">
+      <div className="card auth-card stack">
+        <div><h1>Welcome to ChimpPOS</h1><p className="muted" style={{ margin: '6px 0 0' }}>Connect this device to your shop's server.</p></div>
+        {error && <Alert>{error}</Alert>}
+
+        {!connected && (
+          <form noValidate className="stack" onSubmit={connect}>
+            <TextField label="Server address" value={url} onChange={(e) => setUrl(e.target.value)} hint="Where the ChimpPOS server runs, e.g. 192.168.1.20:3000" autoFocus />
+            <Button variant="primary" type="submit" loading={busy}>Connect</Button>
+          </form>
+        )}
+
+        {connected && !created && (
+          <>
+            <Alert tone="success">Connected to {connected}</Alert>
+            <div className="row" role="tablist" aria-label="Setup mode">
+              <Button variant={mode === 'join' ? 'primary' : 'secondary'} onClick={() => setMode('join')} role="tab" aria-selected={mode === 'join'}>I have a shop</Button>
+              <Button variant={mode === 'create' ? 'primary' : 'secondary'} onClick={() => setMode('create')} role="tab" aria-selected={mode === 'create'}>Create a new shop</Button>
+            </div>
+            {mode === 'join' ? (
+              <form noValidate className="stack" onSubmit={join}>
+                <TextField label="Company ID" value={companyId} onChange={(e) => setCompanyId(e.target.value)} hint="Shown in Settings → Shop once you are signed in elsewhere, or ask your administrator." className="mono" autoFocus />
+                <Button variant="primary" type="submit">Continue</Button>
+              </form>
+            ) : (
+              <form noValidate className="stack" onSubmit={createShop}>
+                <TextField label="Shop name" value={shop.companyName} onChange={(e) => setShop({ ...shop, companyName: e.target.value })} required />
+                <SelectField label="Currency" value={shop.currency} onChange={(e) => setShop({ ...shop, currency: e.target.value })}>
+                  {['USD', 'ZWG', 'ZAR', 'EUR', 'GBP', 'BWP', 'MZN', 'ZMW'].map((c) => <option key={c}>{c}</option>)}
+                </SelectField>
+                <TextField label="Your name" value={shop.ownerName} onChange={(e) => setShop({ ...shop, ownerName: e.target.value })} required />
+                <div className="form-grid">
+                  <TextField label="Username" value={shop.username} onChange={(e) => setShop({ ...shop, username: e.target.value })} required autoCapitalize="none" />
+                  <TextField label="Email" type="email" value={shop.email} onChange={(e) => setShop({ ...shop, email: e.target.value })} required />
+                </div>
+                <TextField label="Password" type="password" value={shop.password} onChange={(e) => setShop({ ...shop, password: e.target.value })} hint="At least 15 characters" required autoComplete="new-password" />
+                <TextField label="Confirm password" type="password" value={shop.confirm} onChange={(e) => setShop({ ...shop, confirm: e.target.value })} required autoComplete="new-password" />
+                <Button variant="primary" type="submit" loading={busy}>Create shop</Button>
+              </form>
+            )}
+            <Button variant="ghost" onClick={() => setConnected(null)}>← Change server</Button>
+          </>
+        )}
+
+        {created && (
+          <div className="stack">
+            <Alert tone="success">Your shop is ready.</Alert>
+            <div className="field"><span className="label">Company ID — keep this safe, every device needs it</span><code className="mono" data-testid="company-id">{created}</code></div>
+            <Button variant="primary" onClick={() => finish(connected!, created)}>Continue to sign in</Button>
+          </div>
+        )}
+      </div>
+    </div>
+  );
+}

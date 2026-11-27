@@ -1,0 +1,32 @@
+[package]
+name = "chimppos-desktop"
+version = "0.7.0"
+description = "ChimpPOS desktop app"
+edition = "2021"
+rust-version = "1.77"
+
+[lib]
+name = "chimppos_desktop_lib"
+crate-type = ["staticlib", "cdylib", "rlib"]
+
+[build-dependencies]
+tauri-build = { version = "2", features = [] }
+
+[dependencies]
+tauri = { version = "2", features = [] }
+tauri-plugin-http = "2"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+# OS keychain: Windows Credential Manager, macOS Keychain, Linux Secret Service (GNOME Keyring / KWallet).
+keyring = { version = "3", features = ["apple-native", "windows-native", "sync-secret-service", "crypto-rust"] }
+
+# Raw printing through the Windows spooler.
+[target.'cfg(windows)'.dependencies]
+windows-sys = { version = "0.59", features = ["Win32_Foundation", "Win32_Graphics_Printing"] }
+
+[profile.release]
+opt-level = "s"
+lto = true
+codegen-units = 1
+strip = true
+panic = "abort"

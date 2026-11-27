@@ -1,0 +1,8 @@
+# cargo-audit configuration.
+[advisories]
+ignore = [
+    # libsqlite3-sys appears in Cargo.lock only because sqlx's workspace lists its optional SQLite
+    # driver. ChimpPOS uses PostgreSQL only: `cargo tree -i libsqlite3-sys --target all` reports
+    # "nothing to print" and no sqlite artefact is compiled. Remove this entry once sqlx stops locking it.
+    "RUSTSEC-2026-0459",
+]

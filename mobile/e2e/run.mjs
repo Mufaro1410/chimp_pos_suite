@@ -1,0 +1,390 @@
+// End-to-end tests for the phone app: the real web build in Chromium at phone size, the real backend,
+// and the real camera scanner reading barcodes from fake camera footage.
+//   npm run build:web && npm run test:e2e   (backend running; CHIMP_API / CHROMIUM_PATH if needed)
+import { createServer } from 'node:http';
+import { existsSync, mkdirSync, readFileSync, statSync } from 'node:fs';
+import { extname, join } from 'node:path';
+import { createRequire } from 'node:module';
+import { eanCheck, eanVideo, qrVideo } from './video.mjs';
+
+const require = createRequire(import.meta.url);
+const { chromium } = require('playwright-core');
+
+const API = process.env.CHIMP_API ?? 'http://127.0.0.1:3000';
+const PORT = Number(process.env.APP_PORT ?? 8099);
+const APP = `http://127.0.0.1:${PORT}`;
+const CHROME = process.env.CHROMIUM_PATH && existsSync(process.env.CHROMIUM_PATH) ? process.env.CHROMIUM_PATH : undefined;
+const HERE = new URL('.', import.meta.url).pathname;
+const DIST = join(HERE, '../dist');
+const SHOTS = join(HERE, 'screens/');
+const WASM = join(HERE, '../node_modules/zxing-wasm/dist/reader/zxing_reader.wasm');
+mkdirSync(SHOTS, { recursive: true });
+if (!existsSync(join(DIST, 'index.html'))) throw new Error('No web build: run `npm run build:web` first');
+
+const PW = 'CorrectHorseBattery!42';
+const sfx = Math.random().toString(16).slice(2, 8);
+const T = { timeout: 10000 };
+const results = [];
+const pageErrors = [];
+let page;
+
+async function step(name, fn) {
+  const t0 = Date.now();
+  try {
+    await fn();
+    results.push({ name, ok: true });
+    console.log(`  [ok]   ${name} (${Date.now() - t0} ms)`);
+  } catch (e) {
+    results.push({ name, ok: false });
+    console.log(`  [FAIL] ${name}\n         ${String(e.message ?? e).split('\n').slice(0, 5).join('\n         ')}`);
+    try { await page.screenshot({ path: `${SHOTS}FAIL-${name.replace(/\W+/g, '_').slice(0, 50)}.png` }); } catch { /* ignore */ }
+  }
+}
+const section = (t) => console.log(`\n== ${t}`);
+const shot = (n) => page.screenshot({ path: `${SHOTS}${n}.png` });
+const wait = (ms) => new Promise((r) => setTimeout(r, ms));
+function expectEq(actual, expected, what) {
+  if (String(actual) !== String(expected)) throw new Error(`${what}: expected ${expected}, got ${actual}`);
+}
+
+async function api(path, { method = 'GET', body, token } = {}) {
+  const r = await fetch(`${API}/api/v1${path}`, { method, headers: { 'content-type': 'application/json', ...(token ? { authorization: `Bearer ${token}` } : {}) }, body: body ? JSON.stringify(body) : undefined });
+  const text = await r.text();
+  if (!r.ok) throw new Error(`${method} ${path} -> ${r.status} ${text}`);
+  return text ? JSON.parse(text) : null;
+}
+
+// ------------------------------------------------------------------ the shop
+const reg = await api('/auth/register', { method: 'POST', body: {
+  company: { name: `Phone Shop ${sfx}`, default_currency: 'USD' },
+  owner: { name: 'Olivia Owner', username: 'owner', email: `o-phone-${sfx}@example.com`, password: PW },
+} });
+const companyId = reg.company_id;
+const token = (await api('/auth/login', { method: 'POST', body: { company_id: companyId, username: 'owner', password: PW } })).access_token;
+const units = await api('/units', { token });
+const each = units.find((u) => !u.allows_decimal) ?? units[0];
+const loc = (await api('/locations', { token }))[0].id;
+const BREAD_CODE = `600${String(Date.now()).slice(-9)}`;
+const BREAD = BREAD_CODE + eanCheck(BREAD_CODE);
+async function product(name, price, extra = {}) {
+  const p = await api('/products', { method: 'POST', token, body: { name, variant: { name: 'Default', unit_id: each.id, selling_price: price, cost_price: '0.50', ...extra } } });
+  const v = (await api(`/products/${p.id ?? p.product.id}/variants`, { token }))[0];
+  await api('/inventory/adjustments', { method: 'POST', token, body: { location_id: loc, variant_id: v.id, movement_type: 'adjustment_in', quantity_delta: '50', idempotency_key: crypto.randomUUID() } });
+  return v;
+}
+const bread = await product('Bread', '1.10', { barcode: BREAD, sku: `BRD-${sfx}` });
+const sugar = await product('Sugar', '2.35', { sku: `SUG-${sfx}` });
+const oil = await product('Cooking Oil', '4.50', { sku: `OIL-${sfx}` });
+await api('/cash-registers', { method: 'POST', token, body: { location_id: loc, code: 'P1', name: 'Phone Till' } });
+await api('/currencies', { method: 'POST', token, body: { currency_code: 'ZWG', rate: '26.75' } });
+async function stockOf(variantId) {
+  const r = await api(`/inventory/stock?location_id=${loc}&variant_id=${variantId}`, { token });
+  return (Array.isArray(r) ? r : r.items)[0]?.quantity_on_hand;
+}
+
+async function completedSales() {
+  const r = await api('/sales?status=completed&limit=5', { token });
+  return Array.isArray(r) ? r : r.items;
+}
+
+// ------------------------------------------------------------------ serve the web build
+const TYPES = { '.html': 'text/html', '.js': 'text/javascript', '.json': 'application/json', '.ico': 'image/x-icon', '.png': 'image/png', '.ttf': 'font/ttf', '.wasm': 'application/wasm' };
+const server = createServer((req, res) => {
+  const url = decodeURIComponent((req.url ?? '/').split('?')[0]);
+  let file = join(DIST, url);
+  if (!file.startsWith(DIST) || !existsSync(file) || statSync(file).isDirectory()) file = join(DIST, 'index.html');
+  res.writeHead(200, { 'content-type': TYPES[extname(file)] ?? 'application/octet-stream' });
+  res.end(readFileSync(file));
+});
+await new Promise((r) => server.listen(PORT, '127.0.0.1', r));
+
+const qrFile = join(SHOTS, 'connect-qr.y4m');
+const eanFile = join(SHOTS, 'bread-ean.y4m');
+qrVideo(qrFile, `chimppos://connect?server=${encodeURIComponent(API)}&company=${companyId}`);
+eanVideo(eanFile, BREAD);
+
+async function phone(video, preset) {
+  const browser = await chromium.launch({
+    ...(CHROME ? { executablePath: CHROME } : {}),
+    args: ['--no-sandbox', '--use-fake-ui-for-media-stream', '--use-fake-device-for-media-stream', `--use-file-for-fake-video-capture=${video}`],
+  });
+  const context = await browser.newContext({ viewport: { width: 390, height: 844 }, deviceScaleFactor: 2, isMobile: true, hasTouch: true });
+  await context.grantPermissions(['camera'], { origin: APP });
+  // The web barcode reader fetches its decoder from a CDN; serve the installed copy instead.
+  await context.route(/zxing_reader\.wasm/, (route) => route.fulfill({ path: WASM, contentType: 'application/wasm' }));
+  if (preset) {
+    await context.addInitScript(([cfg]) => {
+      if (!localStorage.getItem('chimppos.mobile.config.v1')) localStorage.setItem('chimppos.mobile.config.v1', cfg);
+    }, [JSON.stringify(preset)]);
+  }
+  // record what gets printed (the receipt prints from a hidden frame)
+  await context.addInitScript(() => {
+    window.print = () => { const top = window.top; top.__printed = [...(top.__printed ?? []), document.body?.innerText ?? '']; };
+  });
+  page = await context.newPage();
+  page.setDefaultTimeout(10000);
+  page.on('pageerror', (e) => pageErrors.push(`pageerror: ${e.message}`));
+  page.on('console', (m) => { if (m.type() === 'error' && !/Failed to load resource|net::ERR|status of 4\d\d/.test(m.text())) pageErrors.push(`console.error: ${m.text()}`); });
+  return browser;
+}
+
+const button = (name) => page.getByRole('button', { name, exact: true });
+const total = () => page.getByTestId('cart-total');
+
+// ================================================================== connect (camera reads the desktop's QR)
+let browser = await phone(qrFile);
+section('Connecting a phone');
+await step('first run asks which server and shop to connect to', async () => {
+  await page.goto(APP);
+  await page.getByRole('heading', { name: 'Connect to your shop' }).waitFor(T);
+  await shot('M01-connect');
+});
+await step('an unreachable server is reported clearly', async () => {
+  await page.getByLabel('Server address').fill('127.0.0.1:9');
+  await page.getByLabel('Shop ID').fill(companyId);
+  await button('Connect').click();
+  await page.getByText(/Cannot reach the server at that address/).waitFor(T);
+});
+await step('“localhost” is explained: it means the phone itself', async () => {
+  await page.getByLabel('Server address').fill('localhost:9');
+  await button('Connect').click();
+  await page.getByText(/means this phone itself/).waitFor(T);
+});
+await step('a mistyped shop ID is caught before connecting', async () => {
+  await page.getByLabel('Server address').fill(API);
+  await page.getByLabel('Shop ID').fill('1234');
+  await button('Connect').click();
+  await page.getByText(/The shop ID is the long code/).waitFor(T);
+});
+await step('scanning the connect code with the camera connects the phone', async () => {
+  await button('Scan connect code').click();
+  await page.getByRole('heading', { name: 'Scan the connect code' }).waitFor(T);
+  await page.getByRole('heading', { name: 'Sign in' }).waitFor({ timeout: 20000 });
+  await page.getByText(`Server ${API}`).waitFor(T);
+  await shot('M02-signin');
+});
+await step('the connection is remembered after the app restarts', async () => {
+  await page.reload();
+  await page.getByRole('heading', { name: 'Sign in' }).waitFor(T);
+});
+await browser.close();
+
+// ================================================================== selling (camera reads a product barcode)
+browser = await phone(eanFile, { baseUrl: API, companyId, deviceLabel: 'e2e phone', registerId: null, locationId: null });
+section('Signing in');
+await step('a wrong password is refused', async () => {
+  await page.goto(APP);
+  await page.getByLabel('Username').fill('owner');
+  await page.getByLabel('Password').fill('not-the-password');
+  await button('Sign in').click();
+  await page.getByText('Wrong username or password.').waitFor(T);
+});
+await step('signs in to the till; the session survives a restart', async () => {
+  await page.getByLabel('Username').fill('owner');
+  await page.getByLabel('Password').fill(PW);
+  await button('Sign in').click();
+  await page.getByText('The cart is empty').waitFor(T);
+  await page.getByTestId('shift-status').getByText('No register').waitFor(T);
+  await page.reload();
+  await page.getByText('The cart is empty').waitFor(T);
+  await shot('M03-till-empty');
+});
+
+section('Building a sale');
+await step('search and tap a product to add it', async () => {
+  await page.getByLabel('Find a product').fill('brea');
+  await page.getByRole('button', { name: 'Add Bread Default' }).click();
+  await total().getByText('$1.10').waitFor(T);
+  await page.getByTestId('cart-line').getByText('Bread').waitFor(T);
+});
+await step('a typed SKU plus Enter adds that product straight away', async () => {
+  await page.getByLabel('Find a product').fill(`SUG-${sfx}`);
+  await page.getByLabel('Find a product').press('Enter');
+  await total().getByText('$3.45').waitFor(T);
+  expectEq(await page.getByLabel('Find a product').inputValue(), '', 'search box after adding');
+});
+await step('plus and minus change the quantity; minus at one removes the line', async () => {
+  await button('One more Bread').click();
+  await total().getByText('$4.55').waitFor(T);
+  await button('One less Sugar').click();
+  await total().getByText('$2.20').waitFor(T);
+  expectEq(await page.getByTestId('cart-line').count(), 1, 'lines');
+});
+await step('a fraction of a whole-unit product is refused and Charge is disabled', async () => {
+  await page.getByLabel('Quantity of Bread').fill('1.5');
+  await page.getByText(/Whole numbers only/).waitFor(T);
+  if (!(await button('Charge').isDisabled())) throw new Error('Charge should be disabled');
+  await page.getByLabel('Quantity of Bread').fill('2');
+  await total().getByText('$2.20').waitFor(T);
+});
+
+section('Camera scanning');
+await step('the camera reads a barcode and adds the product', async () => {
+  await button('Scan barcodes').click();
+  await page.getByRole('heading', { name: 'Scan products' }).waitFor(T);
+  await page.getByTestId('scan-feedback').getByText(/Added Bread\. 3 items, (US)?\$3\.30/).waitFor({ timeout: 20000 });
+  await shot('M04-scanning');
+});
+await step('a barcode held in view is added once, not over and over', async () => {
+  await wait(4000);
+  await page.getByTestId('scan-feedback').getByText(/3 items, (US)?\$3\.30/).waitFor(T);
+});
+await step('an unknown code typed into the scanner is reported', async () => {
+  await page.getByLabel('Or type the code').fill('0000000000000');
+  await button('Enter code').click();
+  await page.getByTestId('scan-feedback').getByText('No product has the code “0000000000000”.').waitFor(T);
+  await button('Close scanner').click();
+  await total().getByText('$3.30').waitFor(T);
+  expectEq(await page.getByLabel('Quantity of Bread').inputValue(), '3', 'bread quantity');
+});
+
+section('Card sale without a register');
+let firstSale;
+await step('cash needs an open shift; card works without one', async () => {
+  await button('Charge').click();
+  await page.getByTestId('pay-total').getByText('$3.30').waitFor(T);
+  if ((await button('Card').getAttribute('aria-pressed')) !== 'true') throw new Error('card should be preselected when no shift is open');
+  await button('Cash').click();
+  await page.getByText(/This phone has no register/).waitFor(T);
+  await button('Complete sale').click();
+  await page.getByTestId('pay-error').getByText(/No shift is open/).waitFor(T);
+  await button('Card').click();
+  await page.getByLabel('Reference').fill('APP123');
+  await shot('M05-pay-card');
+  await button('Complete sale').click();
+  await page.getByRole('heading', { name: /Sale #\d+ complete/ }).waitFor(T);
+  const r = page.getByTestId('receipt');
+  await r.getByText(/3 × (US)?\$1\.10/).waitFor(T);
+  await r.getByText('Card').waitFor(T);
+  await r.getByText('Served by Olivia Owner').waitFor(T);
+  firstSale = (await completedSales())[0];
+  expectEq(firstSale.total_amount.replace(/0+$/, '').replace(/\.$/, ''), '3.3', 'sale total on the server');
+  expectEq(firstSale.payments[0].reference, 'APP123', 'payment reference');
+  await shot('M06-done');
+});
+await step('Print sends just the receipt to the printer', async () => {
+  await button('Print').click();
+  await page.waitForFunction(() => (window.__printed ?? []).length > 0, null, T);
+  const printed = await page.evaluate(() => window.__printed[0]);
+  if (!/TOTAL/.test(printed) || !/3 × (US)?\$1\.10/.test(printed) || /New sale/.test(printed)) throw new Error(`unexpected printout: ${printed.slice(0, 200)}`);
+  await button('New sale').click();
+  await page.getByText('The cart is empty').waitFor(T);
+});
+
+section('Register, shift and ZiG cash');
+await step('choose this phone’s register and open the shift with USD and ZiG floats', async () => {
+  await button('Settings').click();
+  await page.getByRole('button', { name: /^Phone Till/ }).click();
+  await page.getByLabel('Opening float (USD)').fill('20');
+  await page.getByLabel('Opening float (ZWG)').fill('500');
+  await button('Open shift').click();
+  await page.getByTestId('shift-open').waitFor(T);
+  await shot('M07-settings');
+  await button('Back').click();
+  await page.getByTestId('shift-status').getByText('Phone Till open').waitFor(T);
+});
+await step('switching to ZiG converts prices at the rate (4.50 × 26.75 = 120.38)', async () => {
+  await button('ZWG').click();
+  await page.getByTestId('sale-rate').getByText('1 USD = 26.75 ZWG').waitFor(T);
+  await page.getByLabel('Find a product').fill('oil');
+  await page.getByRole('button', { name: 'Add Cooking Oil Default' }).getByText('ZWG 120.38').waitFor(T);
+  await page.getByRole('button', { name: 'Add Cooking Oil Default' }).click();
+  await button('One more Cooking Oil').click();
+  await total().getByText('ZWG 240.76').waitFor(T);
+  await button('USD').click();
+  await total().getByText('$9.00').waitFor(T);
+  await button('ZWG').click();
+  await total().getByText('ZWG 240.76').waitFor(T);
+});
+await step('ZiG cash with change; the receipt shows the rate', async () => {
+  await button('Charge').click();
+  if ((await button('Cash').getAttribute('aria-pressed')) !== 'true') throw new Error('cash should be preselected with an open shift');
+  await button('Cash given 250.00').click();
+  await page.getByTestId('pay-change').getByText('ZWG 9.24').waitFor(T);
+  await page.getByRole('textbox', { name: 'Cash given' }).fill('300');
+  await page.getByTestId('pay-change').getByText('ZWG 59.24').waitFor(T);
+  await button('Complete sale').click();
+  await page.getByTestId('change-due').getByText('ZWG 59.24').waitFor(T);
+  await page.getByTestId('receipt').getByText('1 USD = 26.75 ZWG').waitFor(T);
+  await shot('M08-zig-receipt');
+  await button('New sale').click();
+});
+await step('a new rate set while paying is caught: re-priced, then paid at the new rate', async () => {
+  await button('ZWG').click();
+  await page.getByLabel('Find a product').fill(`SUG-${sfx}`);
+  await page.getByLabel('Find a product').press('Enter');
+  await total().getByText('ZWG 62.86').waitFor(T);
+  await button('Charge').click();
+  await page.getByTestId('pay-total').getByText('ZWG 62.86').waitFor(T);
+  await api('/currencies/ZWG/rates', { method: 'POST', token, body: { rate: '27', notes: 'e2e' } });
+  await button('Complete sale').click();
+  await page.getByTestId('pay-error').getByText(/exchange rate/).waitFor(T);
+  await page.getByTestId('pay-total').getByText('ZWG 63.45').waitFor(T);
+  await button('Complete sale').click();
+  await page.getByRole('heading', { name: /Sale #\d+ complete/ }).waitFor(T);
+  const s = (await completedSales())[0];
+  expectEq(Number(s.exchange_rate), 27, 'sale rate');
+  expectEq(Number(s.total_amount), 63.45, 'sale total');
+  await button('New sale').click();
+});
+await step('the server agrees: stock went down and the ZiG cash is in the drawer', async () => {
+  expectEq(Number(await stockOf(bread.id)), 47, 'bread stock');
+  expectEq(Number(await stockOf(oil.id)), 48, 'oil stock');
+  expectEq(Number(await stockOf(sugar.id)), 49, 'sugar stock');
+  const regs = await api('/cash-registers', { token });
+  const session = await api(`/cash-registers/${regs[0].id}/sessions/open`, { token });
+  const summary = await api(`/cash-sessions/${session.id}/summary`, { token });
+  const zig = (summary.currencies ?? []).find((c) => c.currency_code === 'ZWG');
+  if (!zig) throw new Error(`no ZWG in summary: ${JSON.stringify(summary).slice(0, 300)}`);
+  expectEq(Number(zig.calculated_expected_cash).toFixed(2), (500 + 240.76 + 63.45).toFixed(2), 'ZiG expected in the drawer');
+});
+
+section('Fiscal receipt');
+await step('with the fiscal simulator on, the phone receipt carries the verification code and QR', async () => {
+  const st = await api('/tax/settings', { token });
+  await api('/tax/settings', { method: 'PUT', token, body: { expected_version: st.version, vat_registered: true, tin: '2000123456', vat_number: '220012345', prices_include_tax: true } });
+  await api('/fiscal/devices/simulation', { method: 'POST', token });
+  // the till learns the new VAT setup at the next sign-in
+  await button('Settings').click();
+  await button('Sign out').click();
+  await page.getByLabel('Username').fill('owner');
+  await page.getByLabel('Password').fill(PW);
+  await button('Sign in').click();
+  await button('USD').click();
+  await page.getByLabel('Find a product').fill(`SUG-${sfx}`);
+  await page.getByLabel('Find a product').press('Enter');
+  await page.getByTestId('cart-vat').getByText('Includes VAT').waitFor(T);
+  await button('Charge').click();
+  await button('Card').click();
+  await button('Complete sale').click();
+  const r = page.getByTestId('receipt');
+  await r.getByText('*** SIMULATION ***').first().waitFor(T);
+  await r.getByTestId('verification-code').waitFor(T);
+  await r.getByRole('img', { name: 'Receipt QR code' }).waitFor(T);
+  await shot('M09-fiscal-receipt');
+  await button('New sale').click();
+});
+
+section('Leaving');
+await step('signing out returns to the sign-in screen and forgets the session', async () => {
+  await button('Settings').click();
+  await button('Sign out').click();
+  await page.getByRole('heading', { name: 'Sign in' }).waitFor(T);
+  await page.reload();
+  await page.getByRole('heading', { name: 'Sign in' }).waitFor(T);
+});
+await step('no unexpected JavaScript errors during the whole run', async () => {
+  if (pageErrors.length) throw new Error(pageErrors.slice(0, 5).join('\n'));
+});
+
+await browser.close();
+server.close();
+const failed = results.filter((r) => !r.ok);
+console.log('\n' + '='.repeat(60));
+if (failed.length) {
+  console.log(`${failed.length} of ${results.length} MOBILE E2E CHECKS FAILED:`);
+  for (const f of failed) console.log('  -', f.name);
+  process.exit(1);
+}
+console.log(`ALL ${results.length} MOBILE E2E CHECKS PASSED`);
+process.exit(0);
