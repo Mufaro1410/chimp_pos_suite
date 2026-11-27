@@ -398,6 +398,7 @@ async fn execute(
     op_id: Uuid,
     op_type: &str,
     payload: &Value,
+    client_created_at: Option<DateTime<Utc>>,
 ) -> Result<Value, OpFailure> {
     let mut payload = payload.clone();
     match op_type {
@@ -444,6 +445,8 @@ async fn execute(
                     idempotency_key: op_id,
                     register_id: p.register_id,
                     payments: p.payments,
+                    // the sale keeps the time it was made on the device, not the time it arrived
+                    sold_at: client_created_at,
                 },
             )
             .await
@@ -603,7 +606,14 @@ async fn run_and_record(
         }
     }
 
-    match execute(db, company, actor, op_id, op_type, payload).await {
+    let client_created_at: Option<DateTime<Utc>> =
+        sqlx::query_scalar("SELECT client_created_at FROM sync_operations WHERE id = $1")
+            .bind(journal_id)
+            .fetch_optional(db)
+            .await
+            .ok()
+            .flatten();
+    match execute(db, company, actor, op_id, op_type, payload, client_created_at).await {
         Ok(result) => {
             let _ = sqlx::query(
                 "UPDATE sync_operations SET status='applied', result=$2, error_code=NULL, \

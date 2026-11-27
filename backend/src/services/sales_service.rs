@@ -1,3 +1,4 @@
+use chrono::{DateTime, Utc};
 use std::collections::HashSet;
 
 use rust_decimal::Decimal;
@@ -1181,6 +1182,26 @@ pub async fn checkout_sale(
         None
     };
 
+    // A sale made offline keeps the time it was made, as long as it is believable: not in the future
+    // and, for cash, not before the shift it is paid into was opened.
+    let sold_at: Option<DateTime<Utc>> = match request.sold_at {
+        None => None,
+        Some(t) => {
+            let now = Utc::now();
+            let mut t = t.min(now);
+            if let Some(sid) = cash_session_id {
+                let opened: DateTime<Utc> = sqlx::query_scalar("SELECT opened_at FROM cash_register_sessions WHERE id=$1 AND company_id=$2")
+                    .bind(sid)
+                    .bind(company_id)
+                    .fetch_one(&mut *tx)
+                    .await
+                    .map_err(SalesError::Database)?;
+                t = t.max(opened);
+            }
+            Some(t)
+        }
+    };
+
     // Lock stock balances in variant ID order to reduce deadlock risk.
     for item in &item_rows {
         let variant_id: i64 = item.try_get("variant_id").map_err(SalesError::Database)?;
@@ -1331,9 +1352,10 @@ pub async fn checkout_sale(
                 notes,
                 received_by,
                 cash_session_id,
-                currency_code
+                currency_code,
+                created_at
             )
-            VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11)
+            VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,COALESCE($12, NOW()))
             "#,
         )
         .bind(company_id)
@@ -1351,6 +1373,7 @@ pub async fn checkout_sale(
             None
         })
         .bind(&currency_code)
+        .bind(sold_at)
         .execute(&mut *tx)
         .await
         .map_err(SalesError::Database)?;
@@ -1361,7 +1384,7 @@ pub async fn checkout_sale(
         UPDATE sales
         SET status = 'completed',
             completed_by = $1,
-            completed_at = NOW(),
+            completed_at = COALESCE($5, NOW()),
             checkout_idempotency_key = $2,
             updated_at = NOW(),
             version = version + 1
@@ -1374,6 +1397,7 @@ pub async fn checkout_sale(
     .bind(request.idempotency_key)
     .bind(sale_id)
     .bind(company_id)
+    .bind(sold_at)
     .execute(&mut *tx)
     .await
     .map_err(SalesError::Database)?;

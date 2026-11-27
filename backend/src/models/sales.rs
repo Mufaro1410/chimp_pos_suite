@@ -60,6 +60,10 @@ pub struct CheckoutRequest {
     pub idempotency_key: Uuid,
     pub register_id: Option<i64>,
     pub payments: Vec<SalePaymentRequest>,
+    /// When the sale really happened, for sales made offline and synced later. Never read from a
+    /// request body (clients cannot back-date a sale): only the sync service sets it.
+    #[serde(skip)]
+    pub sold_at: Option<DateTime<Utc>>,
 }
 
 #[derive(Debug, Deserialize)]

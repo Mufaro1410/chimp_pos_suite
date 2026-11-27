@@ -69,6 +69,11 @@ For each sale create **one operation** at the moment of sale and store it in the
 ```
 Print a **local receipt number** that is clearly not the server's; the server assigns the real `sale_number` on sync and returns it.
 
+`client_created_at` is when the sale was made: the server records the sale (and its payments) at that time,
+so reports, shifts and "today" show it when it happened, not when it was synced. A time in the future is
+brought back to the moment of sync, and a cash sale is never placed before the shift it is paid into was
+opened. Online checkouts are always stamped by the server. The fiscal tax invoice is issued at sync.
+
 | `op_type` | payload |
 |---|---|
 | `sale.checkout` | as above (needs `sales.create` + `sales.checkout`; credit sales also need `customers.credit`) |

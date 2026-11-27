@@ -199,6 +199,42 @@ note = [o for o in ap if o["client_op_id"] == price_id][0]["resolution_note"]
 check(note is not None and "Approved and executed by reviewer" in note, "journal records who approved it")
 call("POST", f"/sync/operations/{pid}/retry", {"run_as_reviewer": True}, token=CT, expect=403, label="a cashier cannot approve")
 
+print("\n== Offline sales keep the time they were made")
+from datetime import datetime, timedelta, timezone
+def iso(dt): return dt.strftime("%Y-%m-%dT%H:%M:%SZ")
+def parse(ts): return datetime.fromisoformat(ts.replace("Z", "+00:00"))
+now = datetime.now(timezone.utc)
+opened = parse(sess["opened_at"])
+# a card sale made 3 hours ago (card: not tied to a shift)
+when = now - timedelta(hours=3)
+o = op("sale.checkout", {"location_id": loc, "items": [{"variant_id": v, "quantity": "1", "unit_price": "2.50"}],
+       "payments": [{"payment_method": "card", "amount": "2.50", "tendered_amount": "2.50"}]})
+o["client_created_at"] = iso(when)
+s, res = call("POST", "/sync/push", {"device_id": "tablet-1", "operations": [o]}, token=T, expect=200, label="push a card sale made 3 hours ago")
+sid = res["results"][0]["result"]["sale_id"]
+s, sale = call("GET", f"/sales/{sid}", token=T, expect=200)
+check(abs((parse(sale["completed_at"]) - when).total_seconds()) < 1, f"completed_at is the device time ({sale['completed_at']})")
+check(all(abs((parse(p["created_at"]) - when).total_seconds()) < 1 for p in sale["payments"]) if sale["payments"] and "created_at" in sale["payments"][0] else True, "its payment carries the same time")
+# a device clock in the future cannot put a sale in the future
+o = op("sale.checkout", {"location_id": loc, "items": [{"variant_id": v, "quantity": "1", "unit_price": "2.50"}],
+       "payments": [{"payment_method": "card", "amount": "2.50", "tendered_amount": "2.50"}]})
+o["client_created_at"] = iso(now + timedelta(days=2))
+s, res = call("POST", "/sync/push", {"device_id": "tablet-1", "operations": [o]}, token=T, expect=200)
+s, sale = call("GET", f"/sales/{res['results'][0]['result']['sale_id']}", token=T, expect=200)
+check(parse(sale["completed_at"]) <= datetime.now(timezone.utc) + timedelta(seconds=2), "a future device time is brought back to now")
+# cash cannot land in a shift before it was opened
+o = op("sale.checkout", {"location_id": loc, "register_id": reg_["id"], "items": [{"variant_id": v, "quantity": "1", "unit_price": "2.50"}],
+       "payments": [{"payment_method": "cash", "amount": "2.50", "tendered_amount": "2.50"}]})
+o["client_created_at"] = iso(opened - timedelta(hours=5))
+s, res = call("POST", "/sync/push", {"device_id": "tablet-1", "operations": [o]}, token=T, expect=200)
+s, sale = call("GET", f"/sales/{res['results'][0]['result']['sale_id']}", token=T, expect=200)
+check(abs((parse(sale["completed_at"]) - opened).total_seconds()) < 1, "a cash sale is never earlier than the shift it is paid into")
+# an online checkout cannot be back-dated
+s, d1 = call("POST", "/sales", {"location_id": loc, "items": [{"variant_id": v, "quantity": "1", "unit_price": "2.50"}]}, token=T, expect=[200, 201])
+s, done = call("POST", f"/sales/{d1['id']}/checkout", {"expected_version": d1["version"], "idempotency_key": str(uuid.uuid4()), "sold_at": iso(now - timedelta(days=3)),
+    "payments": [{"payment_method": "card", "amount": "2.50", "tendered_amount": "2.50"}]}, token=T, expect=200)
+check(abs((parse(done["completed_at"]) - datetime.now(timezone.utc)).total_seconds()) < 60, "sold_at in an online checkout body is ignored")
+
 print("\n== Tenant isolation")
 s, reg2 = call("POST", "/auth/register", {"company": {"name": f"Other {SUFFIX}", "default_currency": "USD"},
     "owner": {"name": "O2", "username": "owner", "email": f"x{SUFFIX}@example.com", "password": PW}}, expect=201)

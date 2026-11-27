@@ -575,7 +575,9 @@ await step('a second offline sale (card); the app restarts without a connection 
   await button('Back').click();
   expectEq((await api('/sales?status=completed&limit=100', { token })).length, offlineBefore.sales, 'nothing reached the server yet');
 });
-await step('back online, the sales are sent and recorded on the server', async () => {
+await step('back online, the sales are sent and recorded on the server, at the time they were made', async () => {
+  await wait(3000);
+  const reconnectedAt = Date.now();
   await goOnline();
   await button('Settings').click();
   await syncNow();
@@ -588,6 +590,9 @@ await step('back online, the sales are sent and recorded on the server', async (
   const cashSale = offlineSales.find((x) => x.payments[0].payment_method === 'cash');
   expectEq(Number(cashSale.total_amount).toFixed(2), '2.20', 'cash sale total');
   expectEq(Number(cashSale.payments[0].change_given).toFixed(2), '2.80', 'change recorded');
+  for (const x of offlineSales) {
+    if (new Date(x.completed_at).getTime() > reconnectedAt) throw new Error(`sale ${x.sale_number} has the sync time ${x.completed_at}, not the time it was made`);
+  }
   expectEq(Number(await stockOf(bread.id)), Number(offlineBefore.bread) - 2, 'bread stock went down');
   const summary = await api(`/cash-sessions/${regSession.id}/summary`, { token });
   if (Number(summary.cash_sales) < 2.2) throw new Error(`cash sale not in the shift: ${summary.cash_sales}`);
