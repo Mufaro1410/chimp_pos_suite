@@ -4,6 +4,7 @@ The full ChimpPOS back office and till in a browser. It is the desktop app's scr
 built for the browser, and the ChimpPOS server serves it, so opening the server's address shows it.
 
 ```bash
+npm run dev -w @chimppos/web              # development: http://127.0.0.1:5174, /api passed to the backend on :3000
 npm run build -w @chimppos/web            # → web/dist
 WEB_DIR=$PWD/web/dist ./backend/target/release/chimpPOS_backend serve
 ```

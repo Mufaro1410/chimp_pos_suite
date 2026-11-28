@@ -294,9 +294,12 @@ The web app is ChimpPOS in a browser: the same screens as the desktop app (it is
 or Firefox, on a computer, tablet or phone.
 
 ```bash
-npm run web:build                                         # → web/dist
-cd backend && WEB_DIR=$PWD/../web/dist cargo run          # then open http://127.0.0.1:3000
+cd web && npm run dev          # while working on it: http://127.0.0.1:5174 (backend running on port 3000)
+npm run web:build              # for the server: → web/dist, then
+cd backend && WEB_DIR=$PWD/../web/dist cargo run          # open http://127.0.0.1:3000
 ```
+`npm run dev` passes `/api` through to the backend (`CHIMP_API` to use another one), so the browser sees one
+address, as on a hosted server.
 
 * **The shop's link:** `https://<server>/?shop=<shop id>`. The desktop shows it under **Settings →
   Connect a phone**. Open it once and the browser remembers the shop; without it, the browser asks for
