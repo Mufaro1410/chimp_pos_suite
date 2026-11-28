@@ -27,6 +27,15 @@ export interface AuthOptions {
 }
 
 const refreshKey = (companyId: string) => `refresh_token:${companyId}`;
+
+/** Header that asks the server to keep the refresh token in an HttpOnly cookie (web app). */
+export const WEB_CLIENT_HEADER = 'x-chimppos-client';
+/**
+ * Stored instead of the refresh token when the server keeps it in a cookie: it only says "there may be a
+ * session to resume". The server takes the real token from the cookie when the body's token is empty.
+ */
+export const COOKIE_SESSION = 'cookie-session';
+const sendable = (token: string) => (token === COOKIE_SESSION ? '' : token);
 const userKey = (companyId: string) => `user:${companyId}`;
 
 /**
@@ -130,7 +139,7 @@ export class AuthManager {
     const token = await this.store.get(refreshKey(this.opts.companyId));
     if (token) {
       try {
-        await this.http.post('/auth/logout', { refresh_token: token }, { auth: false });
+        await this.http.post('/auth/logout', { refresh_token: sendable(token) }, { auth: false });
       } catch {
         // Signing out locally must work even when the server is unreachable.
       }
@@ -182,7 +191,7 @@ export class AuthManager {
     try {
       const res = await this.http.post<TokenResponse>(
         '/auth/refresh',
-        { refresh_token: refreshToken, device_label: this.opts.deviceLabel },
+        { refresh_token: sendable(refreshToken), device_label: this.opts.deviceLabel },
         { auth: false },
       );
       await this.applyTokens(res);
@@ -197,7 +206,7 @@ export class AuthManager {
   }
 
   private async applyTokens(t: TokenResponse): Promise<void> {
-    await this.store.set(refreshKey(this.opts.companyId), t.refresh_token); // persist first
+    await this.store.set(refreshKey(this.opts.companyId), t.refresh_token || COOKIE_SESSION); // persist first
     this.access = t.access_token;
     this.set({ mustChangePassword: t.must_change_password });
     this.scheduleRefresh(t.expires_in);

@@ -4,7 +4,8 @@
   "version": "0.1.0",
   "workspaces": [
     "packages/*",
-    "desktop"
+    "desktop",
+    "web"
   ],
   "scripts": {
     "desktop": "npm run tauri dev -w @chimppos/desktop",
@@ -13,7 +14,8 @@
     "typecheck": "npm run typecheck -w @chimppos/core && npm run typecheck -w @chimppos/desktop",
     "test": "npm run test -w @chimppos/core && npm run test -w @chimppos/desktop",
     "test:e2e": "npm run test:e2e -w @chimppos/desktop",
-    "seed:demo": "node scripts/seed-demo.mjs"
+    "seed:demo": "node scripts/seed-demo.mjs",
+    "web:build": "npm run build -w @chimppos/web"
   },
   "devDependencies": {
     "@testing-library/jest-dom": "^6.9.1",

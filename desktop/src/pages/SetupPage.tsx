@@ -2,14 +2,15 @@ import { ApiError, checkHealth, createSetupClient } from '@chimppos/core';
 import { useState, type FormEvent } from 'react';
 import { UUID_RE, defaultDeviceLabel, normalizeBaseUrl, saveConfig, type AppConfig } from '../lib/config';
 import { errorMessage } from '../lib/errors';
-import { platformFetch } from '../lib/platform';
+import { isWebApp, platformFetch } from '../lib/platform';
 import { Alert, Button, SelectField, TextField } from '../ui';
 
 type Mode = 'join' | 'create';
 
 export function SetupPage({ onDone, initialUrl = '' }: { onDone: (c: AppConfig) => void; initialUrl?: string }) {
   const [url, setUrl] = useState(initialUrl || 'http://127.0.0.1:3000');
-  const [connected, setConnected] = useState<string | null>(null);
+  const web = isWebApp();
+  const [connected, setConnected] = useState<string | null>(web ? window.location.origin : null);
   const [mode, setMode] = useState<Mode>('join');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -67,7 +68,7 @@ export function SetupPage({ onDone, initialUrl = '' }: { onDone: (c: AppConfig) 
   return (
     <div className="auth-wrap">
       <div className="card auth-card stack">
-        <div><h1>Welcome to ChimpPOS</h1><p className="muted" style={{ margin: '6px 0 0' }}>Connect this device to your shop's server.</p></div>
+        <div><h1>Welcome to ChimpPOS</h1><p className="muted" style={{ margin: '6px 0 0' }}>{web ? 'Which shop is this?' : "Connect this device to your shop's server."}</p></div>
         {error && <Alert>{error}</Alert>}
 
         {!connected && (
@@ -79,7 +80,7 @@ export function SetupPage({ onDone, initialUrl = '' }: { onDone: (c: AppConfig) 
 
         {connected && !created && (
           <>
-            <Alert tone="success">Connected to {connected}</Alert>
+            {!web && <Alert tone="success">Connected to {connected}</Alert>}
             <div className="row" role="tablist" aria-label="Setup mode">
               <Button variant={mode === 'join' ? 'primary' : 'secondary'} onClick={() => setMode('join')} role="tab" aria-selected={mode === 'join'}>I have a shop</Button>
               <Button variant={mode === 'create' ? 'primary' : 'secondary'} onClick={() => setMode('create')} role="tab" aria-selected={mode === 'create'}>Create a new shop</Button>
@@ -105,7 +106,7 @@ export function SetupPage({ onDone, initialUrl = '' }: { onDone: (c: AppConfig) 
                 <Button variant="primary" type="submit" loading={busy}>Create shop</Button>
               </form>
             )}
-            <Button variant="ghost" onClick={() => setConnected(null)}>← Change server</Button>
+            {!web && <Button variant="ghost" onClick={() => setConnected(null)}>← Change server</Button>}
           </>
         )}
 

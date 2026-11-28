@@ -2,7 +2,7 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { ApiError, createClient, type Api, type AuthState, type ChimpClient } from '@chimppos/core';
 import { createContext, useContext, useEffect, useMemo, useRef, useSyncExternalStore, type ReactNode } from 'react';
 import type { AppConfig } from './config';
-import { platformFetch, platformSecretStore } from './platform';
+import { isWebApp, platformFetch, platformSecretStore } from './platform';
 
 interface Ctx {
   client: ChimpClient;
@@ -35,6 +35,7 @@ export function ClientProvider({ config, children }: { config: AppConfig; childr
       deviceLabel: config.deviceLabel,
       store: platformSecretStore(),
       fetchImpl: platformFetch(),
+      cookieSession: isWebApp(),
     });
     return { client, config };
   }, [config.baseUrl, config.companyId, config.deviceLabel]);

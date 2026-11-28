@@ -18,6 +18,8 @@ jobs:
       PASSWORD_RESET_DELIVERY: log
       AUTH_RATE_LIMIT_PER_MINUTE: "100000"
       RUN_MIGRATIONS: "true"
+      # scripts/push_test.py runs a stand-in for Expo's push service here
+      EXPO_PUSH_URL: http://127.0.0.1:18765/push
     steps:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@stable
@@ -43,6 +45,17 @@ jobs:
       - run: npm run typecheck
       - run: npm test
       - run: npm run build -w @chimppos/desktop
+
+      # ---- web app: served by a second server on port 3001
+      - run: npm run web:build
+      - name: Web app end to end
+        working-directory: backend
+        run: |
+          WEB_DIR=$GITHUB_WORKSPACE/web/dist PORT=3001 ./target/debug/chimpPOS_backend > /tmp/server-web.log 2>&1 &
+          for i in $(seq 1 30); do curl -sf localhost:3001/health && break; sleep 1; done
+          python3 scripts/web_test.py http://127.0.0.1:3001
+          npx playwright-core install chromium
+          CHIMP_API=http://127.0.0.1:3001 node ../web/e2e/web.mjs
 
       - run: cargo install cargo-audit --locked && cargo audit
         working-directory: backend

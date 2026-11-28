@@ -6,6 +6,14 @@ export function isTauri(): boolean {
 }
 
 /**
+ * The web app: this UI built for the browser (web/) and served by the ChimpPOS server itself, so the
+ * server is always the page's own address and the refresh token stays in an HttpOnly cookie.
+ */
+export function isWebApp(): boolean {
+  return !isTauri() && import.meta.env.VITE_TARGET === 'web' && typeof window !== 'undefined';
+}
+
+/**
  * Inside Tauri, requests go through the native HTTP plugin: it is not subject to CORS or mixed-content
  * rules, so a plain-http server on the local network works. In a browser the ordinary fetch is used.
  */

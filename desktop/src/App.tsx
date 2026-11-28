@@ -3,7 +3,8 @@ import { useEffect, useState } from 'react';
 import { HashRouter, Navigate, Route, Routes, useNavigate } from 'react-router-dom';
 import { RequirePermission } from './layout/Guard';
 import { Shell } from './layout/Shell';
-import { loadConfig, type AppConfig } from './lib/config';
+import { loadConfig, loadWebConfig, type AppConfig } from './lib/config';
+import { isWebApp } from './lib/platform';
 import { ClientProvider, useAuth, useClient } from './lib/session';
 import { AuditPage, SyncPage } from './pages/ActivityPages';
 import { CashPage } from './pages/CashPage';
@@ -28,7 +29,7 @@ import { Spinner } from './ui';
 import { ToastProvider } from './ui/toast';
 
 export function App() {
-  const [config, setConfig] = useState<AppConfig | null>(() => loadConfig());
+  const [config, setConfig] = useState<AppConfig | null>(() => (isWebApp() ? loadWebConfig() : loadConfig()));
   if (!config) return <SetupPage onDone={setConfig} />;
   return (
     <ClientProvider config={config}>

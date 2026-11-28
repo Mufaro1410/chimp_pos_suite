@@ -1,4 +1,7 @@
+# The shop's address, e.g. pos.example.co.zw (API_DOMAIN in .env.production). Caddy gets and renews the
+# HTTPS certificate by itself; the domain's DNS must point at this server, and ports 80 and 443 be open.
+# The server behind it answers the API under /api and the web app everywhere else.
 {$API_DOMAIN} {
-	encode gzip
+	encode zstd gzip
 	reverse_proxy api:3000
 }

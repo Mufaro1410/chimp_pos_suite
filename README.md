@@ -10,11 +10,12 @@ chimppos/
 ├── mobile/           Expo · React Native — the phone app (Android / iOS)
 ├── packages/core/    shared TS: API client, session + refresh tokens, typed endpoints, money maths,
 │                     VAT, receipts
+├── web/              the web app: the desktop app's screens built for a browser, served by the server
 ├── scripts/          dev helpers (local database setup, demo data)
-└── (later) web/      React web app      — will reuse packages/core
+└── Dockerfile        server + web app in one image, for hosting (backend/docker-compose.yml)
 ```
 
-The backend is a standalone Cargo project. The desktop app and the shared core are one npm workspace
+The backend is a standalone Cargo project. The desktop app, the web app and the shared core are one npm workspace
 at this folder. `mobile/` is a separate npm project (React Native needs React 19, the desktop app is on
 React 18); it uses `packages/core` straight from the folder.
 
@@ -285,4 +286,38 @@ Expo Go: `npx expo start` and the app on the phone finds it.
 
 `eas.json` also has a `preview` profile: an app that runs without the computer, to install on the shop's
 phones. With Android Studio or Xcode installed, `npx expo run:android` / `npx expo run:ios` build locally.
+
+## 6. Web app and hosting
+
+The web app is ChimpPOS in a browser: the same screens as the desktop app (it is built from
+`desktop/src`), served by the ChimpPOS server itself. Open the server's address in Chrome, Edge, Safari
+or Firefox, on a computer, tablet or phone.
+
+```bash
+npm run web:build                                         # → web/dist
+cd backend && WEB_DIR=$PWD/../web/dist cargo run          # then open http://127.0.0.1:3000
+```
+
+* **The shop's link:** `https://<server>/?shop=<shop id>`. The desktop shows it under **Settings →
+  Connect a phone**. Open it once and the browser remembers the shop; without it, the browser asks for
+  the shop ID.
+* **Sign-in in a browser** lasts as long as on the desktop (30 days of inactivity), but the session lives
+  in an HttpOnly cookie that page scripts cannot read, so nothing in the page can steal it.
+* **Differences from the desktop app:** receipts print through the browser's print dialog. Printing
+  straight to a USB or network receipt printer, and opening the cash drawer, need the desktop app, so
+  use the desktop app for tills.
+* **Tests:** `node web/e2e/web.mjs` (Chromium against a backend started with `WEB_DIR`), and
+  `backend/scripts/web_test.py`.
+
+### Hosting the shop on the internet
+With the server hosted, the owner works from anywhere in a browser or on the phone, and the tills at the
+shop connect over the internet. `backend/docs/DEPLOYMENT.md` §3c has the steps: a small Linux server, a
+domain name, and `docker compose up` (database, server with web app, and automatic HTTPS). It also
+covers moving an existing shop's data across, backups, and connecting the desktop and phones.
+
+On a hosted server only the first shop can register itself (`ALLOW_REGISTRATION=true` opens it again).
+
+**The shop's internet connection matters once the server is hosted.** If it drops, the phone app keeps
+selling offline and sends the sales later; the desktop till cannot sell until the connection is back. A
+mobile-data backup (a 4G router or a phone hotspot) avoids lost sales.
 

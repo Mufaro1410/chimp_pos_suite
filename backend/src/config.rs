@@ -6,7 +6,7 @@ pub fn is_production() -> bool {
         .unwrap_or(false)
 }
 
-fn env_true(key: &str) -> bool {
+pub(crate) fn env_true(key: &str) -> bool {
     std::env::var(key)
         .map(|v| v.eq_ignore_ascii_case("true") || v == "1")
         .unwrap_or(false)

@@ -31,7 +31,7 @@ thiserror = "2"
 jsonwebtoken = "9"
 tracing = "0.1.44"
 tracing-subscriber = { version = "0.3", features = ["env-filter", "json"] }
-tower-http = { version = "0.6", features = ["cors", "timeout", "trace", "catch-panic", "set-header", "request-id", "util"] }
+tower-http = { version = "0.6", features = ["cors", "timeout", "trace", "catch-panic", "set-header", "request-id", "util", "fs"] }
 
 tower = { version = "0.5", features = ["util"] }
 # Fiscalisation (ZIMRA FDMS): receipt signing, QR data, device certificate requests, HTTPS client.

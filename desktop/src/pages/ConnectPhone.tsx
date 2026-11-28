@@ -5,6 +5,7 @@
 import { connectCode, isLoopback, normalizeBaseUrl } from '@chimppos/core';
 import QRCode from 'qrcode';
 import { useEffect, useState } from 'react';
+import { browserLink } from '../lib/config';
 import { useConfig } from '../lib/session';
 import { Alert, Card, TextField } from '../ui';
 
@@ -31,8 +32,8 @@ export function ConnectPhoneCard() {
       <div className="row wrap" style={{ alignItems: 'flex-start', gap: 24 }}>
         <div className="stack" style={{ flex: '1 1 320px' }}>
           <p className="muted" style={{ margin: 0 }}>
-            Open the ChimpPOS app on the phone, tap “Scan connect code” and point it at this code. The phone must be on the
-            same network as the server. Staff then sign in on the phone with their own username and password.
+            Open the ChimpPOS app on the phone, tap “Scan connect code” and point it at this code. The phone must reach the
+            server: on the shop network, or over the internet when the server is hosted. Staff then sign in on the phone with their own username and password.
           </p>
           {local && (
             <Alert tone="info">
@@ -45,7 +46,19 @@ export function ConnectPhoneCard() {
             error={address && !server ? 'Enter an address like 192.168.1.5:3000.' : address && server && isLoopback(server) ? 'Phones cannot use this computer’s own address: use its network address.' : undefined} />
           <dl className="dl">
             <dt>Shop ID</dt><dd className="mono" data-testid="shop-id">{config.companyId}</dd>
+            {server && usable && (
+              <>
+                <dt>In a browser</dt>
+                <dd className="mono" data-testid="browser-link" style={{ wordBreak: 'break-all' }}>{browserLink(server, config.companyId)}</dd>
+              </>
+            )}
           </dl>
+          {server && usable && (
+            <div className="muted" style={{ fontSize: 13 }}>
+              The browser link opens ChimpPOS in Chrome, Edge or Safari on any computer, tablet or phone, when the server serves the
+              web app (a hosted server does).
+            </div>
+          )}
           <div className="muted" style={{ fontSize: 13 }}>No camera on the phone? Type the server address and shop ID into the app instead.</div>
         </div>
         <div style={{ width: 220, minHeight: 220, display: 'grid', placeItems: 'center', border: '1px dashed var(--border)', borderRadius: 8 }}>

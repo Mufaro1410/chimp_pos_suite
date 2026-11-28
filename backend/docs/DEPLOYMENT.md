@@ -25,6 +25,10 @@ TLS to PostgreSQL, backup → restore → boot. **Not tested here:** the Docker 
 | `SYNC_RETENTION_DAYS` | 90 | applied/dismissed offline-journal rows older than this are purged; rejected ones are never purged |
 | `LOG_FORMAT` / `RUST_LOG` | text / `warn,chimpPOS_backend=info,tower_http=info` | `json` for log shippers |
 | `PASSWORD_RESET_DELIVERY` | (off) | `log` is development only and is **refused in production** |
+| `WEB_DIR` | (none) | folder with the built web app (`web/dist`); served at every path that is not the API. The Docker image sets it |
+| `ALLOW_REGISTRATION` | false | in production only the first shop can register itself; `true` lets anyone who reaches the server create a shop |
+| `PUBLIC_BASE_URL` | – | the server's public address (fiscal receipt QR codes) |
+| `PUSH_NOTIFICATIONS` / `PUSH_CHECK_SECONDS` / `EXPO_ACCESS_TOKEN` | on / 300 / – | alerts on the owner's phone, through Expo's push service (needs outbound HTTPS) |
 
 In production the server refuses to start if: `JWT_SECRET` is short or looks like a placeholder, `CORS_ALLOWED_ORIGINS` is empty or contains `*`, or reset delivery is `log`.
 
@@ -46,6 +50,58 @@ sudo cp deploy/chimppos.service /etc/systemd/system/ && sudo systemctl enable --
 sudo cp deploy/Caddyfile /etc/caddy/Caddyfile                # set your domain; reload caddy
 ```
 The unit runs `migrate` before every start, so an upgrade is: replace the binary, `systemctl restart chimppos`.
+
+## 3c. Hosting a shop on the internet (owner from anywhere, tills at the shop)
+What you get: `https://pos.yourshop.co.zw` opens ChimpPOS in any browser; the desktop tills and the phones
+connect to the same address over the internet.
+
+1. **A server.** A small Linux VM (Ubuntu 24.04, 1–2 vCPU, 2 GB RAM, 25 GB disk) is enough for a shop. Pick a
+   provider with a data centre close to the shop (South Africa is closest for Zimbabwe), so the till stays quick.
+   Open ports 22, 80 and 443 only. Install Docker (`curl -fsSL https://get.docker.com | sh`).
+2. **A domain.** Point an `A` record (e.g. `pos.yourshop.co.zw`) at the server's IP address.
+3. **Configuration.** On the server, with this repository checked out:
+   ```
+   cd backend && cp .env.production.example .env.production
+   ```
+   Set `POSTGRES_PASSWORD` and `JWT_SECRET` (`openssl rand -base64 48` for each) and `API_DOMAIN=pos.yourshop.co.zw`.
+   `CORS_ALLOWED_ORIGINS` can stay unset: the web app is on the same address, and the default covers the desktop app.
+4. **Start it:** `docker compose --env-file .env.production up -d --build` (the first build takes a while).
+   Caddy gets the HTTPS certificate by itself. Check `https://pos.yourshop.co.zw/health`.
+5. **The shop.** Either open `https://pos.yourshop.co.zw` and register the shop there (only the first shop can,
+   see `ALLOW_REGISTRATION`), or move an existing shop's data across (below).
+6. **Connect everything.**
+   * Desktop tills: on first start (or **Change server** on the sign-in screen) enter `https://pos.yourshop.co.zw`
+     and the shop ID.
+   * Phones: desktop **Settings → Connect a phone**, enter `https://pos.yourshop.co.zw` as the address, scan the code.
+   * The owner: the **In a browser** link on the same page, `https://pos.yourshop.co.zw/?shop=<shop id>`.
+7. **Backups** from day one (below).
+
+**Moving an existing shop's data** from a server on the shop's network (do it after closing time; sales made on
+the old server after the copy would be lost):
+```
+# on the old server: a copy of the database
+pg_dump -Fc "postgres://shop_backend_user:<password>@127.0.0.1:5432/chimp_pos_dev" > shop.dump
+scp shop.dump you@pos.yourshop.co.zw:
+# on the new server, before anyone uses it
+cd backend && docker compose --env-file .env.production up -d db
+docker compose --env-file .env.production exec -T db pg_restore -U chimp -d chimp_pos --no-owner --clean --if-exists < ~/shop.dump
+docker compose --env-file .env.production up -d --build      # applies newer migrations, starts everything
+```
+Then switch the tills and phones to the new address and stop the old server, so nobody sells on two servers.
+Everyone signs in again (the new server has its own `JWT_SECRET`).
+
+**Backups with Docker:**
+```
+# /etc/cron.d/chimppos-backup: every night at 02:30, keep 14 days, copy off the server
+30 2 * * * root cd /srv/chimppos/backend && docker compose --env-file .env.production exec -T db pg_dump -U chimp -Fc chimp_pos > /var/backups/chimppos/chimppos_$(date +\%F).dump && find /var/backups/chimppos -name '*.dump' -mtime +14 -delete
+```
+Copy `/var/backups/chimppos` somewhere else as well (another server, or object storage with `rclone`): a backup on
+the same server is lost with it. Try a restore into a scratch database once a month (`scripts/restore.sh`).
+
+**When the shop's internet drops:** the phone app keeps selling offline and sends the sales when the connection is
+back; the desktop till waits for the connection. A 4G router or phone hotspot as a backup line avoids lost sales.
+
+**Updating:** `git pull`, then `docker compose --env-file .env.production up -d --build`. Take a backup first.
 
 ## 4. First run checklist
 1. `curl https://api.example.com/health` → `{"status":"ok","database":"connected"}`
@@ -79,6 +135,10 @@ With 2 000 products / 600–1 000 sales: list/search/report endpoints 4–150 ms
 * HTTPS only (proxy); HSTS is sent in production. Port 3000 must not be reachable from the internet.
 * Rotate `JWT_SECRET` if it leaks (everyone signs in again). Keep `.env` files out of git (`.gitignore` already excludes `.env`).
 * Refresh tokens are stored hashed; reuse of a rotated token revokes the whole session. Passwords: Argon2id.
+* In the web app the refresh token lives in an HttpOnly, SameSite=Strict cookie limited to `/api/v1/auth` (Secure over
+  HTTPS), used only with the `X-ChimpPOS-Client: web` header, so page scripts never see it and other sites cannot use it.
+  The web app's pages carry a strict Content-Security-Policy (only the server's own scripts and connections).
+* Public registration is closed in production after the first shop (`ALLOW_REGISTRATION`).
 * Lockout after 5 bad passwords; per-IP rate limit on public auth endpoints (needs `TRUST_PROXY=true` behind a proxy, otherwise all clients share the proxy's IP).
 * Every successful write is recorded in the append-only `audit_logs` table (`GET /audit-logs`).
 * Run `cargo audit` in CI and update dependencies regularly.
@@ -95,6 +155,9 @@ With 2 000 products / 600–1 000 sales: list/search/report endpoints 4–150 ms
 
 ## 10. Known limitations
 * Password-reset **delivery** (email/SMS) is not implemented (development log delivery only).
+* No two-step sign-in (one-time codes) yet: use long passwords, especially for the owner and managers.
+* The Docker image and Compose stack are checked here (compose config, the web build from a clean copy), but the
+  image itself has not been built here (no access to Docker Hub): do a first run on a test server.
 * Rate limiting is per process; several instances each keep their own counters (the account lockout is shared via the database).
 * Payment methods on customer/supplier payments: `cash, card, mobile_money, other` (no dedicated bank transfer).
 * Offline sales conflict handling is manual by design (see client guide); there is no automatic stock-borrowing.

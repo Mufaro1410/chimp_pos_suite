@@ -1,0 +1,14 @@
+{
+  "name": "@chimppos/web",
+  "version": "0.13.0",
+  "private": true,
+  "type": "module",
+  "description": "ChimpPOS in a browser: the desktop app's screens, built to be served by the ChimpPOS server.",
+  "scripts": {
+    "build": "tsc --noEmit -p ../desktop && vite build",
+    "test:e2e": "node e2e/web.mjs"
+  },
+  "dependencies": {
+    "@chimppos/desktop": "*"
+  }
+}

@@ -1,0 +1,15 @@
+# Never send secrets or build output into the image build.
+**/.env
+**/.env.*
+!**/.env.example
+!**/.env.production.example
+.git
+**/node_modules
+**/dist
+**/target
+**/*.log
+mobile
+desktop/src-tauri
+**/e2e
+backend/tests
+*.patch

@@ -1,7 +1,8 @@
-# Production-style stack: PostgreSQL + API (+ Caddy for automatic HTTPS).
+# A hosted ChimpPOS: PostgreSQL + the server with the web app + Caddy for automatic HTTPS.
 # 1. cp .env.production.example .env.production   and fill it in
 # 2. docker compose --env-file .env.production up -d --build
-# Nothing is published to the internet except Caddy (80/443).
+# Nothing is published to the internet except Caddy (80/443). See docs/DEPLOYMENT.md §3c.
+# The image is built from the repository root (../Dockerfile): server and web app together.
 services:
   db:
     image: postgres:16
@@ -19,7 +20,10 @@ services:
       retries: 10
 
   migrate:
-    build: .
+    image: chimppos:latest
+    build:
+      context: ..
+      dockerfile: Dockerfile
     command: ["migrate"]
     environment:
       DATABASE_URL: postgres://chimp:${POSTGRES_PASSWORD}@db:5432/chimp_pos
@@ -28,14 +32,20 @@ services:
         condition: service_healthy
 
   api:
-    build: .
+    image: chimppos:latest
     restart: unless-stopped
     environment:
       DATABASE_URL: postgres://chimp:${POSTGRES_PASSWORD}@db:5432/chimp_pos
       JWT_SECRET: ${JWT_SECRET:?set JWT_SECRET}
-      CORS_ALLOWED_ORIGINS: ${CORS_ALLOWED_ORIGINS:?set CORS_ALLOWED_ORIGINS}
+      # the web app is on the same address and needs no CORS; these are the desktop app's origins
+      CORS_ALLOWED_ORIGINS: ${CORS_ALLOWED_ORIGINS:-tauri://localhost,http://tauri.localhost,https://tauri.localhost}
       TRUST_PROXY: "true"
       APP_ENV: production
+      PUBLIC_BASE_URL: https://${API_DOMAIN}
+      # only the first shop may register itself unless this is true
+      ALLOW_REGISTRATION: ${ALLOW_REGISTRATION:-false}
+      PUSH_CHECK_SECONDS: ${PUSH_CHECK_SECONDS:-300}
+      EXPO_ACCESS_TOKEN: ${EXPO_ACCESS_TOKEN:-}
     depends_on:
       migrate:
         condition: service_completed_successfully

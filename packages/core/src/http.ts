@@ -39,6 +39,8 @@ export interface HttpClientOptions {
   getAccessToken?: () => string | null;
   /** Called on 401; resolve true when a fresh token is available so the request can be retried. */
   onUnauthorized?: () => Promise<boolean>;
+  /** Sent with every request (e.g. X-ChimpPOS-Client for the web app's cookie session). */
+  headers?: Record<string, string>;
 }
 
 export function buildQuery(query?: Query): string {
@@ -56,13 +58,13 @@ export class HttpClient {
   private readonly baseUrl: string;
   private readonly fetchImpl: typeof fetch;
   private readonly timeoutMs: number;
-  private readonly hooks: Pick<HttpClientOptions, 'getAccessToken' | 'onUnauthorized'>;
+  private readonly hooks: Pick<HttpClientOptions, 'getAccessToken' | 'onUnauthorized' | 'headers'>;
 
   constructor(options: HttpClientOptions) {
     this.baseUrl = options.baseUrl.replace(/\/+$/, '');
     this.fetchImpl = options.fetchImpl ?? ((...args) => fetch(...args));
     this.timeoutMs = options.timeoutMs ?? 30_000;
-    this.hooks = { getAccessToken: options.getAccessToken, onUnauthorized: options.onUnauthorized };
+    this.hooks = { getAccessToken: options.getAccessToken, onUnauthorized: options.onUnauthorized, headers: options.headers };
   }
 
   get<T>(path: string, query?: Query, opts: Omit<RequestOptions, 'query' | 'body'> = {}) {
@@ -96,7 +98,7 @@ export class HttpClient {
   }
 
   private async once<T>(method: string, path: string, opts: RequestOptions, auth: boolean): Promise<T> {
-    const headers: Record<string, string> = { accept: 'application/json' };
+    const headers: Record<string, string> = { accept: 'application/json', ...this.hooks.headers };
     if (opts.body !== undefined) headers['content-type'] = 'application/json';
     if (auth) {
       const token = this.hooks.getAccessToken?.();

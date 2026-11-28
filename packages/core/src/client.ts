@@ -1,5 +1,5 @@
 import { createApi, createPublicApi, type Api } from './api';
-import { AuthManager } from './auth';
+import { AuthManager, WEB_CLIENT_HEADER } from './auth';
 import { HttpClient } from './http';
 import type { SecretStore } from './storage';
 
@@ -13,6 +13,11 @@ export interface ClientOptions {
   autoRefresh?: boolean;
   /** See AuthOptions.resumeOffline. */
   resumeOffline?: boolean;
+  /**
+   * For the web app served by the server itself: the server keeps the refresh token in an HttpOnly
+   * cookie, so page scripts (and anything injected into the page) never see it.
+   */
+  cookieSession?: boolean;
 }
 
 export interface ChimpClient {
@@ -35,6 +40,7 @@ export function createClient(o: ClientOptions): ChimpClient {
     timeoutMs: o.timeoutMs,
     getAccessToken: auth.getAccessToken,
     onUnauthorized: auth.refreshAccessToken,
+    headers: o.cookieSession ? { [WEB_CLIENT_HEADER]: 'web' } : undefined,
   });
   auth.attach(http);
   return { http, auth, api: createApi(http) };

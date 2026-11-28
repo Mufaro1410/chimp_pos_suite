@@ -612,7 +612,14 @@ pub fn create_routes(state: SharedState) -> Router {
             },
         ))
         .merge(sim_http_routes())
+        // browsers keep the refresh token in an HttpOnly cookie (see web_session)
+        .layer(middleware::from_fn(crate::utils::web_session::web_session))
         .with_state(state)
+        // everything else is the web app (WEB_DIR), with its own headers
+        .fallback_service(match crate::utils::web_app::web_dir() {
+            Some(dir) => crate::utils::web_app::router(&dir),
+            None => crate::utils::web_app::none(),
+        })
 }
 
 /// ZIMRA-shaped Device API of the FDMS simulator, for testing HTTP integrations (FDMS_SIM_HTTP=true).

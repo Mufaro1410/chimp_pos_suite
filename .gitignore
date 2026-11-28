@@ -4,6 +4,7 @@ target/
 *.log
 .env
 desktop/e2e/screens/*.png
+web/e2e/screens/
 desktop/src-tauri/gen/
 .DS_Store
 

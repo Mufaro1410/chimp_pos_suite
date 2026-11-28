@@ -1,5 +1,6 @@
 import { useState, type FormEvent } from 'react';
 import { clearConfig } from '../lib/config';
+import { isWebApp } from '../lib/platform';
 import { errorMessage } from '../lib/errors';
 import { useAuth, useClient, useConfig } from '../lib/session';
 import { Alert, Button, TextField } from '../ui';
@@ -39,7 +40,7 @@ export function LoginPage({ onChangeServer }: { onChangeServer: () => void }) {
         <Button variant="primary" type="submit" loading={busy}>Sign in</Button>
         <div className="row spread">
           <Button variant="ghost" small onClick={() => setHelp((h) => !h)}>Forgot password?</Button>
-          <Button variant="ghost" small onClick={() => { clearConfig(); onChangeServer(); }}>Change server</Button>
+          <Button variant="ghost" small onClick={() => { clearConfig(); onChangeServer(); }}>{isWebApp() ? 'Change shop' : 'Change server'}</Button>
         </div>
         {help && <Alert tone="info">Ask a manager or the shop owner to reset your password (Users → reset password). You will be asked to choose a new one when you sign in.</Alert>}
       </form>
