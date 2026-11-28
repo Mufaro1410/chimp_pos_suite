@@ -339,7 +339,36 @@ await step('phone-sized screen: menu collapses behind a button', async () => {
   await shot('12-mobile');
   await page.getByTestId('menu-backdrop').click({ position: { x: 360, y: 400 } }); // tapping outside closes it
   await page.getByTestId('menu-backdrop').waitFor({ state: 'detached', ...T });
+  // left open while the window grows (e.g. maximising): the page must get its full width back
   await page.getByRole('button', { name: 'Open menu' }).click();
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await page.getByTestId('menu-backdrop').waitFor({ state: 'detached', ...T });
+  const main = await page.locator('.main').boundingBox();
+  if (!main || main.width < 1000) throw new Error(`the page is squeezed to ${main?.width}px after widening the window`);
+});
+await step('wide screen: the menu button hides and shows the menu, and it is remembered', async () => {
+  await page.getByRole('button', { name: 'Hide menu' }).click();
+  await page.getByRole('link', { name: 'Categories' }).waitFor({ state: 'hidden', ...T });
+  if ((await page.locator('.main').boundingBox()).width < 1270) throw new Error('the page did not take the menu\'s place');
+  await page.reload();
+  await page.getByRole('button', { name: 'Show menu' }).waitFor(T);
+  await page.getByRole('button', { name: 'Show menu' }).click();
+  await page.getByRole('link', { name: 'Categories' }).waitFor(T);
+});
+await step('the menu and the page scroll on their own; the window does not', async () => {
+  await page.setViewportSize({ width: 1280, height: 500 });
+  await page.getByRole('link', { name: 'Settings' }).click();
+  await page.getByRole('heading', { name: 'Settings' }).waitFor(T);
+  const m = await page.evaluate(() => {
+    const content = document.querySelector('.content');
+    const side = document.querySelector('.sidebar');
+    side.scrollTop = 0; // clicking Settings scrolled the menu down to it
+    content.scrollTop = 300;
+    return { window: document.scrollingElement.scrollHeight - innerHeight, content: content.scrollHeight - content.clientHeight, contentTop: content.scrollTop, side: side.scrollHeight - side.clientHeight, sideTop: side.scrollTop };
+  });
+  if (m.window > 1) throw new Error(`the whole window scrolls (${m.window}px)`);
+  if (m.content < 100 || m.contentTop !== 300) throw new Error(`the page does not scroll by itself: ${JSON.stringify(m)}`);
+  if (m.side < 1 || m.sideTop !== 0) throw new Error(`the menu does not scroll by itself: ${JSON.stringify(m)}`);
   await page.setViewportSize({ width: 1280, height: 800 });
 });
 await step('dark mode renders', async () => {

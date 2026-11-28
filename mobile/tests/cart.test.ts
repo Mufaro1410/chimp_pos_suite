@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { Product, TaxRate, Variant } from '@chimppos/core';
-import { addLine, matchCode, reprice, saleItems, sellable, step, totals, setQty } from '../src/lib/cart';
+import { addLine, matchCode, reprice, saleItems, sellable, step, totals, setQty, gridColumns } from '../src/lib/cart';
 import { cashSuggestions, change, payProblem, payment } from '../src/lib/pay';
 
 const variant = (o: Partial<Variant>): Variant => ({
@@ -132,5 +132,15 @@ describe('on account', () => {
   it('sends no payment: the whole total goes on the account', () => {
     expect(payment({ method: 'account', total: '7.30', tendered: '', reference: '', cashOpen: false })).toBeNull();
     expect(payProblem({ method: 'account', total: '7.30', tendered: '', reference: '', cashOpen: false })).toBeNull();
+  });
+});
+
+describe('the wide till', () => {
+  it('fits as many tiles as there is room for beside the cart, from 2 to 6', () => {
+    expect(gridColumns(700)).toBe(2);
+    expect(gridColumns(844)).toBe(2);
+    expect(gridColumns(1024)).toBe(3);
+    expect(gridColumns(1366)).toBe(6);
+    expect(gridColumns(2560)).toBe(6);
   });
 });

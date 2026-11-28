@@ -211,6 +211,8 @@ The phone app has four tabs: each person sees the ones their role allows.
   receipt, and sell **on account** to customers with credit. **Park** a sale to serve someone else and
   resume it later. Tap the register's name for the **shift**: what should be in the drawer, cash in and out,
   expenses paid from the drawer, and closing the shift counting each currency.
+* **Wide screens** (a phone turned sideways, a tablet): the till shows the products as tiles beside the
+  cart, like the desktop; tap a tile to add it, type to filter the tiles.
 * **Sales**: recent sales with their receipts; **return** items (back on the shelf, damaged or unsellable)
   and refund them, or **void** a whole sale.
 * **Offline**: when the server cannot be reached (Wi-Fi down, power cut at the server), the Sell tab keeps

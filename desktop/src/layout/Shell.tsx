@@ -1,5 +1,5 @@
 import { P } from '@chimppos/core';
-import { useState, type ReactNode } from 'react';
+import { useEffect, useState, type ReactNode } from 'react';
 import { NavLink, Outlet, useNavigate } from 'react-router-dom';
 import { useShopBasics } from '../lib/hooks';
 import { useAuth, useClient } from '../lib/session';
@@ -43,12 +43,35 @@ export function Shell() {
   const { auth } = useClient();
   const shop = useShopBasics();
   const navigate = useNavigate();
+  // narrow windows: the menu slides over the page; wide windows: the menu button hides or shows it
+  const narrow = useNarrow();
   const [open, setOpen] = useState(false);
+  const [hidden, setHidden] = useState(loadHidden);
   const [menu, setMenu] = useState(false);
 
+  // a drawer left open while the window grows would otherwise stay over the page
+  useEffect(() => {
+    if (!narrow) setOpen(false);
+  }, [narrow]);
+  useEffect(() => {
+    if (!open) return;
+    const onKey = (e: KeyboardEvent) => e.key === 'Escape' && setOpen(false);
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [open]);
+
+  function toggleMenu() {
+    if (narrow) return setOpen((o) => !o);
+    setHidden((h) => {
+      saveHidden(!h);
+      return !h;
+    });
+  }
+  const menuLabel = narrow ? (open ? 'Close menu' : 'Open menu') : hidden ? 'Show menu' : 'Hide menu';
+
   return (
-    <div className="shell">
-      {open && <div className="backdrop" data-testid="menu-backdrop" onClick={() => setOpen(false)} />}
+    <div className={`shell ${hidden ? 'collapsed' : ''}`}>
+      {narrow && open && <div className="backdrop" data-testid="menu-backdrop" onClick={() => setOpen(false)} />}
       <aside className={`sidebar ${open ? 'open' : ''}`} aria-label="Main navigation" onClick={() => setOpen(false)}>
         <div className="brand">🐒 ChimpPOS</div>
         {NAV.map((g) => {
@@ -67,7 +90,7 @@ export function Shell() {
       <div className="main">
         <header className="topbar">
           <div className="row">
-            <Button className="menu-btn" variant="ghost" aria-label="Open menu" onClick={() => setOpen((o) => !o)}>☰</Button>
+            <Button className="menu-btn" variant="ghost" aria-label={menuLabel} title={menuLabel} aria-expanded={narrow ? open : !hidden} onClick={toggleMenu}>☰</Button>
             <strong>{shop?.name ?? ' '}</strong>
           </div>
           <div style={{ position: 'relative' }}>
@@ -91,4 +114,36 @@ export function Shell() {
 
 function MenuItem({ onClick, children }: { onClick: () => void; children: ReactNode }) {
   return <button role="menuitem" className="btn ghost" style={{ width: '100%', justifyContent: 'flex-start' }} onClick={onClick}>{children}</button>;
+}
+
+const NARROW = '(max-width: 900px)';
+const HIDDEN_KEY = 'chimppos.sidebar.hidden';
+
+function useNarrow() {
+  const query = () => typeof window !== 'undefined' && !!window.matchMedia?.(NARROW).matches;
+  const [narrow, setNarrow] = useState(query);
+  useEffect(() => {
+    const m = window.matchMedia?.(NARROW);
+    if (!m) return;
+    const on = () => setNarrow(m.matches);
+    m.addEventListener('change', on);
+    return () => m.removeEventListener('change', on);
+  }, []);
+  return narrow;
+}
+
+function loadHidden() {
+  try {
+    return localStorage.getItem(HIDDEN_KEY) === '1';
+  } catch {
+    return false;
+  }
+}
+
+function saveHidden(v: boolean) {
+  try {
+    localStorage.setItem(HIDDEN_KEY, v ? '1' : '0');
+  } catch {
+    /* storage unavailable */
+  }
 }

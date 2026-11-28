@@ -5,13 +5,13 @@
 import { P, convertPrice, d, errorMessage, formatDateTime, offlineReceipt, rateText, type Customer, type ReceiptDoc, type Sale, type SalePaymentInput } from '@chimppos/core';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
-import { FlatList, KeyboardAvoidingView, Platform, Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
+import { FlatList, KeyboardAvoidingView, Platform, Pressable, StyleSheet, Text, TextInput, View, useWindowDimensions } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { Scanner, type ScanFeedback } from '../components/Scanner';
-import { addLine, changed, edit, lineTotal, linesFromSale, remove, reprice, saleItems, sellable, setQty, step, totals, validLine, validQty, type Line, type Pick } from '../lib/cart';
+import { CART_PANEL, WIDE_TILL, addLine, changed, edit, gridColumns, lineTotal, linesFromSale, remove, reprice, saleItems, sellable, setQty, step, totals, validLine, validQty, type Line, type Pick } from '../lib/cart';
 import { checkoutMessage } from '../lib/pay';
 import { findByCode, pickName, type Lookup } from '../lib/lookup';
-import { findLocal, search as searchLocal } from '../offline/catalog';
+import { browse as browseLocal, findLocal, search as searchLocal } from '../offline/catalog';
 import { useTill, useUnits } from '../lib/till';
 import { useApi, useAuth, useCurrencies, useMoneyIn, useOffline, useShop, useTaxSetup } from '../session';
 import { Banner, Button, C, Header, s } from '../ui';
@@ -67,14 +67,21 @@ export function TillScreen({ onSettings, tabs }: { onSettings: () => void; tabs?
     const t = setTimeout(() => setTerm(search.trim()), 300);
     return () => clearTimeout(t);
   }, [search]);
+  // a phone turned sideways or a tablet: products as tiles beside the cart, filtered by the search box
+  const { width } = useWindowDimensions();
+  const wide = width >= WIDE_TILL;
+  const columns = gridColumns(width);
   const results = useQuery({
-    queryKey: ['till-products', term],
-    enabled: term.length > 0 && !offline,
-    queryFn: ({ signal }) => api.products.page({ search: term, pageSize: 30, signal }),
+    queryKey: wide ? ['till-grid', term] : ['till-products', term],
+    enabled: (wide || term.length > 0) && !offline,
+    queryFn: ({ signal }) => api.products.page({ search: term || undefined, pageSize: wide ? 60 : 30, signal }),
     staleTime: 30_000,
   });
   // offline: search the copy kept on the phone
-  const localPicks = useMemo(() => (offline && term ? searchLocal(off.engine.products(), term) : []), [offline, term, off.engine, off.catalogAt]);
+  const localPicks = useMemo(
+    () => (!offline ? [] : wide ? browseLocal(off.engine.products(), term) : term ? searchLocal(off.engine.products(), term) : []),
+    [offline, wide, term, off.engine, off.catalogAt],
+  );
   const picks = offline ? localPicks : sellable(results.data?.items ?? []);
 
   const t = totals(lines, tax);
@@ -325,17 +332,18 @@ export function TillScreen({ onSettings, tabs }: { onSettings: () => void; tabs?
       />
       <KeyboardAvoidingView style={{ flex: 1 }} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
         <View style={st.top}>
+          <View style={wide ? st.topWide : st.topStack}>
           {cur.sellable.length > 0 && (
-            <View style={s.spread}>
+            <View style={wide ? s.row : s.spread}>
               <View style={s.row} accessibilityRole="radiogroup" accessibilityLabel="Sale currency">
                 {[cur.base, ...cur.sellable.map((c) => c.currency_code)].map((code) => (
                   <Button key={code} small title={code} pressed={saleCurrency === code} disabled={offline && code !== cur.base} onPress={() => switchCurrency(code)} />
                 ))}
               </View>
-              {currency && rate ? <Text style={s.muted} testID="sale-rate">{rateText(cur.base, currency, rate)}</Text> : null}
+              {currency && rate && !wide ? <Text style={s.muted} testID="sale-rate">{rateText(cur.base, currency, rate)}</Text> : null}
             </View>
           )}
-          <View style={s.row}>
+          <View style={[s.row, wide && { flex: 1, minWidth: 240 }]}>
             <TextInput
               style={[s.input, { flex: 1 }]}
               accessibilityLabel="Find a product"
@@ -351,9 +359,9 @@ export function TillScreen({ onSettings, tabs }: { onSettings: () => void; tabs?
             <Button variant="primary" title="Scan" label="Scan barcodes" onPress={() => setView('scan')} />
           </View>
           {(can(P.customersView) || can(P.salesCreate)) && !offline && (
-            <View style={s.spread}>
+            <View style={wide ? s.row : s.spread}>
               {can(P.customersView) ? (
-                <View style={[s.row, { flex: 1 }]}>
+                <View style={[s.row, !wide && { flex: 1 }, wide && { maxWidth: 260 }]}>
                   <Text style={[s.text, { flexShrink: 1 }]} numberOfLines={1} testID="sale-customer">{customer ? customer.name : 'Walk-in customer'}</Text>
                   {customer && <Button small variant="ghost" title="✕" label="Remove customer" onPress={() => setCustomer(null)} />}
                   <Button small title={customer ? 'Change' : 'Customer'} label={customer ? 'Change customer' : 'Choose customer'} onPress={() => setView('customer')} />
@@ -362,6 +370,8 @@ export function TillScreen({ onSettings, tabs }: { onSettings: () => void; tabs?
               <Button small title="Parked" label="Parked sales" onPress={() => setView('parked')} />
             </View>
           )}
+          </View>
+          {wide && currency && rate ? <Text style={s.muted} testID="sale-rate">{rateText(cur.base, currency, rate)}</Text> : null}
           {offline && (
             <Banner tone="warn" testID="offline-banner">
               {off.catalogAt
@@ -376,74 +386,159 @@ export function TillScreen({ onSettings, tabs }: { onSettings: () => void; tabs?
           {notice && <Banner tone={notice.tone}>{notice.text}</Banner>}
         </View>
 
-        {searching ? (
-          <FlatList
-            style={{ flex: 1 }}
-            keyboardShouldPersistTaps="handled"
-            data={picks}
-            keyExtractor={(x) => String(x.v.id)}
-            accessibilityLabel="Products"
-            ListEmptyComponent={<Text style={[s.muted, { padding: 16 }]}>{term !== search.trim() || (!offline && results.isFetching) ? 'Searching…' : !offline && results.isError ? errorMessage(results.error) : 'No matching products.'}</Text>}
-            renderItem={({ item }) => (
-              <Pressable
-                style={({ pressed }) => [st.result, pressed && { backgroundColor: C.primarySoft }]}
-                accessibilityRole="button"
-                accessibilityLabel={`Add ${item.p.name} ${item.v.name}`}
-                onPress={() => { add(item); setSearch(''); setTerm(''); setNotice(null); }}
-              >
-                <View style={{ flex: 1 }}>
-                  <Text style={s.text} numberOfLines={1}>{item.p.name}</Text>
-                  <Text style={s.muted} numberOfLines={1}>{item.v.name}{item.v.sku ? ` · ${item.v.sku}` : ''}</Text>
-                </View>
-                <Text style={[s.text, { fontWeight: '600' }]}>{money(convertPrice(item.v.selling_price, rate ?? '1'))}</Text>
-              </Pressable>
-            )}
-          />
-        ) : (
-          <FlatList
-            style={{ flex: 1 }}
-            contentContainerStyle={{ padding: 12, gap: 8, flexGrow: 1 }}
-            data={lines}
-            keyExtractor={(l) => l.key}
-            accessibilityLabel="Cart"
-            ListEmptyComponent={
-              <View style={s.center}>
-                <Text style={s.h2}>The cart is empty</Text>
-                <Text style={[s.muted, { textAlign: 'center', marginTop: 6 }]}>Scan a barcode or search for a product.</Text>
-              </View>
-            }
-            renderItem={({ item: l }) => <CartLine line={l} money={money} onStep={(by) => setLines((ls) => step(ls, l.key, by))} onQty={(q) => setLines((ls) => setQty(ls, l.key, q))} onEdit={() => { setEditing(l.key); setView('line'); }} />}
-          />
-        )}
-
-        <View style={st.foot}>
-          {tax.vatRegistered && t.tax.gt(0) && (
-            <View style={s.spread} testID="cart-vat">
-              <Text style={s.muted}>{tax.inclusive ? 'Includes VAT' : `Subtotal ${money(t.net.toFixed())} + VAT`}</Text>
-              <Text style={s.muted}>{money(t.tax.toDecimalPlaces(2).toFixed())}</Text>
-            </View>
-          )}
-          <View style={s.spread}>
-            <Text style={s.muted}>{t.count} item{t.count === 1 ? '' : 's'}</Text>
-            <Text style={[s.big, { fontSize: 28 }]} testID="cart-total">{money(t.total.toFixed())}</Text>
-          </View>
-          <View style={s.row}>
-            <Button title="Clear" variant="secondary" disabled={!lines.length && !customer} onPress={clear} />
-            {!offline && can(P.salesCreate) && <Button title="Park" label="Park sale" variant="secondary" disabled={!t.valid} loading={parking} onPress={() => void park()} />}
-            <Button
+        {wide ? (
+          <View style={st.split}>
+            <FlatList
+              key={`grid-${columns}`}
               style={{ flex: 1 }}
-              variant="primary"
-              title={`Charge ${money(t.total.toFixed())}`}
-              label="Charge"
-              disabled={!t.valid || !canSell}
-              onPress={() => { setNotice(null); setView('pay'); }}
+              contentContainerStyle={{ padding: 8 }}
+              keyboardShouldPersistTaps="handled"
+              data={picks}
+              numColumns={columns}
+              keyExtractor={(x) => String(x.v.id)}
+              accessibilityLabel="Products"
+              testID="product-grid"
+              ListEmptyComponent={<Text style={[s.muted, { padding: 16 }]}>{(!offline && results.isFetching) || term !== search.trim() ? 'Loading products…' : !offline && results.isError ? errorMessage(results.error) : offline && !off.catalogAt ? 'This phone has no copy of the products yet.' : term ? 'No matching products.' : 'No products yet.'}</Text>}
+              renderItem={({ item }) => (
+                <ProductTile pick={item} price={money(convertPrice(item.v.selling_price, rate ?? '1'))} columns={columns}
+                  onPress={() => { add(item); setNotice(null); }} />
+              )}
             />
+            <View style={st.cartPanel} testID="cart-panel">
+              <FlatList
+                style={{ flex: 1 }}
+                contentContainerStyle={{ padding: 12, gap: 8, flexGrow: 1 }}
+                data={lines}
+                keyExtractor={(l) => l.key}
+                accessibilityLabel="Cart"
+                ListEmptyComponent={
+                  <View style={s.center}>
+                    <Text style={s.h2}>The cart is empty</Text>
+                    <Text style={[s.muted, { textAlign: 'center', marginTop: 6 }]}>Scan a barcode or search for a product.</Text>
+                  </View>
+                }
+                renderItem={({ item: l }) => <CartLine line={l} money={money} onStep={(by) => setLines((ls) => step(ls, l.key, by))} onQty={(q) => setLines((ls) => setQty(ls, l.key, q))} onEdit={() => { setEditing(l.key); setView('line'); }} />}
+              />
+              <View style={st.foot}>
+                {tax.vatRegistered && t.tax.gt(0) && (
+                  <View style={s.spread} testID="cart-vat">
+                    <Text style={s.muted}>{tax.inclusive ? 'Includes VAT' : `Subtotal ${money(t.net.toFixed())} + VAT`}</Text>
+                    <Text style={s.muted}>{money(t.tax.toDecimalPlaces(2).toFixed())}</Text>
+                  </View>
+                )}
+                <View style={s.spread}>
+                  <Text style={s.muted}>{t.count} item{t.count === 1 ? '' : 's'}</Text>
+                  <Text style={[s.big, { fontSize: 28 }]} testID="cart-total">{money(t.total.toFixed())}</Text>
+                </View>
+                <View style={s.row}>
+                  <Button title="Clear" variant="secondary" disabled={!lines.length && !customer} onPress={clear} />
+                  {!offline && can(P.salesCreate) && <Button title="Park" label="Park sale" variant="secondary" disabled={!t.valid} loading={parking} onPress={() => void park()} />}
+                  <Button
+                    style={{ flex: 1 }}
+                    variant="primary"
+                    title={`Charge ${money(t.total.toFixed())}`}
+                    label="Charge"
+                    disabled={!t.valid || !canSell}
+                    onPress={() => { setNotice(null); setView('pay'); }}
+                  />
+                </View>
+                {!canSell && <Text style={s.hint}>Your role cannot complete sales.</Text>}
+              </View>
+            </View>
           </View>
-          {!canSell && <Text style={s.hint}>Your role cannot complete sales.</Text>}
-        </View>
+        ) : (
+          <>
+            {searching ? (
+              <FlatList
+                style={{ flex: 1 }}
+                keyboardShouldPersistTaps="handled"
+                data={picks}
+                keyExtractor={(x) => String(x.v.id)}
+                accessibilityLabel="Products"
+                ListEmptyComponent={<Text style={[s.muted, { padding: 16 }]}>{term !== search.trim() || (!offline && results.isFetching) ? 'Searching…' : !offline && results.isError ? errorMessage(results.error) : 'No matching products.'}</Text>}
+                renderItem={({ item }) => (
+                  <Pressable
+                    style={({ pressed }) => [st.result, pressed && { backgroundColor: C.primarySoft }]}
+                    accessibilityRole="button"
+                    accessibilityLabel={`Add ${item.p.name} ${item.v.name}`}
+                    onPress={() => { add(item); setSearch(''); setTerm(''); setNotice(null); }}
+                  >
+                    <View style={{ flex: 1 }}>
+                      <Text style={s.text} numberOfLines={1}>{item.p.name}</Text>
+                      <Text style={s.muted} numberOfLines={1}>{item.v.name}{item.v.sku ? ` · ${item.v.sku}` : ''}</Text>
+                    </View>
+                    <Text style={[s.text, { fontWeight: '600' }]}>{money(convertPrice(item.v.selling_price, rate ?? '1'))}</Text>
+                  </Pressable>
+                )}
+              />
+            ) : (
+              <FlatList
+                style={{ flex: 1 }}
+                contentContainerStyle={{ padding: 12, gap: 8, flexGrow: 1 }}
+                data={lines}
+                keyExtractor={(l) => l.key}
+                accessibilityLabel="Cart"
+                ListEmptyComponent={
+                  <View style={s.center}>
+                    <Text style={s.h2}>The cart is empty</Text>
+                    <Text style={[s.muted, { textAlign: 'center', marginTop: 6 }]}>Scan a barcode or search for a product.</Text>
+                  </View>
+                }
+                renderItem={({ item: l }) => <CartLine line={l} money={money} onStep={(by) => setLines((ls) => step(ls, l.key, by))} onQty={(q) => setLines((ls) => setQty(ls, l.key, q))} onEdit={() => { setEditing(l.key); setView('line'); }} />}
+              />
+            )}
+
+            <View style={st.foot}>
+              {tax.vatRegistered && t.tax.gt(0) && (
+                <View style={s.spread} testID="cart-vat">
+                  <Text style={s.muted}>{tax.inclusive ? 'Includes VAT' : `Subtotal ${money(t.net.toFixed())} + VAT`}</Text>
+                  <Text style={s.muted}>{money(t.tax.toDecimalPlaces(2).toFixed())}</Text>
+                </View>
+              )}
+              <View style={s.spread}>
+                <Text style={s.muted}>{t.count} item{t.count === 1 ? '' : 's'}</Text>
+                <Text style={[s.big, { fontSize: 28 }]} testID="cart-total">{money(t.total.toFixed())}</Text>
+              </View>
+              <View style={s.row}>
+                <Button title="Clear" variant="secondary" disabled={!lines.length && !customer} onPress={clear} />
+                {!offline && can(P.salesCreate) && <Button title="Park" label="Park sale" variant="secondary" disabled={!t.valid} loading={parking} onPress={() => void park()} />}
+                <Button
+                  style={{ flex: 1 }}
+                  variant="primary"
+                  title={`Charge ${money(t.total.toFixed())}`}
+                  label="Charge"
+                  disabled={!t.valid || !canSell}
+                  onPress={() => { setNotice(null); setView('pay'); }}
+                />
+              </View>
+              {!canSell && <Text style={s.hint}>Your role cannot complete sales.</Text>}
+            </View>
+          </>
+        )}
       </KeyboardAvoidingView>
       {tabs}
     </SafeAreaView>
+  );
+}
+
+/** A product on the wide till: tap to add one. */
+function ProductTile({ pick, price, columns, onPress }: { pick: Pick; price: string; columns: number; onPress: () => void }) {
+  const { p, v } = pick;
+  const variant = v.name && v.name.toLowerCase() !== 'default' ? v.name : null;
+  return (
+    <Pressable
+      style={({ pressed }) => [st.tile, { flexBasis: `${100 / columns}%`, maxWidth: `${100 / columns}%` }, pressed && st.tilePressed]}
+      accessibilityRole="button"
+      accessibilityLabel={`Add ${p.name} ${v.name}`}
+      testID="product-tile"
+      onPress={onPress}
+    >
+      <View style={st.tileInner}>
+        <Text style={[s.text, { fontWeight: '600' }]} numberOfLines={2}>{p.name}</Text>
+        <Text style={s.muted} numberOfLines={1}>{[variant, v.sku].filter(Boolean).join(' · ') || ' '}</Text>
+        <Text style={[s.text, { fontWeight: '700', marginTop: 'auto' }]}>{price}</Text>
+      </View>
+    </Pressable>
   );
 }
 
@@ -489,5 +584,12 @@ const st = StyleSheet.create({
   result: { flexDirection: 'row', alignItems: 'center', gap: 12, paddingHorizontal: 16, paddingVertical: 12, borderBottomWidth: 1, borderBottomColor: C.border, backgroundColor: C.surface },
   line: { backgroundColor: C.surface, borderRadius: 12, borderWidth: 1, borderColor: C.border, padding: 12, gap: 8 },
   qty: { width: 64, minHeight: 36, textAlign: 'center', paddingHorizontal: 4 },
+  split: { flex: 1, flexDirection: 'row' },
+  topStack: { gap: 10 },
+  topWide: { flexDirection: 'row', alignItems: 'center', gap: 12, flexWrap: 'wrap' },
+  cartPanel: { width: CART_PANEL, borderLeftWidth: 1, borderLeftColor: C.border, backgroundColor: C.bg },
+  tile: { padding: 4 },
+  tilePressed: { opacity: 0.6 },
+  tileInner: { minHeight: 96, padding: 10, gap: 2, borderRadius: 10, borderWidth: 1, borderColor: C.border, backgroundColor: C.surface },
   foot: { padding: 12, gap: 8, backgroundColor: C.surface, borderTopWidth: 1, borderTopColor: C.border },
 });

@@ -804,6 +804,38 @@ await step('the connection drops during payment: saved on the phone, sent later,
   expectEq(await drafts(), draftsBefore, 'the half-finished draft was cancelled');
 });
 
+section('Wide screen: products as tiles beside the cart');
+await step('turned sideways, the till shows products as tiles beside the cart', async () => {
+  await page.getByRole('tab', { name: 'Sell' }).click();
+  await button('USD').click();
+  await page.setViewportSize({ width: 844, height: 390 });
+  await page.getByTestId('product-grid').waitFor(T);
+  await page.getByRole('button', { name: 'Add Sugar Default' }).waitFor(T);
+  await page.getByTestId('cart-panel').waitFor(T);
+  await shot('M32-landscape');
+});
+await step('on a tablet: tapping tiles fills the cart, typing filters the tiles', async () => {
+  await page.setViewportSize({ width: 1024, height: 768 });
+  await page.getByRole('button', { name: 'Add Sugar Default' }).click();
+  await page.getByRole('button', { name: 'Add Sugar Default' }).click();
+  await total().getByText(/(US)?\$4\.70/).waitFor(T);
+  await page.getByRole('textbox', { name: 'Find a product' }).fill('oil');
+  await page.getByRole('button', { name: 'Add Bread Default' }).waitFor({ state: 'detached', ...T });
+  await page.getByRole('button', { name: 'Add Cooking Oil Default' }).click();
+  await total().getByText(/(US)?\$9\.20/).waitFor(T);
+  // the search stays, so several items can be found in a row; the cart keeps its place beside it
+  expectEq(await page.getByRole('textbox', { name: 'Find a product' }).inputValue(), 'oil', 'search box');
+  await shot('M33-tablet');
+  await page.getByRole('textbox', { name: 'Find a product' }).fill('');
+  await button('Clear').click();
+  await page.getByText('The cart is empty').waitFor(T);
+});
+await step('upright again, the phone layout is back', async () => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.getByTestId('product-grid').waitFor({ state: 'detached', ...T });
+  await page.getByText('The cart is empty').waitFor(T);
+});
+
 section('Bluetooth receipt printer');
 await step('in a browser, Settings says Bluetooth printers need the phone app', async () => {
   await page.getByRole('tab', { name: 'Sell' }).click();

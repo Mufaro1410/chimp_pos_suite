@@ -1,6 +1,6 @@
 {
   "name": "@chimppos/web",
-  "version": "0.13.0",
+  "version": "0.14.0",
   "private": true,
   "type": "module",
   "description": "ChimpPOS in a browser: the desktop app's screens, built to be served by the ChimpPOS server.",

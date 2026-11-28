@@ -80,6 +80,14 @@ export function search(products: Product[], text: string, limit = 30): Pick[] {
   return hits.slice(0, limit);
 }
 
+/** What the till's product grid shows offline: everything (by name) until something is typed. */
+export function browse(products: Product[], text: string, limit = 60): Pick[] {
+  if (text.trim()) return search(products, text, limit);
+  return sellable(products)
+    .sort((a, b) => a.p.name.localeCompare(b.p.name) || a.v.name.localeCompare(b.v.name))
+    .slice(0, limit);
+}
+
 /** The product a scanned or typed code names, from the local copy. */
 export function findLocal(products: Product[], code: string): Pick | null {
   const term = code.trim();

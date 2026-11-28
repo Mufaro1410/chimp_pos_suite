@@ -162,3 +162,12 @@ export function linesFromSale(s: Sale, allowsDecimal: (unitId: number) => boolea
     };
   });
 }
+
+/** Screens at least this wide (a phone turned sideways, a tablet) show products as tiles beside the cart. */
+export const WIDE_TILL = 700;
+export const CART_PANEL = 380;
+
+/** How many product tiles fit across the space left of the cart. */
+export function gridColumns(screenWidth: number): number {
+  return Math.max(2, Math.min(6, Math.floor((screenWidth - CART_PANEL - 16) / 160)));
+}

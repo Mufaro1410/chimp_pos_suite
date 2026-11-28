@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { SyncPushResult } from '@chimppos/core';
-import { applyPage, emptyCatalog, findLocal, search, toProducts } from '../src/offline/catalog';
+import { applyPage, browse, emptyCatalog, findLocal, search, toProducts } from '../src/offline/catalog';
 import { applyResults, localNumber, nextBatch, type OutboxOp } from '../src/offline/outbox';
 
 const cat = () => {
@@ -69,5 +69,15 @@ describe('the outbox', () => {
   });
   it('numbers receipts per phone', () => {
     expect(localNumber('K7Q', 7)).toBe('K7Q-0007');
+  });
+});
+
+describe('the product grid offline', () => {
+  const prod = (id: number, name: string, active = true) => ({ id, name, is_active: active, variants: [{ id: id * 10, name: 'Default', sku: `S${id}`, barcode: null, is_active: true }] });
+  it('lists everything by name until something is typed', () => {
+    const products = [prod(1, 'Sugar'), prod(2, 'Bread'), prod(3, 'Old stock', false), prod(4, 'Cooking Oil')] as never;
+    expect(browse(products, '').map((x) => x.p.name)).toEqual(['Bread', 'Cooking Oil', 'Sugar']);
+    expect(browse(products, 'oil').map((x) => x.p.name)).toEqual(['Cooking Oil']);
+    expect(browse(products, '', 2)).toHaveLength(2);
   });
 });
