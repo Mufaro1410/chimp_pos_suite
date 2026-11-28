@@ -1,129 +1,131 @@
-# ChimpPOS: repo structure and status (updated 26 Nov 2026)
+# ChimpPOS: repo structure and status (updated 27 Nov 2026)
 
 One git repo with separate apps. The backend's history (from its first commit to "fixed password token warning") is kept under backend/.
 
 ```
 chimppos/
 ├── backend/        Rust · Axum · SQLx · PostgreSQL (standalone Cargo project)
-├── desktop/        React 18 · TypeScript · Tauri (npm workspace member, package @chimppos/desktop, v0.7.0)
-├── mobile/         Expo SDK 58 · React Native 0.88 · React 19 (separate npm project, @chimppos/mobile 0.7.0)
-├── packages/core/  shared TS: API client, sessions/refresh tokens, typed endpoints, money maths, VAT maths,
-│                   receipt description, payment labels, error messages, connect codes
+├── desktop/        React 18 · TypeScript · Tauri (npm workspace member, package @chimppos/desktop, v0.14.0)
+├── mobile/         Expo SDK 58 · React Native 0.88 · React 19 (separate npm project, @chimppos/mobile 0.14.0)
+├── packages/core/  shared TS: API client, sessions/refresh tokens (optional offline resume), typed endpoints
+│                   (incl. sync bootstrap/pull/push), money maths, VAT maths, receipt descriptions (sale,
+│                   offline, credit note, Z), ESC/POS encoder (escpos namespace, moved from desktop in v0.12.0),
+│                   payment labels, error messages, connect codes
 ├── scripts/setup_local_db.sh   creates role shop_backend_user / db chimp_pos_dev
 ├── scripts/seed-demo.mjs       demo shop with a month of trading in USD and ZiG (npm run seed:demo)
-└── last: web/ (React), reusing packages/core
+├── web/            the web app (v0.13.0): desktop/src built for the browser (web/vite.config.ts merges desktop's config, root ../desktop, VITE_TARGET=web), served by the backend from WEB_DIR
+└── Dockerfile      server + web app in one image (context = repo root; .dockerignore excludes .env, mobile, src-tauri)
 ```
 
 ## Desktop app: feature complete for the current backend
 - Selling: Sell (till, with a USD/ZWG switch), Sales history (returns, refunds, voids, drafts), Cash registers (shifts, cash in/out, variance per currency)
-- Catalogue and stock: Products, Categories, Stock & movements (adjustments, counts, locations, transfers), Purchase orders (place, receive, cancel)
+- Catalogue and stock: Products (with "Reorder at" per product/variant), Categories, Stock & movements (adjustments, locations, transfers, and a Counts tab for counts posted from the phone), Purchase orders (place, receive, cancel)
 - People: Customers and Suppliers with accounts (payments with allocation, credit notes, reversals, statements); supplier invoices
 - Money and reports: Expenses; Reports (sales, profit, stock, purchasing, cash, VAT; CSV export)
 - Tax: Settings → VAT; a VAT rate per product; VAT at the till and on receipts; Reports → VAT; Administration → Fiscalisation
 - Currencies: Settings → Currencies (accept ZWG, set the day's rate, rate history)
-- Administration: Users & roles (including custom roles), Settings, Sync issues, Audit log
+- Administration: Users & roles (including custom roles), Settings, Sync issues (where rejected offline phone sales land), Audit log
 - Per-computer settings: which cash register this computer is (Cash registers page), and the receipt printer (Settings → Receipt printer).
 - Settings → Connect a phone (v0.7.0): QR code `chimppos://connect?server=…&company=…` for the phone app; warns when the address is localhost.
+- The desktop does not sell offline (it needs the server).
 
-## Roadmap (agreed with the user, 26 Nov 2026)
+## Roadmap (agreed with the user)
 - Done:
-  - VAT report;
-  - USD + ZiG (v0.4.0);
-  - receipt printer and cash drawer (v0.5.0, not yet tried on physical hardware);
-  - stock transfers (v0.6.0);
-  - phone app part 1: the mobile till with camera scanning (v0.7.0).
-- Next, in the user's order ("all 3 apply, start with 2, 3, 1"):
-  1. phone app part 2: stock work (counts, receiving purchase orders, transfers), with scanning;
-  2. phone app part 3: the owner's view (sales, reports, stock, alerts);
-  3. the web app, last.
+  - VAT report; USD + ZiG (v0.4.0); receipt printer and cash drawer (v0.5.0, not yet tried on physical hardware); stock transfers (v0.6.0);
+  - phone app part 1: mobile till with camera scanning (v0.7.0; the user runs it on an iPhone in Expo Go);
+  - phone app part 2: stock work with the camera, plus server-side stock counts (v0.8.0);
+  - phone app part 3: owner's overview, reorder levels and the alerts report (v0.9.0);
+  - phone app offline selling (v0.10.0); offline sales keep their real sale time on the server (patch chimppos-offline-sale-time);
+  - phone app completion (v0.11.0, patch chimppos-mobile-complete, 3 commits): customers and sales on account, price changes and discounts, parked sales, Sales tab (history, receipts, returns with refunds, voids), shift screen (cash in/out, expenses, close with count).
+  - Bluetooth receipt printing and push notifications for alerts (v0.12.0, patch chimppos-printing-alerts); the Overview refreshes every 5 minutes (user asked; was 1).
+  - Web app and hosting (v0.13.0, patch chimppos-web-hosting). User's plan (28 Nov): the database/server will be hosted; the owner works from anywhere; selling stays at the shop.
+  - npm run dev for web/ (port 5174, vite proxy of /api, /health, /fdms-sim to CHIMP_API or :3000; patch chimppos-web-dev).
+  - Layout fixes + phone product tiles (v0.14.0, patch chimppos-layout-tiles): desktop/web shell fixed to 100dvh with grid row minmax(0,1fr), .sidebar/.content scroll independently with position: relative (sr-only absolute labels had stretched the document); menu button at all widths (wide: hide/show, localStorage chimppos.sidebar.hidden; narrow: drawer, closes when the window widens or on Escape; backdrop only rendered when narrow — it used to become a grid item and squeeze the app into the 236px column); print CSS releases the shell. Phone till: width ≥ 700 (WIDE_TILL) shows product tiles (FlatList numColumns = gridColumns(width), 2–6) beside a 380-wide cart panel, controls on one line; online api.products.page({search, pageSize 60}), offline catalog.browse().
+- Open: offer offline selling for the desktop till (reuse the phone's offline engine), since with a hosted server a shop internet outage stops desktop tills. Two-step sign-in (TOTP) for owners/managers is not done.
 - Waiting on others:
   - ZIMRA test environment: needs the user's virtual device ID, serial number and activation key from ZIMRA;
-  - Windows installer: needs a GitHub repo for CI, plus code signing.
-- Smaller items: barcode labels, adding the tax/fiscal/currency/transfer endpoints to openapi.yaml, clippy warnings, auto-update.
+  - Windows installer: needs CI on the user's GitHub repo, plus code signing.
+- Smaller items: barcode labels, ZiG offline (server sync is base currency only), adding the tax/fiscal/currency/transfer/count/alerts endpoints to openapi.yaml, clippy warnings, auto-update.
 
-## Phone app (mobile/, v0.7.0)
+## Web app and hosting (v0.13.0)
+- desktop/src/lib/platform.ts isWebApp() (= !Tauri && VITE_TARGET==='web'). In web mode: baseUrl is always location.origin (loadWebConfig); `?shop=<uuid>` link saved then stripped (takeShopFromLink); Setup asks only "Which shop is this?" (Company ID / register); Login shows "Change shop"; device label "Chrome on Windows"; core createClient({cookieSession: true}). Desktop Settings → Connect a phone shows "In a browser" link (browserLink).
+- Cookie sessions: backend src/utils/web_session.rs middleware (outermost on the API router) for /auth/login, /refresh, /logout, /change-password when header X-ChimpPOS-Client: web: moves refresh_token from the JSON into cookie chimppos_session (HttpOnly; SameSite=Strict; Path=/api/v1/auth; Max-Age=refresh_expires_in; Secure in production or X-Forwarded-Proto https), fills an empty body token from the cookie, clears it on logout and on a 401 refresh. Core: WEB_CLIENT_HEADER, COOKIE_SESSION marker stored instead of the token; HttpClientOptions.headers.
+- src/utils/web_app.rs: fallback_service after with_state (so API layers don't apply): ServeDir with index.html fallback; /assets/* immutable 1y, others no-cache; app CSP (self only, style 'unsafe-inline', img data: blob:, frame-src self blob: data:); unknown /api and /fdms-sim paths → JSON 404 with API headers. Without WEB_DIR: plain-text note.
+- Registration: in production /auth/register → 403 REGISTRATION_CLOSED once any company exists, unless ALLOW_REGISTRATION=true (checked manually on a production-mode instance).
+- Deploy: root Dockerfile (node:22 web stage → rust:1 server stage → debian slim, WEB_DIR=/usr/share/chimppos/web); backend/docker-compose.yml builds context .. and sets PUBLIC_BASE_URL https://${API_DOMAIN}, CORS default tauri origins, ALLOW_REGISTRATION, PUSH vars; Caddyfile(.docker) one domain, zstd/gzip. DEPLOYMENT.md §3c: VM near the shop (South Africa), DNS, compose, moving data (pg_dump → pg_restore into the db container before first up), connecting tills/phones/owner, nightly docker pg_dump cron + off-site copy, internet outages. Docker Hub is blocked in the sandbox: images not built here; compose config validated and the web stage replayed from a clean copy.
+- CI: EXPO_PUSH_URL set; builds web, second backend on 3001 with WEB_DIR, runs web_test.py and web/e2e/web.mjs.
+- Tests: backend web_test.py (cookie flow, replay after REFRESH_ROTATION_GRACE_SECONDS, headers) in run_all_tests.sh; core tests/cookie-session.test.ts; desktop config tests; web/e2e/web.mjs 11 checks (screens in web/e2e/screens, gitignored).
+
+## Push notifications for alerts (backend, v0.12.0; CLIENT_INTEGRATION_GUIDE.md "Push notifications")
+- Tables push_devices (token UNIQUE, company, user, platform, last_sent_at, last_error), push_alert_state (company, alert_key), push_company_state (first check only records what is showing).
+- services/notification_service.rs: alert_items(report) → keys like low_stock:{variant}, till_variance:{session}:{cur}, void:{id}, fiscal_rejected:{n}, sync_rejected:{n}; compose() one notification per check ("Shop: Low stock" / "Cooking Oil, 5 left", or "Shop: N new alerts" + first 3); worker every PUSH_CHECK_SECONDS (300), advisory xact lock per company; sends to Expo (EXPO_PUSH_URL, optional EXPO_ACCESS_TOKEN) in batches of 100; DeviceNotRegistered → device deleted. PUSH_NOTIFICATIONS=off disables.
+- Endpoints (all reports.view): POST /notifications/devices, /devices/remove, /test (NO_PUSH_DEVICE 404, PUSH_DISABLED 409), /check. Recipients = active users with reports.view.
+- scripts/push_test.py runs a stand-in push service on 127.0.0.1:18765: server must run with EXPO_PUSH_URL=http://127.0.0.1:18765/push (run_all_tests.sh header). With PUSH_CHECK_SECONDS ≤ 15 it tests only the background check (else races).
+
+## Offline sale time (server)
+- CheckoutRequest has an internal `sold_at` (serde skip, so a body value is ignored online). Sync passes the op's `client_created_at`.
+- sold_at = min(client time, now); for cash also max(…, shift opened_at). It sets the sale's completed_at and the payments' created_at. Tested in scripts/offline_sync_test.py.
+
+## Phone app (mobile/, v0.12.0)
 - Not in the npm workspace: the desktop pins React 18 through root `overrides`; React Native needs React 19. It uses packages/core through `"@chimppos/core": "file:../packages/core"`; metro.config.js adds watchFolders and nodeModulesPaths.
 - `npx expo install` fails in the sandbox (the React Native Directory host is blocked by the proxy): install the versions from `node_modules/expo/bundledNativeModules.json` with plain npm. Run Expo CLI with `EXPO_OFFLINE=1`.
-- Screens (state-based, no router): Connect (scan the desktop's QR or type server + shop ID), Sign in / forced password change, Till (search, scan, cart, USD/ZWG), Scanner (keeps scanning; an item held in view is added once; typed codes), Pay (cash with quick amounts and change, card, mobile money, other; one payment per sale), Done (receipt with fiscal QR, Print, Share as PDF), Settings (choose the register, open a shift with USD and ZiG floats, sign out, disconnect).
-- Storage: refresh token in expo-secure-store (keys `chimppos.refresh_token.<company>`; web falls back to localStorage); config in AsyncStorage `chimppos.mobile.config.v1`. expo-crypto supplies crypto.getRandomValues for idempotency keys.
-- Not in part 1: customers / sales on account, price changes and discounts, parked sales, closing the shift (done on the desktop), direct Bluetooth ESC/POS printing (printing goes through the phone's print service or Share).
-- Android builds allow plain-HTTP servers on the LAN (expo-build-properties usesCleartextTraffic). Microphone permission removed.
-- Verified: typecheck; 10 unit tests; web build e2e with 25 checks (`npm run build:web && npm run test:e2e`; Chromium at 390×844 with fake camera footage of a QR code and an EAN-13, the zxing wasm served locally); Android and iOS Hermes bundles build. Not run on a real phone or emulator yet.
+- Tabs, by permission: Overview (reports.view; first), Sell (sales.create), Sales (sales.view), Stock (inventory.view). All stay mounted; they refresh when they come into view.
+- Overview (src/screens/owner; refreshes every 5 minutes while shown): Today / 7 / 30 days vs the previous period, gross profit, trend bars, best sellers, payment methods per currency, tills, latest sales, Needs attention from /reports/alerts (lib/owner.ts).
+- Sell (state-based, no router; TillScreen views cart | scan | pay | customer | parked | line | shift):
+  - Connect, Sign in / forced password change, Till (search, scan, cart, USD/ZWG), Scanner, Pay (cash with change, card, mobile money, other; On account for credit customers with customers.credit, base currency, online), Done (receipt with fiscal QR and customer name, Print, Share as PDF), OfflineDone, Settings.
+  - LineEditor: quantity, price each, discount (needs sales.discount; price above list → INVALID_PRICE), remove. lib/cart.ts: listPrice, discount, edit/remove/valid*, linesFromSale; reprice clears price changes.
+  - CustomerPicker; ParkedSales (server drafts: Resume / Throw away).
+  - ShiftScreen (tap the register pill): expected cash per currency, cash in / out / to the safe, expenses from the drawer, close counting each currency (expected shown after closing). OpenShift component shared with Settings.
+- Sales tab (src/screens/sales): completed sales (infinite list, search by number) → SaleDetail: receipt, payments, returns (ReturnItems with conditions), Refund, VoidSale. lib/returns.ts holds the rules.
+- Stock screens: Look up; Count (blind until review; draft in AsyncStorage); Receive a delivery; Transfers.
+- Offline (src/offline): catalog.ts (local copy from /sync/pull), outbox.ts (sale.checkout ops), engine.ts (tick 15 s, pull 60 s, markOffline/markOnline from React Query). Core AuthManager resumeOffline caches the MeUser. Offline: local search, ZiG disabled, cash needs the shift seen open. Stock work, Overview, Sales history, customers, parking and the shift screen need a connection.
+- Storage: refresh token in expo-secure-store; config in AsyncStorage `chimppos.mobile.config.v1`. expo-crypto supplies getRandomValues.
+- Bluetooth printing (src/printer; v0.12.0): react-native-ble-manager 13 (new-arch turbo module + its Expo plugin). ble.ts (pure: pickWriteTarget prefers 18f0/2af1 etc., chunks ≤180 bytes, looksLikePrinter), bluetooth.native.ts (checks TurboModuleRegistry.get('BleManager') first → message in Expo Go; Android 12+ BLUETOOTH_SCAN/CONNECT, else location; bonded devices listed too), bluetooth.ts (web: unavailable, or window.__CHIMPPOS_FAKE_BLE__ for e2e, `off` simulates a dead printer). settings.ts AsyncStorage `chimppos.mobile.printer.v1` {bluetooth, width, autoPrint, drawer}. index.ts: printReceipt (BT or expo-print), afterSale (auto-print/drawer on Done and OfflineDone), one job at a time, reconnect once. Settings → Receipt printer (PrinterCard). SaleDetail has Print receipt. BLE only (classic-only printers unsupported).
+- Alerts (src/notifications): push.native.ts (expo-notifications loaded lazily, not in Expo Go; needs extra.eas.projectId; Android channel 'alerts'), push.ts (web; window.__CHIMPPOS_FAKE_PUSH__ and window.__chimpposPushTap for e2e). alerts.ts: AsyncStorage `chimppos.mobile.push.<company>` {token, userId, ...}; turnOn/turnOff, beforeSignOut (3 s max), refreshRegistration on start. Settings → Alerts on this phone (AlertsCard, reports.view). Tap → Overview tab.
+- Development build: expo-dev-client, eas.json (development/preview/production), app.config.js adds google-services.json when present. README §"Building the phone app for your phones" (eas init, FCM V1 key via eas credentials, iOS needs Apple Developer Program). Not built or run on real hardware here (no Android SDK/Xcode); expo prebuild checked (BLE permissions, NSBluetoothAlwaysUsageDescription, aps-environment).
+- Android allows plain-HTTP LAN servers (expo-build-properties usesCleartextTraffic).
+- Running it: backend needs `HOST=0.0.0.0`; Expo Go's "UnexpectedServerError" log lines can be ignored.
+- Verified: typecheck; 54 unit tests; web build e2e with 64 checks (`npm run build:web && npm run test:e2e`; Chromium 390×844 with fake camera footage; offline simulated with Playwright routes); Android and iOS Hermes bundles build.
+
+## Offline sync API (backend; CLIENT_INTEGRATION_GUIDE.md §2)
+- GET /sync/bootstrap; GET /sync/pull/{entity}?cursor&limit (≤ 1000; upsert, never insert); POST /sync/push {device_id, operations ≤ 100} → applied | duplicate | rejected | error | in_progress.
+- sale.checkout offline: base currency only; idempotency key = client_op_id; fiscal receipts issued at sync; the sale time is client_created_at (see above).
+- Rejected ops: GET /sync/operations?status=rejected, retry, dismiss; desktop Administration → Sync issues; counted in /reports/alerts.
+
+## Reorder levels and alerts (v0.9.0)
+- product_variants.reorder_level NUMERIC NULL (CHECK >= 0); a number sets, null clears, absent keeps (serde double-Option). INVALID_REORDER_LEVEL.
+- Low stock = active tracked variant with 0 < total on hand <= reorder_level.
+- GET /api/v1/reports/alerts (reports.view): low/out of stock, till variances, tills open long, overdue orders, slow transfers, count losses, voids today, fiscal problems, sync_rejected. scripts/alerts_test.py, 35 checks.
+
+## Stock counts (v0.8.0)
+- Tables stock_counts and stock_count_items; posted counts are final. POST /api/v1/inventory/counts (inventory.adjust), GET list and /{id}.
+- Stock changes by counted − system, applied at posting; movements count_adjustment. scripts/count_test.py, 56 checks.
 
 ## Stock transfers (v0.6.0)
-- Tables:
-  - stock_transfers: number per company, from/to location, status in_transit, received or cancelled. A trigger keeps a received or cancelled transfer final and blocks deletes.
-  - stock_transfer_items: quantity_sent, quantity_received.
-  - stock_transfer_sequences.
-- Endpoints: GET/POST /api/v1/inventory/transfers, GET /{id}, POST /{id}/receive, POST /{id}/cancel.
-  - Permissions: inventory.view, inventory.transfer, and inventory.receive for receiving.
-- Sending writes transfer_out at the source immediately (409 INSUFFICIENT_STOCK if short).
-- Receiving writes transfer_in at the destination for what arrived; a shortfall stays recorded on the line.
-- Cancelling returns the stock to the source. receive_now does both steps in one go.
-- Movements carry reference_type 'stock_transfer'.
-- Sends are idempotent by key and fingerprint. Balances are locked in variant order, so racing transfers never oversell (tested).
-- Desktop: Stock & movements → Transfers tab (list, status filter, new transfer with stock at source, detail, receive with shortfall notes, cancel).
-- Demo data: a Storeroom with one received transfer (one short) and one in transit.
+- stock_transfers / items / sequences; endpoints GET/POST /inventory/transfers, /{id}, /{id}/receive, /{id}/cancel. Idempotent sends; balances locked in variant order.
 
 ## Receipt printer and cash drawer (v0.5.0)
-- Receipts, credit notes and Z reports are described once as blocks (packages/core/src/receipt.ts since v0.7.0; desktop/src/lib/receipt-doc.ts re-exports it).
-  - They are rendered as HTML (desktop ui/Receipt.tsx, mobile ReceiptView and receiptHtml) and as ESC/POS (desktop lib/escpos.ts: 32 or 48 columns, a raster QR code, cut, drawer pulse on pin 2 or 5).
-- Settings are per computer, in localStorage `chimppos.printer.v1`. Modes: dialog, network TCP 9100, system (Windows spooler RAW or CUPS `lp -o raw`), device (/dev/usb/lp*, /dev/tty*, COMn).
-- Shell commands (src-tauri/src/printer.rs): printer_send and printer_list, with validated targets. Example tool: `cargo run --example print_raw`.
-- Not verified:
-  - physical printers;
-  - the Windows spooler (can't compile for Windows in the sandbox);
-  - the Tauri invoke path end to end (installing tauri-driver was blocked).
+- Receipts described once as blocks (packages/core/src/receipt.ts); HTML and ESC/POS renderers. Per-computer settings `chimppos.printer.v1`. Modes: dialog, network 9100, system, device.
+- Not verified: physical printers; Windows spooler; Tauri invoke end to end (installing tauri-driver was blocked).
 
-## USD and ZiG (v0.4.0, details in backend/docs/CURRENCIES.md)
-- The base currency is companies.default_currency. Extra currencies are in company_currencies, with an append-only exchange_rates table set via currencies.manage.
-- Prices are in base and converted per sale: cents(price × rate), half up. sales.exchange_rate records the rate; one currency per sale.
-- The client sends the exchange_rate it priced at; a stale rate returns 409 EXCHANGE_RATE_CHANGED.
-- Credit sales are base-currency only. Tills count each currency (cash_session_currencies; CURRENCY_COUNT_REQUIRED).
-- Reports convert to base at each sale's rate. The VAT report is per currency. Offline sync sales are base-currency only.
+## USD and ZiG (v0.4.0, backend/docs/CURRENCIES.md)
+- Base = companies.default_currency; exchange_rates append-only; one currency per sale; stale rate → 409 EXCHANGE_RATE_CHANGED; credit sales base only; tills count each currency.
 
-## VAT and ZIMRA fiscalisation (details in backend/docs/FISCALISATION.md)
-- VAT categories A 15.5% (default), B 0%, C exempt; prices include VAT by default.
-- VAT report: Reports → VAT, using shop-timezone days. sale_voids.sale_completed_at keeps the original sale time.
-- Fiscal device modes: simulation (built-in FDMS simulator), zimra_test, zimra_production. Signing follows FDMS spec v7.2.
-- The fiscal document is issued inside the checkout transaction, so GET /sales/{id}/fiscal has it right after checkout.
-- Simulation receipts are clearly marked, and their QR codes open the shop's own server.
-- Not yet tested against ZIMRA's real servers.
+## VAT and ZIMRA fiscalisation (backend/docs/FISCALISATION.md)
+- VAT A 15.5%, B 0%, C exempt; prices include VAT. Fiscal modes: simulation, zimra_test, zimra_production (FDMS spec v7.2). Not yet tested against ZIMRA.
 
 ## Money rounding
-- Sale lines are whole cents: round(qty × price, 2), half away from zero. Partial returns refund whole cents, and the last return gets the remainder.
+- Lines are whole cents, half away from zero. Partial returns refund whole cents; the last return gets the remainder.
 
 ## Demo data (scripts/seed-demo.mjs)
-- `npm run seed:demo` creates a new shop. Options: `--days N`, `--no-history`, `--name`, `--seed`. The password is ChimpDemo-2026! for owner, manager, chipo and tinashe.
-- Contents: about 700 sales over 30 days (around 25% in ZiG), returns, voids, POs, invoices, payments, expenses, a storeroom with transfers, and today traded live with fiscal simulation.
-- Development databases only: rows are moved back in time for the demo shop only, with triggers switched off and on inside one transaction. The audit log is untouched.
+- `npm run seed:demo`; password ChimpDemo-2026! for owner, manager, chipo, tinashe. Development databases only.
 
 ## Backend notes and gotchas
-- Behaviours to remember:
-  - checkout returns the Sale;
-  - register_id only goes with a cash payment;
-  - a void refunds the full total;
-  - there is no GET /customers/{id};
-  - only the owner holds customers.credit by default;
-  - minimum password length is 15.
-- Error codes:
-  - INVALID_TAX;
-  - FISCALISATION;
-  - EXCHANGE_RATE_CHANGED;
-  - NO_EXCHANGE_RATE;
-  - CURRENCY_NOT_ACCEPTED;
-  - CREDIT_CURRENCY;
-  - CURRENCY_COUNT_REQUIRED;
-  - INSUFFICIENT_STOCK;
-  - SAME_LOCATION;
-  - TRANSFER_NOT_IN_TRANSIT.
-- Dev sandbox notes:
-  - local Postgres and the backend stop during long pauses; /home/claude/up.sh restarts both;
-  - the disk is limited, so clear desktop/src-tauri/target/debug after builds; mobile/node_modules is about 450 MB.
-- The user applies changes with `git am` patches. Their commit hashes differ from the sandbox's, but the content is identical.
+- checkout returns the Sale; register_id only with cash; a void refunds the full total and sets status cancelled; no GET /customers/{id}; only the owner holds customers.credit by default; minimum password 15; opening a shift is POST /cash-registers/{id}/sessions; /reports/cash/sessions has no status filter.
+- Dev sandbox: /home/claude/up.sh restarts Postgres and the backend; disk is limited.
+- How the user gets changes: `git am -3` patches onto their single "first commit" (v0.7.0). Delivered after that: stock, owner, offline, offline-sale-time, mobile-complete (v0.11.0), printing-alerts (v0.12.0), web-hosting (v0.13.0). Their root package-lock.json gets local changes from npm install, which blocks git am: they stash it first (told them to commit after npm install).
 
 ## Verified on PostgreSQL 16
-- Backend: cargo test (7 targets) and the smoke, offline-sync, auth, concurrency, currency and transfer API suites (run_all_tests.sh).
-- Desktop: typecheck; 39 core and 25 desktop tests; 8 desktop-shell Rust tests; 111 browser checks (run 25, selling 21, buying 13, admin 17, fiscal 17, currency 11, transfers 7).
-- Mobile: typecheck, 10 unit tests, 25 browser checks.
-- The Tauri 0.6.0 .deb builds (0.7.0 not rebuilt: only the Settings page changed).
+- Backend: cargo test and the smoke, offline-sync (incl. sale time), auth, concurrency, currency, transfer, count, alerts, push and web suites (run_all_tests.sh).
+- Desktop: typecheck; 43 core and 29 desktop tests; 114 browser checks. Web: 11 browser checks.
+- Mobile: typecheck, 56 unit tests, 67 browser checks; Android and iOS bundles build.

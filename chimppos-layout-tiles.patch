@@ -1,0 +1,855 @@
+From af5555a63bfce9c13846c9e7be7ae87ed29efa27 Mon Sep 17 00:00:00 2001
+From: Claude <noreply@anthropic.com>
+Date: Sat, 28 Nov 2026 10:12:37 +0200
+Subject: [PATCH] Layout: menu button and independent scrolling; product tiles
+ on wide phones; v0.14.0
+
+Desktop and web:
+- The menu and the page scroll on their own; the window itself no longer
+  scrolls (the shell is fixed to the window's height, and the scrolling areas
+  contain positioned elements such as screen-reader labels, which had made
+  the document taller than the window).
+- The menu button works at every width: on wide windows it hides and shows
+  the menu (remembered); on narrow ones it slides the menu over the page.
+- A menu left open while the window grew squeezed the whole app into the
+  menu's column (its backdrop took a place in the layout); it now closes
+  when the window gets wide, and Escape closes it.
+- Ctrl+P prints a whole page without the menu.
+
+Phone app: on screens at least 700 points wide (a phone turned sideways, a
+tablet) the till shows products as tiles beside the cart, with the currency,
+search, Scan and customer controls on one line; typing filters the tiles;
+offline the tiles come from the copy on the phone.
+
+Tests: desktop 114 browser checks (new: widening with the menu open, hiding
+the menu, independent scrolling); phone 67 browser checks (sideways phone,
+tablet, back upright) and 56 unit tests.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+Claude-Session: https://claude.ai/code/session_01MKStfuzuwveo5xamxMZjhv
+---
+ README.md                             |   2 +
+ desktop/e2e/run.mjs                   |  29 +++
+ desktop/package.json                  |   2 +-
+ desktop/src-tauri/Cargo.lock          |   2 +-
+ desktop/src-tauri/Cargo.toml          |   2 +-
+ desktop/src-tauri/tauri.conf.json     |   2 +-
+ desktop/src/layout/Shell.tsx          |  63 ++++++-
+ desktop/src/styles.css                |  24 ++-
+ mobile/app.json                       |   2 +-
+ mobile/e2e/run.mjs                    |  32 ++++
+ mobile/package-lock.json              |   4 +-
+ mobile/package.json                   |   2 +-
+ mobile/src/lib/cart.ts                |   9 +
+ mobile/src/offline/catalog.ts         |   8 +
+ mobile/src/screens/SettingsScreen.tsx |   2 +-
+ mobile/src/screens/TillScreen.tsx     | 248 ++++++++++++++++++--------
+ mobile/tests/cart.test.ts             |  12 +-
+ mobile/tests/offline.test.ts          |  12 +-
+ package-lock.json                     |   4 +-
+ web/package.json                      |   2 +-
+ 20 files changed, 363 insertions(+), 100 deletions(-)
+
+diff --git a/README.md b/README.md
+index 6e033ca..805f532 100644
+--- a/README.md
++++ b/README.md
+@@ -211,6 +211,8 @@ The phone app has four tabs: each person sees the ones their role allows.
+   receipt, and sell **on account** to customers with credit. **Park** a sale to serve someone else and
+   resume it later. Tap the register's name for the **shift**: what should be in the drawer, cash in and out,
+   expenses paid from the drawer, and closing the shift counting each currency.
++* **Wide screens** (a phone turned sideways, a tablet): the till shows the products as tiles beside the
++  cart, like the desktop; tap a tile to add it, type to filter the tiles.
+ * **Sales**: recent sales with their receipts; **return** items (back on the shelf, damaged or unsellable)
+   and refund them, or **void** a whole sale.
+ * **Offline**: when the server cannot be reached (Wi-Fi down, power cut at the server), the Sell tab keeps
+diff --git a/desktop/e2e/run.mjs b/desktop/e2e/run.mjs
+index 9165855..6e7cd20 100644
+--- a/desktop/e2e/run.mjs
++++ b/desktop/e2e/run.mjs
+@@ -339,8 +339,37 @@ await step('phone-sized screen: menu collapses behind a button', async () => {
+   await shot('12-mobile');
+   await page.getByTestId('menu-backdrop').click({ position: { x: 360, y: 400 } }); // tapping outside closes it
+   await page.getByTestId('menu-backdrop').waitFor({ state: 'detached', ...T });
++  // left open while the window grows (e.g. maximising): the page must get its full width back
+   await page.getByRole('button', { name: 'Open menu' }).click();
+   await page.setViewportSize({ width: 1280, height: 800 });
++  await page.getByTestId('menu-backdrop').waitFor({ state: 'detached', ...T });
++  const main = await page.locator('.main').boundingBox();
++  if (!main || main.width < 1000) throw new Error(`the page is squeezed to ${main?.width}px after widening the window`);
++});
++await step('wide screen: the menu button hides and shows the menu, and it is remembered', async () => {
++  await page.getByRole('button', { name: 'Hide menu' }).click();
++  await page.getByRole('link', { name: 'Categories' }).waitFor({ state: 'hidden', ...T });
++  if ((await page.locator('.main').boundingBox()).width < 1270) throw new Error('the page did not take the menu\'s place');
++  await page.reload();
++  await page.getByRole('button', { name: 'Show menu' }).waitFor(T);
++  await page.getByRole('button', { name: 'Show menu' }).click();
++  await page.getByRole('link', { name: 'Categories' }).waitFor(T);
++});
++await step('the menu and the page scroll on their own; the window does not', async () => {
++  await page.setViewportSize({ width: 1280, height: 500 });
++  await page.getByRole('link', { name: 'Settings' }).click();
++  await page.getByRole('heading', { name: 'Settings' }).waitFor(T);
++  const m = await page.evaluate(() => {
++    const content = document.querySelector('.content');
++    const side = document.querySelector('.sidebar');
++    side.scrollTop = 0; // clicking Settings scrolled the menu down to it
++    content.scrollTop = 300;
++    return { window: document.scrollingElement.scrollHeight - innerHeight, content: content.scrollHeight - content.clientHeight, contentTop: content.scrollTop, side: side.scrollHeight - side.clientHeight, sideTop: side.scrollTop };
++  });
++  if (m.window > 1) throw new Error(`the whole window scrolls (${m.window}px)`);
++  if (m.content < 100 || m.contentTop !== 300) throw new Error(`the page does not scroll by itself: ${JSON.stringify(m)}`);
++  if (m.side < 1 || m.sideTop !== 0) throw new Error(`the menu does not scroll by itself: ${JSON.stringify(m)}`);
++  await page.setViewportSize({ width: 1280, height: 800 });
+ });
+ await step('dark mode renders', async () => {
+   await page.emulateMedia({ colorScheme: 'dark' });
+diff --git a/desktop/package.json b/desktop/package.json
+index a76097b..0a99603 100644
+--- a/desktop/package.json
++++ b/desktop/package.json
+@@ -1,6 +1,6 @@
+ {
+   "name": "@chimppos/desktop",
+-  "version": "0.13.0",
++  "version": "0.14.0",
+   "private": true,
+   "type": "module",
+   "scripts": {
+diff --git a/desktop/src-tauri/Cargo.lock b/desktop/src-tauri/Cargo.lock
+index 77244a6..397d7c9 100644
+--- a/desktop/src-tauri/Cargo.lock
++++ b/desktop/src-tauri/Cargo.lock
+@@ -518,7 +518,7 @@ dependencies = [
+ 
+ [[package]]
+ name = "chimppos-desktop"
+-version = "0.13.0"
++version = "0.14.0"
+ dependencies = [
+  "keyring",
+  "serde",
+diff --git a/desktop/src-tauri/Cargo.toml b/desktop/src-tauri/Cargo.toml
+index cdc1cf1..463e34d 100644
+--- a/desktop/src-tauri/Cargo.toml
++++ b/desktop/src-tauri/Cargo.toml
+@@ -1,6 +1,6 @@
+ [package]
+ name = "chimppos-desktop"
+-version = "0.13.0"
++version = "0.14.0"
+ description = "ChimpPOS desktop app"
+ edition = "2021"
+ rust-version = "1.77"
+diff --git a/desktop/src-tauri/tauri.conf.json b/desktop/src-tauri/tauri.conf.json
+index eabe378..553fd13 100644
+--- a/desktop/src-tauri/tauri.conf.json
++++ b/desktop/src-tauri/tauri.conf.json
+@@ -1,7 +1,7 @@
+ {
+   "$schema": "https://schema.tauri.app/config/2",
+   "productName": "ChimpPOS",
+-  "version": "0.13.0",
++  "version": "0.14.0",
+   "identifier": "com.chimppos.desktop",
+   "build": {
+     "beforeDevCommand": "npm run dev",
+diff --git a/desktop/src/layout/Shell.tsx b/desktop/src/layout/Shell.tsx
+index 3e960e8..aea8727 100644
+--- a/desktop/src/layout/Shell.tsx
++++ b/desktop/src/layout/Shell.tsx
+@@ -1,5 +1,5 @@
+ import { P } from '@chimppos/core';
+-import { useState, type ReactNode } from 'react';
++import { useEffect, useState, type ReactNode } from 'react';
+ import { NavLink, Outlet, useNavigate } from 'react-router-dom';
+ import { useShopBasics } from '../lib/hooks';
+ import { useAuth, useClient } from '../lib/session';
+@@ -43,12 +43,35 @@ export function Shell() {
+   const { auth } = useClient();
+   const shop = useShopBasics();
+   const navigate = useNavigate();
++  // narrow windows: the menu slides over the page; wide windows: the menu button hides or shows it
++  const narrow = useNarrow();
+   const [open, setOpen] = useState(false);
++  const [hidden, setHidden] = useState(loadHidden);
+   const [menu, setMenu] = useState(false);
+ 
++  // a drawer left open while the window grows would otherwise stay over the page
++  useEffect(() => {
++    if (!narrow) setOpen(false);
++  }, [narrow]);
++  useEffect(() => {
++    if (!open) return;
++    const onKey = (e: KeyboardEvent) => e.key === 'Escape' && setOpen(false);
++    window.addEventListener('keydown', onKey);
++    return () => window.removeEventListener('keydown', onKey);
++  }, [open]);
++
++  function toggleMenu() {
++    if (narrow) return setOpen((o) => !o);
++    setHidden((h) => {
++      saveHidden(!h);
++      return !h;
++    });
++  }
++  const menuLabel = narrow ? (open ? 'Close menu' : 'Open menu') : hidden ? 'Show menu' : 'Hide menu';
++
+   return (
+-    <div className="shell">
+-      {open && <div className="backdrop" data-testid="menu-backdrop" onClick={() => setOpen(false)} />}
++    <div className={`shell ${hidden ? 'collapsed' : ''}`}>
++      {narrow && open && <div className="backdrop" data-testid="menu-backdrop" onClick={() => setOpen(false)} />}
+       <aside className={`sidebar ${open ? 'open' : ''}`} aria-label="Main navigation" onClick={() => setOpen(false)}>
+         <div className="brand">🐒 ChimpPOS</div>
+         {NAV.map((g) => {
+@@ -67,7 +90,7 @@ export function Shell() {
+       <div className="main">
+         <header className="topbar">
+           <div className="row">
+-            <Button className="menu-btn" variant="ghost" aria-label="Open menu" onClick={() => setOpen((o) => !o)}>☰</Button>
++            <Button className="menu-btn" variant="ghost" aria-label={menuLabel} title={menuLabel} aria-expanded={narrow ? open : !hidden} onClick={toggleMenu}>☰</Button>
+             <strong>{shop?.name ?? ' '}</strong>
+           </div>
+           <div style={{ position: 'relative' }}>
+@@ -92,3 +115,35 @@ export function Shell() {
+ function MenuItem({ onClick, children }: { onClick: () => void; children: ReactNode }) {
+   return <button role="menuitem" className="btn ghost" style={{ width: '100%', justifyContent: 'flex-start' }} onClick={onClick}>{children}</button>;
+ }
++
++const NARROW = '(max-width: 900px)';
++const HIDDEN_KEY = 'chimppos.sidebar.hidden';
++
++function useNarrow() {
++  const query = () => typeof window !== 'undefined' && !!window.matchMedia?.(NARROW).matches;
++  const [narrow, setNarrow] = useState(query);
++  useEffect(() => {
++    const m = window.matchMedia?.(NARROW);
++    if (!m) return;
++    const on = () => setNarrow(m.matches);
++    m.addEventListener('change', on);
++    return () => m.removeEventListener('change', on);
++  }, []);
++  return narrow;
++}
++
++function loadHidden() {
++  try {
++    return localStorage.getItem(HIDDEN_KEY) === '1';
++  } catch {
++    return false;
++  }
++}
++
++function saveHidden(v: boolean) {
++  try {
++    localStorage.setItem(HIDDEN_KEY, v ? '1' : '0');
++  } catch {
++    /* storage unavailable */
++  }
++}
+diff --git a/desktop/src/styles.css b/desktop/src/styles.css
+index 4f15c9d..90d1f83 100644
+--- a/desktop/src/styles.css
++++ b/desktop/src/styles.css
+@@ -27,25 +27,27 @@ button, input, select, textarea { font: inherit; color: inherit; }
+ .spread { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+ .sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+ 
+-/* shell */
+-.shell { display: grid; grid-template-columns: 236px 1fr; height: 100%; }
+-.sidebar { background: var(--surface); border-right: 1px solid var(--border); display: flex; flex-direction: column; overflow-y: auto; }
++/* shell: the window never scrolls; the menu and the page scroll on their own */
++.shell { display: grid; grid-template-columns: 236px minmax(0, 1fr); grid-template-rows: minmax(0, 1fr); height: 100vh; height: 100dvh; overflow: hidden; }
++.shell.collapsed { grid-template-columns: minmax(0, 1fr); }
++.shell.collapsed .sidebar { display: none; }
++.sidebar { background: var(--surface); border-right: 1px solid var(--border); display: flex; flex-direction: column; overflow-y: auto; min-height: 0; overscroll-behavior: contain; position: relative; }
+ .brand { padding: 18px 18px 10px; font-weight: 700; font-size: 17px; display: flex; gap: 8px; align-items: center; }
+ .nav-group { padding: 10px 10px 2px; }
+ .nav-title { padding: 0 10px 4px; font-size: 11px; font-weight: 600; text-transform: uppercase; letter-spacing: .06em; color: var(--muted); }
+ .nav-link { display: block; padding: 8px 10px; border-radius: 8px; color: var(--text); }
+ .nav-link:hover { background: var(--surface-2); text-decoration: none; }
+ .nav-link.active { background: var(--primary-soft); color: var(--primary); font-weight: 600; }
+-.main { display: flex; flex-direction: column; min-width: 0; height: 100%; }
++.main { display: flex; flex-direction: column; min-width: 0; min-height: 0; }
+ .topbar { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 10px 24px; background: var(--surface); border-bottom: 1px solid var(--border); }
+-.content { padding: 24px; overflow: auto; flex: 1; }
+-.menu-btn { display: none; }
++.content { padding: 24px; overflow: auto; flex: 1; min-height: 0; overscroll-behavior: contain; position: relative; }
++.backdrop { display: none; }
+ @media (max-width: 900px) {
+-  .backdrop { position: fixed; inset: 0; background: rgba(10,14,20,.45); z-index: 25; }
+-  .shell { grid-template-columns: 1fr; }
++  .backdrop { display: block; position: fixed; inset: 0; background: rgba(10,14,20,.45); z-index: 25; }
++  .shell, .shell.collapsed { grid-template-columns: minmax(0, 1fr); }
++  .shell.collapsed .sidebar { display: flex; }
+   .sidebar { position: fixed; z-index: 30; inset: 0 auto 0 0; width: 250px; transform: translateX(-100%); transition: transform .15s; }
+   .sidebar.open { transform: none; box-shadow: var(--shadow); }
+-  .menu-btn { display: inline-flex; }
+   .content { padding: 14px; } .topbar { padding: 8px 14px; }
+ }
+ 
+@@ -155,6 +157,10 @@ table.table { width: 100%; border-collapse: collapse; }
+ .receipt .b { font-weight: 700; } .receipt > div { overflow-wrap: anywhere; }
+ #print-root { display: none; }
+ @media print {
++  /* Ctrl+P on a page prints all of it, without the menu */
++  .shell { display: block; height: auto; overflow: visible; }
++  .sidebar, .topbar, .backdrop { display: none !important; }
++  .content { overflow: visible; padding: 0; }
+   body.printing #root { display: none !important; }
+   body.printing #print-root { display: block !important; }
+   body.printing .receipt { border: 0; max-width: none; padding: 0; }
+diff --git a/mobile/app.json b/mobile/app.json
+index 40e4852..31dbd33 100644
+--- a/mobile/app.json
++++ b/mobile/app.json
+@@ -2,7 +2,7 @@
+   "expo": {
+     "name": "ChimpPOS",
+     "slug": "chimppos",
+-    "version": "0.13.0",
++    "version": "0.14.0",
+     "orientation": "portrait",
+     "icon": "./assets/icon.png",
+     "userInterfaceStyle": "light",
+diff --git a/mobile/e2e/run.mjs b/mobile/e2e/run.mjs
+index 55c0dd8..970e958 100644
+--- a/mobile/e2e/run.mjs
++++ b/mobile/e2e/run.mjs
+@@ -804,6 +804,38 @@ await step('the connection drops during payment: saved on the phone, sent later,
+   expectEq(await drafts(), draftsBefore, 'the half-finished draft was cancelled');
+ });
+ 
++section('Wide screen: products as tiles beside the cart');
++await step('turned sideways, the till shows products as tiles beside the cart', async () => {
++  await page.getByRole('tab', { name: 'Sell' }).click();
++  await button('USD').click();
++  await page.setViewportSize({ width: 844, height: 390 });
++  await page.getByTestId('product-grid').waitFor(T);
++  await page.getByRole('button', { name: 'Add Sugar Default' }).waitFor(T);
++  await page.getByTestId('cart-panel').waitFor(T);
++  await shot('M32-landscape');
++});
++await step('on a tablet: tapping tiles fills the cart, typing filters the tiles', async () => {
++  await page.setViewportSize({ width: 1024, height: 768 });
++  await page.getByRole('button', { name: 'Add Sugar Default' }).click();
++  await page.getByRole('button', { name: 'Add Sugar Default' }).click();
++  await total().getByText(/(US)?\$4\.70/).waitFor(T);
++  await page.getByRole('textbox', { name: 'Find a product' }).fill('oil');
++  await page.getByRole('button', { name: 'Add Bread Default' }).waitFor({ state: 'detached', ...T });
++  await page.getByRole('button', { name: 'Add Cooking Oil Default' }).click();
++  await total().getByText(/(US)?\$9\.20/).waitFor(T);
++  // the search stays, so several items can be found in a row; the cart keeps its place beside it
++  expectEq(await page.getByRole('textbox', { name: 'Find a product' }).inputValue(), 'oil', 'search box');
++  await shot('M33-tablet');
++  await page.getByRole('textbox', { name: 'Find a product' }).fill('');
++  await button('Clear').click();
++  await page.getByText('The cart is empty').waitFor(T);
++});
++await step('upright again, the phone layout is back', async () => {
++  await page.setViewportSize({ width: 390, height: 844 });
++  await page.getByTestId('product-grid').waitFor({ state: 'detached', ...T });
++  await page.getByText('The cart is empty').waitFor(T);
++});
++
+ section('Bluetooth receipt printer');
+ await step('in a browser, Settings says Bluetooth printers need the phone app', async () => {
+   await page.getByRole('tab', { name: 'Sell' }).click();
+diff --git a/mobile/package-lock.json b/mobile/package-lock.json
+index 52f672a..4a5e90e 100644
+--- a/mobile/package-lock.json
++++ b/mobile/package-lock.json
+@@ -1,12 +1,12 @@
+ {
+   "name": "@chimppos/mobile",
+-  "version": "0.13.0",
++  "version": "0.14.0",
+   "lockfileVersion": 3,
+   "requires": true,
+   "packages": {
+     "": {
+       "name": "@chimppos/mobile",
+-      "version": "0.13.0",
++      "version": "0.14.0",
+       "dependencies": {
+         "@chimppos/core": "file:../packages/core",
+         "@expo/metro-runtime": "~58.0.17",
+diff --git a/mobile/package.json b/mobile/package.json
+index 4b13732..2371bfe 100644
+--- a/mobile/package.json
++++ b/mobile/package.json
+@@ -1,6 +1,6 @@
+ {
+   "name": "@chimppos/mobile",
+-  "version": "0.13.0",
++  "version": "0.14.0",
+   "main": "index.ts",
+   "dependencies": {
+     "@chimppos/core": "file:../packages/core",
+diff --git a/mobile/src/lib/cart.ts b/mobile/src/lib/cart.ts
+index 2abcdf6..f8e54e3 100644
+--- a/mobile/src/lib/cart.ts
++++ b/mobile/src/lib/cart.ts
+@@ -162,3 +162,12 @@ export function linesFromSale(s: Sale, allowsDecimal: (unitId: number) => boolea
+     };
+   });
+ }
++
++/** Screens at least this wide (a phone turned sideways, a tablet) show products as tiles beside the cart. */
++export const WIDE_TILL = 700;
++export const CART_PANEL = 380;
++
++/** How many product tiles fit across the space left of the cart. */
++export function gridColumns(screenWidth: number): number {
++  return Math.max(2, Math.min(6, Math.floor((screenWidth - CART_PANEL - 16) / 160)));
++}
+diff --git a/mobile/src/offline/catalog.ts b/mobile/src/offline/catalog.ts
+index 2ab407d..1b15405 100644
+--- a/mobile/src/offline/catalog.ts
++++ b/mobile/src/offline/catalog.ts
+@@ -80,6 +80,14 @@ export function search(products: Product[], text: string, limit = 30): Pick[] {
+   return hits.slice(0, limit);
+ }
+ 
++/** What the till's product grid shows offline: everything (by name) until something is typed. */
++export function browse(products: Product[], text: string, limit = 60): Pick[] {
++  if (text.trim()) return search(products, text, limit);
++  return sellable(products)
++    .sort((a, b) => a.p.name.localeCompare(b.p.name) || a.v.name.localeCompare(b.v.name))
++    .slice(0, limit);
++}
++
+ /** The product a scanned or typed code names, from the local copy. */
+ export function findLocal(products: Product[], code: string): Pick | null {
+   const term = code.trim();
+diff --git a/mobile/src/screens/SettingsScreen.tsx b/mobile/src/screens/SettingsScreen.tsx
+index e07d0ef..1319d76 100644
+--- a/mobile/src/screens/SettingsScreen.tsx
++++ b/mobile/src/screens/SettingsScreen.tsx
+@@ -76,7 +76,7 @@ export function SettingsScreen({ onBack, onDisconnect }: { onBack: () => void; o
+             onPress={() => void signOut().finally(onDisconnect)} />
+           {waiting > 0 && <Text style={s.hint}>Send the sales made offline before connecting elsewhere.</Text>}
+         </Card>
+-        <Text style={[s.hint, { textAlign: 'center' }]}>ChimpPOS mobile 0.13.0 · {config.deviceLabel}</Text>
++        <Text style={[s.hint, { textAlign: 'center' }]}>ChimpPOS mobile 0.14.0 · {config.deviceLabel}</Text>
+       </ScrollView>
+     </SafeAreaView>
+   );
+diff --git a/mobile/src/screens/TillScreen.tsx b/mobile/src/screens/TillScreen.tsx
+index eb5fed8..efd1a62 100644
+--- a/mobile/src/screens/TillScreen.tsx
++++ b/mobile/src/screens/TillScreen.tsx
+@@ -5,13 +5,13 @@
+ import { P, convertPrice, d, errorMessage, formatDateTime, offlineReceipt, rateText, type Customer, type ReceiptDoc, type Sale, type SalePaymentInput } from '@chimppos/core';
+ import { useQuery, useQueryClient } from '@tanstack/react-query';
+ import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+-import { FlatList, KeyboardAvoidingView, Platform, Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
++import { FlatList, KeyboardAvoidingView, Platform, Pressable, StyleSheet, Text, TextInput, View, useWindowDimensions } from 'react-native';
+ import { SafeAreaView } from 'react-native-safe-area-context';
+ import { Scanner, type ScanFeedback } from '../components/Scanner';
+-import { addLine, changed, edit, lineTotal, linesFromSale, remove, reprice, saleItems, sellable, setQty, step, totals, validLine, validQty, type Line, type Pick } from '../lib/cart';
++import { CART_PANEL, WIDE_TILL, addLine, changed, edit, gridColumns, lineTotal, linesFromSale, remove, reprice, saleItems, sellable, setQty, step, totals, validLine, validQty, type Line, type Pick } from '../lib/cart';
+ import { checkoutMessage } from '../lib/pay';
+ import { findByCode, pickName, type Lookup } from '../lib/lookup';
+-import { findLocal, search as searchLocal } from '../offline/catalog';
++import { browse as browseLocal, findLocal, search as searchLocal } from '../offline/catalog';
+ import { useTill, useUnits } from '../lib/till';
+ import { useApi, useAuth, useCurrencies, useMoneyIn, useOffline, useShop, useTaxSetup } from '../session';
+ import { Banner, Button, C, Header, s } from '../ui';
+@@ -67,14 +67,21 @@ export function TillScreen({ onSettings, tabs }: { onSettings: () => void; tabs?
+     const t = setTimeout(() => setTerm(search.trim()), 300);
+     return () => clearTimeout(t);
+   }, [search]);
++  // a phone turned sideways or a tablet: products as tiles beside the cart, filtered by the search box
++  const { width } = useWindowDimensions();
++  const wide = width >= WIDE_TILL;
++  const columns = gridColumns(width);
+   const results = useQuery({
+-    queryKey: ['till-products', term],
+-    enabled: term.length > 0 && !offline,
+-    queryFn: ({ signal }) => api.products.page({ search: term, pageSize: 30, signal }),
++    queryKey: wide ? ['till-grid', term] : ['till-products', term],
++    enabled: (wide || term.length > 0) && !offline,
++    queryFn: ({ signal }) => api.products.page({ search: term || undefined, pageSize: wide ? 60 : 30, signal }),
+     staleTime: 30_000,
+   });
+   // offline: search the copy kept on the phone
+-  const localPicks = useMemo(() => (offline && term ? searchLocal(off.engine.products(), term) : []), [offline, term, off.engine, off.catalogAt]);
++  const localPicks = useMemo(
++    () => (!offline ? [] : wide ? browseLocal(off.engine.products(), term) : term ? searchLocal(off.engine.products(), term) : []),
++    [offline, wide, term, off.engine, off.catalogAt],
++  );
+   const picks = offline ? localPicks : sellable(results.data?.items ?? []);
+ 
+   const t = totals(lines, tax);
+@@ -325,17 +332,18 @@ export function TillScreen({ onSettings, tabs }: { onSettings: () => void; tabs?
+       />
+       <KeyboardAvoidingView style={{ flex: 1 }} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
+         <View style={st.top}>
++          <View style={wide ? st.topWide : st.topStack}>
+           {cur.sellable.length > 0 && (
+-            <View style={s.spread}>
++            <View style={wide ? s.row : s.spread}>
+               <View style={s.row} accessibilityRole="radiogroup" accessibilityLabel="Sale currency">
+                 {[cur.base, ...cur.sellable.map((c) => c.currency_code)].map((code) => (
+                   <Button key={code} small title={code} pressed={saleCurrency === code} disabled={offline && code !== cur.base} onPress={() => switchCurrency(code)} />
+                 ))}
+               </View>
+-              {currency && rate ? <Text style={s.muted} testID="sale-rate">{rateText(cur.base, currency, rate)}</Text> : null}
++              {currency && rate && !wide ? <Text style={s.muted} testID="sale-rate">{rateText(cur.base, currency, rate)}</Text> : null}
+             </View>
+           )}
+-          <View style={s.row}>
++          <View style={[s.row, wide && { flex: 1, minWidth: 240 }]}>
+             <TextInput
+               style={[s.input, { flex: 1 }]}
+               accessibilityLabel="Find a product"
+@@ -351,9 +359,9 @@ export function TillScreen({ onSettings, tabs }: { onSettings: () => void; tabs?
+             <Button variant="primary" title="Scan" label="Scan barcodes" onPress={() => setView('scan')} />
+           </View>
+           {(can(P.customersView) || can(P.salesCreate)) && !offline && (
+-            <View style={s.spread}>
++            <View style={wide ? s.row : s.spread}>
+               {can(P.customersView) ? (
+-                <View style={[s.row, { flex: 1 }]}>
++                <View style={[s.row, !wide && { flex: 1 }, wide && { maxWidth: 260 }]}>
+                   <Text style={[s.text, { flexShrink: 1 }]} numberOfLines={1} testID="sale-customer">{customer ? customer.name : 'Walk-in customer'}</Text>
+                   {customer && <Button small variant="ghost" title="✕" label="Remove customer" onPress={() => setCustomer(null)} />}
+                   <Button small title={customer ? 'Change' : 'Customer'} label={customer ? 'Change customer' : 'Choose customer'} onPress={() => setView('customer')} />
+@@ -362,6 +370,8 @@ export function TillScreen({ onSettings, tabs }: { onSettings: () => void; tabs?
+               <Button small title="Parked" label="Parked sales" onPress={() => setView('parked')} />
+             </View>
+           )}
++          </View>
++          {wide && currency && rate ? <Text style={s.muted} testID="sale-rate">{rateText(cur.base, currency, rate)}</Text> : null}
+           {offline && (
+             <Banner tone="warn" testID="offline-banner">
+               {off.catalogAt
+@@ -376,77 +386,162 @@ export function TillScreen({ onSettings, tabs }: { onSettings: () => void; tabs?
+           {notice && <Banner tone={notice.tone}>{notice.text}</Banner>}
+         </View>
+ 
+-        {searching ? (
+-          <FlatList
+-            style={{ flex: 1 }}
+-            keyboardShouldPersistTaps="handled"
+-            data={picks}
+-            keyExtractor={(x) => String(x.v.id)}
+-            accessibilityLabel="Products"
+-            ListEmptyComponent={<Text style={[s.muted, { padding: 16 }]}>{term !== search.trim() || (!offline && results.isFetching) ? 'Searching…' : !offline && results.isError ? errorMessage(results.error) : 'No matching products.'}</Text>}
+-            renderItem={({ item }) => (
+-              <Pressable
+-                style={({ pressed }) => [st.result, pressed && { backgroundColor: C.primarySoft }]}
+-                accessibilityRole="button"
+-                accessibilityLabel={`Add ${item.p.name} ${item.v.name}`}
+-                onPress={() => { add(item); setSearch(''); setTerm(''); setNotice(null); }}
+-              >
+-                <View style={{ flex: 1 }}>
+-                  <Text style={s.text} numberOfLines={1}>{item.p.name}</Text>
+-                  <Text style={s.muted} numberOfLines={1}>{item.v.name}{item.v.sku ? ` · ${item.v.sku}` : ''}</Text>
++        {wide ? (
++          <View style={st.split}>
++            <FlatList
++              key={`grid-${columns}`}
++              style={{ flex: 1 }}
++              contentContainerStyle={{ padding: 8 }}
++              keyboardShouldPersistTaps="handled"
++              data={picks}
++              numColumns={columns}
++              keyExtractor={(x) => String(x.v.id)}
++              accessibilityLabel="Products"
++              testID="product-grid"
++              ListEmptyComponent={<Text style={[s.muted, { padding: 16 }]}>{(!offline && results.isFetching) || term !== search.trim() ? 'Loading products…' : !offline && results.isError ? errorMessage(results.error) : offline && !off.catalogAt ? 'This phone has no copy of the products yet.' : term ? 'No matching products.' : 'No products yet.'}</Text>}
++              renderItem={({ item }) => (
++                <ProductTile pick={item} price={money(convertPrice(item.v.selling_price, rate ?? '1'))} columns={columns}
++                  onPress={() => { add(item); setNotice(null); }} />
++              )}
++            />
++            <View style={st.cartPanel} testID="cart-panel">
++              <FlatList
++                style={{ flex: 1 }}
++                contentContainerStyle={{ padding: 12, gap: 8, flexGrow: 1 }}
++                data={lines}
++                keyExtractor={(l) => l.key}
++                accessibilityLabel="Cart"
++                ListEmptyComponent={
++                  <View style={s.center}>
++                    <Text style={s.h2}>The cart is empty</Text>
++                    <Text style={[s.muted, { textAlign: 'center', marginTop: 6 }]}>Scan a barcode or search for a product.</Text>
++                  </View>
++                }
++                renderItem={({ item: l }) => <CartLine line={l} money={money} onStep={(by) => setLines((ls) => step(ls, l.key, by))} onQty={(q) => setLines((ls) => setQty(ls, l.key, q))} onEdit={() => { setEditing(l.key); setView('line'); }} />}
++              />
++              <View style={st.foot}>
++                {tax.vatRegistered && t.tax.gt(0) && (
++                  <View style={s.spread} testID="cart-vat">
++                    <Text style={s.muted}>{tax.inclusive ? 'Includes VAT' : `Subtotal ${money(t.net.toFixed())} + VAT`}</Text>
++                    <Text style={s.muted}>{money(t.tax.toDecimalPlaces(2).toFixed())}</Text>
++                  </View>
++                )}
++                <View style={s.spread}>
++                  <Text style={s.muted}>{t.count} item{t.count === 1 ? '' : 's'}</Text>
++                  <Text style={[s.big, { fontSize: 28 }]} testID="cart-total">{money(t.total.toFixed())}</Text>
+                 </View>
+-                <Text style={[s.text, { fontWeight: '600' }]}>{money(convertPrice(item.v.selling_price, rate ?? '1'))}</Text>
+-              </Pressable>
+-            )}
+-          />
+-        ) : (
+-          <FlatList
+-            style={{ flex: 1 }}
+-            contentContainerStyle={{ padding: 12, gap: 8, flexGrow: 1 }}
+-            data={lines}
+-            keyExtractor={(l) => l.key}
+-            accessibilityLabel="Cart"
+-            ListEmptyComponent={
+-              <View style={s.center}>
+-                <Text style={s.h2}>The cart is empty</Text>
+-                <Text style={[s.muted, { textAlign: 'center', marginTop: 6 }]}>Scan a barcode or search for a product.</Text>
++                <View style={s.row}>
++                  <Button title="Clear" variant="secondary" disabled={!lines.length && !customer} onPress={clear} />
++                  {!offline && can(P.salesCreate) && <Button title="Park" label="Park sale" variant="secondary" disabled={!t.valid} loading={parking} onPress={() => void park()} />}
++                  <Button
++                    style={{ flex: 1 }}
++                    variant="primary"
++                    title={`Charge ${money(t.total.toFixed())}`}
++                    label="Charge"
++                    disabled={!t.valid || !canSell}
++                    onPress={() => { setNotice(null); setView('pay'); }}
++                  />
++                </View>
++                {!canSell && <Text style={s.hint}>Your role cannot complete sales.</Text>}
+               </View>
+-            }
+-            renderItem={({ item: l }) => <CartLine line={l} money={money} onStep={(by) => setLines((ls) => step(ls, l.key, by))} onQty={(q) => setLines((ls) => setQty(ls, l.key, q))} onEdit={() => { setEditing(l.key); setView('line'); }} />}
+-          />
+-        )}
+-
+-        <View style={st.foot}>
+-          {tax.vatRegistered && t.tax.gt(0) && (
+-            <View style={s.spread} testID="cart-vat">
+-              <Text style={s.muted}>{tax.inclusive ? 'Includes VAT' : `Subtotal ${money(t.net.toFixed())} + VAT`}</Text>
+-              <Text style={s.muted}>{money(t.tax.toDecimalPlaces(2).toFixed())}</Text>
+             </View>
+-          )}
+-          <View style={s.spread}>
+-            <Text style={s.muted}>{t.count} item{t.count === 1 ? '' : 's'}</Text>
+-            <Text style={[s.big, { fontSize: 28 }]} testID="cart-total">{money(t.total.toFixed())}</Text>
+-          </View>
+-          <View style={s.row}>
+-            <Button title="Clear" variant="secondary" disabled={!lines.length && !customer} onPress={clear} />
+-            {!offline && can(P.salesCreate) && <Button title="Park" label="Park sale" variant="secondary" disabled={!t.valid} loading={parking} onPress={() => void park()} />}
+-            <Button
+-              style={{ flex: 1 }}
+-              variant="primary"
+-              title={`Charge ${money(t.total.toFixed())}`}
+-              label="Charge"
+-              disabled={!t.valid || !canSell}
+-              onPress={() => { setNotice(null); setView('pay'); }}
+-            />
+           </View>
+-          {!canSell && <Text style={s.hint}>Your role cannot complete sales.</Text>}
+-        </View>
++        ) : (
++          <>
++            {searching ? (
++              <FlatList
++                style={{ flex: 1 }}
++                keyboardShouldPersistTaps="handled"
++                data={picks}
++                keyExtractor={(x) => String(x.v.id)}
++                accessibilityLabel="Products"
++                ListEmptyComponent={<Text style={[s.muted, { padding: 16 }]}>{term !== search.trim() || (!offline && results.isFetching) ? 'Searching…' : !offline && results.isError ? errorMessage(results.error) : 'No matching products.'}</Text>}
++                renderItem={({ item }) => (
++                  <Pressable
++                    style={({ pressed }) => [st.result, pressed && { backgroundColor: C.primarySoft }]}
++                    accessibilityRole="button"
++                    accessibilityLabel={`Add ${item.p.name} ${item.v.name}`}
++                    onPress={() => { add(item); setSearch(''); setTerm(''); setNotice(null); }}
++                  >
++                    <View style={{ flex: 1 }}>
++                      <Text style={s.text} numberOfLines={1}>{item.p.name}</Text>
++                      <Text style={s.muted} numberOfLines={1}>{item.v.name}{item.v.sku ? ` · ${item.v.sku}` : ''}</Text>
++                    </View>
++                    <Text style={[s.text, { fontWeight: '600' }]}>{money(convertPrice(item.v.selling_price, rate ?? '1'))}</Text>
++                  </Pressable>
++                )}
++              />
++            ) : (
++              <FlatList
++                style={{ flex: 1 }}
++                contentContainerStyle={{ padding: 12, gap: 8, flexGrow: 1 }}
++                data={lines}
++                keyExtractor={(l) => l.key}
++                accessibilityLabel="Cart"
++                ListEmptyComponent={
++                  <View style={s.center}>
++                    <Text style={s.h2}>The cart is empty</Text>
++                    <Text style={[s.muted, { textAlign: 'center', marginTop: 6 }]}>Scan a barcode or search for a product.</Text>
++                  </View>
++                }
++                renderItem={({ item: l }) => <CartLine line={l} money={money} onStep={(by) => setLines((ls) => step(ls, l.key, by))} onQty={(q) => setLines((ls) => setQty(ls, l.key, q))} onEdit={() => { setEditing(l.key); setView('line'); }} />}
++              />
++            )}
++
++            <View style={st.foot}>
++              {tax.vatRegistered && t.tax.gt(0) && (
++                <View style={s.spread} testID="cart-vat">
++                  <Text style={s.muted}>{tax.inclusive ? 'Includes VAT' : `Subtotal ${money(t.net.toFixed())} + VAT`}</Text>
++                  <Text style={s.muted}>{money(t.tax.toDecimalPlaces(2).toFixed())}</Text>
++                </View>
++              )}
++              <View style={s.spread}>
++                <Text style={s.muted}>{t.count} item{t.count === 1 ? '' : 's'}</Text>
++                <Text style={[s.big, { fontSize: 28 }]} testID="cart-total">{money(t.total.toFixed())}</Text>
++              </View>
++              <View style={s.row}>
++                <Button title="Clear" variant="secondary" disabled={!lines.length && !customer} onPress={clear} />
++                {!offline && can(P.salesCreate) && <Button title="Park" label="Park sale" variant="secondary" disabled={!t.valid} loading={parking} onPress={() => void park()} />}
++                <Button
++                  style={{ flex: 1 }}
++                  variant="primary"
++                  title={`Charge ${money(t.total.toFixed())}`}
++                  label="Charge"
++                  disabled={!t.valid || !canSell}
++                  onPress={() => { setNotice(null); setView('pay'); }}
++                />
++              </View>
++              {!canSell && <Text style={s.hint}>Your role cannot complete sales.</Text>}
++            </View>
++          </>
++        )}
+       </KeyboardAvoidingView>
+       {tabs}
+     </SafeAreaView>
+   );
+ }
+ 
++/** A product on the wide till: tap to add one. */
++function ProductTile({ pick, price, columns, onPress }: { pick: Pick; price: string; columns: number; onPress: () => void }) {
++  const { p, v } = pick;
++  const variant = v.name && v.name.toLowerCase() !== 'default' ? v.name : null;
++  return (
++    <Pressable
++      style={({ pressed }) => [st.tile, { flexBasis: `${100 / columns}%`, maxWidth: `${100 / columns}%` }, pressed && st.tilePressed]}
++      accessibilityRole="button"
++      accessibilityLabel={`Add ${p.name} ${v.name}`}
++      testID="product-tile"
++      onPress={onPress}
++    >
++      <View style={st.tileInner}>
++        <Text style={[s.text, { fontWeight: '600' }]} numberOfLines={2}>{p.name}</Text>
++        <Text style={s.muted} numberOfLines={1}>{[variant, v.sku].filter(Boolean).join(' · ') || ' '}</Text>
++        <Text style={[s.text, { fontWeight: '700', marginTop: 'auto' }]}>{price}</Text>
++      </View>
++    </Pressable>
++  );
++}
++
+ function CartLine({ line: l, money, onStep, onQty, onEdit }: { line: Line; money: (v: string) => string; onStep: (by: 1 | -1) => void; onQty: (q: string) => void; onEdit: () => void }) {
+   const ok = validQty(l);
+   return (
+@@ -489,5 +584,12 @@ const st = StyleSheet.create({
+   result: { flexDirection: 'row', alignItems: 'center', gap: 12, paddingHorizontal: 16, paddingVertical: 12, borderBottomWidth: 1, borderBottomColor: C.border, backgroundColor: C.surface },
+   line: { backgroundColor: C.surface, borderRadius: 12, borderWidth: 1, borderColor: C.border, padding: 12, gap: 8 },
+   qty: { width: 64, minHeight: 36, textAlign: 'center', paddingHorizontal: 4 },
++  split: { flex: 1, flexDirection: 'row' },
++  topStack: { gap: 10 },
++  topWide: { flexDirection: 'row', alignItems: 'center', gap: 12, flexWrap: 'wrap' },
++  cartPanel: { width: CART_PANEL, borderLeftWidth: 1, borderLeftColor: C.border, backgroundColor: C.bg },
++  tile: { padding: 4 },
++  tilePressed: { opacity: 0.6 },
++  tileInner: { minHeight: 96, padding: 10, gap: 2, borderRadius: 10, borderWidth: 1, borderColor: C.border, backgroundColor: C.surface },
+   foot: { padding: 12, gap: 8, backgroundColor: C.surface, borderTopWidth: 1, borderTopColor: C.border },
+ });
+diff --git a/mobile/tests/cart.test.ts b/mobile/tests/cart.test.ts
+index 4c44523..461f283 100644
+--- a/mobile/tests/cart.test.ts
++++ b/mobile/tests/cart.test.ts
+@@ -1,6 +1,6 @@
+ import { describe, expect, it } from 'vitest';
+ import type { Product, TaxRate, Variant } from '@chimppos/core';
+-import { addLine, matchCode, reprice, saleItems, sellable, step, totals, setQty } from '../src/lib/cart';
++import { addLine, matchCode, reprice, saleItems, sellable, step, totals, setQty, gridColumns } from '../src/lib/cart';
+ import { cashSuggestions, change, payProblem, payment } from '../src/lib/pay';
+ 
+ const variant = (o: Partial<Variant>): Variant => ({
+@@ -134,3 +134,13 @@ describe('on account', () => {
+     expect(payProblem({ method: 'account', total: '7.30', tendered: '', reference: '', cashOpen: false })).toBeNull();
+   });
+ });
++
++describe('the wide till', () => {
++  it('fits as many tiles as there is room for beside the cart, from 2 to 6', () => {
++    expect(gridColumns(700)).toBe(2);
++    expect(gridColumns(844)).toBe(2);
++    expect(gridColumns(1024)).toBe(3);
++    expect(gridColumns(1366)).toBe(6);
++    expect(gridColumns(2560)).toBe(6);
++  });
++});
+diff --git a/mobile/tests/offline.test.ts b/mobile/tests/offline.test.ts
+index 16b56ca..6169363 100644
+--- a/mobile/tests/offline.test.ts
++++ b/mobile/tests/offline.test.ts
+@@ -1,6 +1,6 @@
+ import { describe, expect, it } from 'vitest';
+ import type { SyncPushResult } from '@chimppos/core';
+-import { applyPage, emptyCatalog, findLocal, search, toProducts } from '../src/offline/catalog';
++import { applyPage, browse, emptyCatalog, findLocal, search, toProducts } from '../src/offline/catalog';
+ import { applyResults, localNumber, nextBatch, type OutboxOp } from '../src/offline/outbox';
+ 
+ const cat = () => {
+@@ -71,3 +71,13 @@ describe('the outbox', () => {
+     expect(localNumber('K7Q', 7)).toBe('K7Q-0007');
+   });
+ });
++
++describe('the product grid offline', () => {
++  const prod = (id: number, name: string, active = true) => ({ id, name, is_active: active, variants: [{ id: id * 10, name: 'Default', sku: `S${id}`, barcode: null, is_active: true }] });
++  it('lists everything by name until something is typed', () => {
++    const products = [prod(1, 'Sugar'), prod(2, 'Bread'), prod(3, 'Old stock', false), prod(4, 'Cooking Oil')] as never;
++    expect(browse(products, '').map((x) => x.p.name)).toEqual(['Bread', 'Cooking Oil', 'Sugar']);
++    expect(browse(products, 'oil').map((x) => x.p.name)).toEqual(['Cooking Oil']);
++    expect(browse(products, '', 2)).toHaveLength(2);
++  });
++});
+diff --git a/package-lock.json b/package-lock.json
+index d2426d8..069f7c8 100644
+--- a/package-lock.json
++++ b/package-lock.json
+@@ -29,7 +29,7 @@
+     },
+     "desktop": {
+       "name": "@chimppos/desktop",
+-      "version": "0.13.0",
++      "version": "0.14.0",
+       "dependencies": {
+         "@chimppos/core": "*",
+         "@tanstack/react-query": "^5.59.0",
+@@ -3867,7 +3867,7 @@
+     },
+     "web": {
+       "name": "@chimppos/web",
+-      "version": "0.13.0",
++      "version": "0.14.0",
+       "dependencies": {
+         "@chimppos/desktop": "*"
+       }
+diff --git a/web/package.json b/web/package.json
+index dfdca65..1f3ff7e 100644
+--- a/web/package.json
++++ b/web/package.json
+@@ -1,6 +1,6 @@
+ {
+   "name": "@chimppos/web",
+-  "version": "0.13.0",
++  "version": "0.14.0",
+   "private": true,
+   "type": "module",
+   "description": "ChimpPOS in a browser: the desktop app's screens, built to be served by the ChimpPOS server.",
+-- 
+2.43.0
+
