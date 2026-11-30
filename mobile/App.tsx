@@ -14,7 +14,7 @@ import { Tabs, type Tab } from './src/components/Tabs';
 import { P } from '@chimppos/core';
 import { push, refreshRegistration } from './src/notifications/alerts';
 import { ClientProvider, useApi, useAuth, useConfig } from './src/session';
-import { Loading, s } from './src/ui';
+import { Loading, s, scheme } from './src/ui';
 
 export default function App() {
   const [config, setConfigState] = useState<AppConfig | null | undefined>(undefined);
@@ -43,7 +43,7 @@ export default function App() {
 
   return (
     <SafeAreaProvider>
-      <StatusBar style="dark" />
+      <StatusBar style={scheme === 'dark' ? 'light' : 'dark'} />
       {body}
     </SafeAreaProvider>
   );

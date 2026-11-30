@@ -1081,6 +1081,20 @@ await step('a cashier sees no Overview tab', async () => {
   expectEq(await page.getByRole('tab', { name: 'Overview' }).count(), 0, 'overview tabs for a cashier');
 });
 
+section('Appearance');
+await step('with the phone set to dark, the app opens dark', async () => {
+  await page.emulateMedia({ colorScheme: 'dark' });
+  await page.reload();
+  await page.getByRole('tab', { name: 'Sell' }).waitFor(T);
+  const dark = await page.evaluate(() => [...document.querySelectorAll('div')].some((el) => getComputedStyle(el).backgroundColor === 'rgb(15, 17, 21)'));
+  if (!dark) throw new Error('no dark background found');
+  await page.getByRole('tab', { name: 'Sell' }).click();
+  await shot('M34-dark');
+  await page.emulateMedia({ colorScheme: 'light' });
+  await page.reload();
+  await page.getByRole('tab', { name: 'Sell' }).waitFor(T);
+});
+
 section('Leaving');
 await step('signing out returns to the sign-in screen and forgets the session', async () => {
   await button('Settings').click();

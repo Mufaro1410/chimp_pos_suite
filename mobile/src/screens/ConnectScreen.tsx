@@ -1,7 +1,7 @@
 /** First run: which ChimpPOS server and shop this phone works with. Scan the code the desktop app shows, or type it. */
 import { UUID_RE, checkHealth, isLoopback, normalizeBaseUrl, parseConnectCode } from '@chimppos/core';
-import { useState } from 'react';
-import { KeyboardAvoidingView, Platform, ScrollView, Text, View } from 'react-native';
+import { useEffect, useState } from 'react';
+import { KeyboardAvoidingView, Linking, Platform, ScrollView, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { Scanner } from '../components/Scanner';
 import { defaultDeviceLabel, type AppConfig } from '../config';
@@ -24,7 +24,7 @@ export function ConnectScreen({ initial, onConnected }: { initial?: AppConfig | 
         const why = health.error ?? 'Cannot reach the server.';
         return isLoopback(baseUrl)
           ? `${why} “${baseUrl}” means this phone itself. Use the server computer’s network address instead, e.g. http://192.168.1.5:3000.`
-          : `${why} Check the phone is on the shop’s Wi-Fi and the server is running.`;
+          : `${why} Check the phone is connected (the shop’s Wi-Fi, or mobile data for a server on the internet) and the server is running.`;
       }
       onConnected({ baseUrl, companyId, deviceLabel: label.trim() || defaultDeviceLabel(), registerId: null, locationId: null });
       return null;
@@ -33,9 +33,31 @@ export function ConnectScreen({ initial, onConnected }: { initial?: AppConfig | 
     }
   }
 
+  // The desktop's connect code is a chimppos://connect link: scanned with the phone's own camera, it opens
+  // ChimpPOS here and connects, as if scanned inside the app.
+  useEffect(() => {
+    let done = false;
+    const take = async (url: string | null | undefined) => {
+      const c = url ? parseConnectCode(url) : null;
+      if (!c || done) return;
+      done = true;
+      setServer(c.baseUrl);
+      setCompany(c.companyId);
+      const problem = await connect(c.baseUrl, c.companyId);
+      if (problem) {
+        setError(problem);
+        done = false;
+      }
+    };
+    void Linking.getInitialURL().then(take).catch(() => undefined);
+    const sub = Linking.addEventListener('url', (e) => void take(e.url));
+    return () => sub.remove();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
   async function submit() {
     const baseUrl = normalizeBaseUrl(server);
-    if (!baseUrl) return setError('Enter the server address, e.g. 192.168.1.5:3000.');
+    if (!baseUrl) return setError('Enter the server address, e.g. 192.168.1.5:3000 or https://pos.yourshop.co.zw.');
     if (!UUID_RE.test(company.trim())) return setError('The shop ID is the long code shown in the desktop app under Settings → Connect a phone.');
     const problem = await connect(baseUrl, company.trim().toLowerCase());
     if (problem) setError(problem);
@@ -70,12 +92,12 @@ export function ConnectScreen({ initial, onConnected }: { initial?: AppConfig | 
           {error && <Banner tone="danger">{error}</Banner>}
           <Card>
             <Text style={s.h2}>Quickest: scan the code</Text>
-            <Text style={s.muted}>On the desktop app open Settings → Connect a phone.</Text>
+            <Text style={s.muted}>On the desktop app open Settings → Connect a phone. The phone’s own camera works too: it opens ChimpPOS.</Text>
             <Button variant="primary" title="Scan connect code" onPress={() => { setError(null); setScanning(true); }} />
           </Card>
           <Card>
             <Text style={s.h2}>Or type it in</Text>
-            <Field label="Server address" value={server} onChangeText={setServer} placeholder="192.168.1.5:3000" autoCapitalize="none" keyboardType="url" />
+            <Field label="Server address" value={server} onChangeText={setServer} placeholder="192.168.1.5:3000 or https://…" autoCapitalize="none" keyboardType="url" />
             <Field label="Shop ID" value={company} onChangeText={setCompany} placeholder="xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx" autoCapitalize="none" />
             <Field label="Name for this phone" value={label} onChangeText={setLabel} hint="Shown in the list of signed-in devices." />
             <View style={{ height: 4 }} />

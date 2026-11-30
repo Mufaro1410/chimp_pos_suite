@@ -15,7 +15,7 @@ export function TrendChart({ bars, money, height = 120 }: { bars: Bar[]; money: 
       <Svg width="100%" height={height} viewBox={`0 0 ${width} ${height}`} preserveAspectRatio="none">
         {bars.map((b, i) => {
           const h = Math.max(b.value > 0 ? 3 : 1, b.height * (height - 4));
-          return <Rect key={b.day} x={i * (w + gap)} y={height - h} width={w} height={h} rx={n > 10 ? 1 : 3} fill={i === n - 1 ? C.primary : '#9dbdf0'} />;
+          return <Rect key={b.day} x={i * (w + gap)} y={height - h} width={w} height={h} rx={n > 10 ? 1 : 3} fill={i === n - 1 ? C.primary : C.chartSoft} />;
         })}
       </Svg>
       <View style={[s.row, { gap: 0, marginTop: 4 }]}>

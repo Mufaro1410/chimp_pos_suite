@@ -1,12 +1,24 @@
 /** The few building blocks every screen uses, in the desktop app's colours. */
 import { type ReactNode } from 'react';
-import { ActivityIndicator, Pressable, StyleSheet, Text, TextInput, View, type StyleProp, type TextInputProps, type ViewStyle } from 'react-native';
+import { ActivityIndicator, Pressable, StyleSheet, Text, TextInput, View, Appearance, type StyleProp, type TextInputProps, type ViewStyle } from 'react-native';
 
-export const C = {
+const LIGHT = {
   bg: '#f5f6f8', surface: '#ffffff', surface2: '#f0f2f5', border: '#dfe3e8', text: '#1a1d21', muted: '#667085',
-  primary: '#1d6fdc', primaryText: '#ffffff', primarySoft: '#e6f0fd',
+  primary: '#1d6fdc', primaryText: '#ffffff', primarySoft: '#e6f0fd', chartSoft: '#9dbdf0',
   danger: '#c62828', dangerSoft: '#fdeaea', success: '#1b7f4b', successSoft: '#e4f5ec', warn: '#a15c00', warnSoft: '#fff3dc',
 };
+const DARK: typeof LIGHT = {
+  bg: '#0f1115', surface: '#181b21', surface2: '#20242b', border: '#2c313a', text: '#e8eaed', muted: '#9aa3af',
+  primary: '#4b93f0', primaryText: '#ffffff', primarySoft: '#1a2b45', chartSoft: '#2f4a74',
+  danger: '#ff6b6b', dangerSoft: '#3a1b1b', success: '#46c17f', successSoft: '#16301f', warn: '#f0b45a', warnSoft: '#3a2c12',
+};
+
+/**
+ * Light or dark, as the phone is set when ChimpPOS opens (app.json: userInterfaceStyle "automatic").
+ * The styles below are made once, so a change of the phone's setting shows the next time the app opens.
+ */
+export const scheme: 'light' | 'dark' = Appearance.getColorScheme() === 'dark' ? 'dark' : 'light';
+export const C = scheme === 'dark' ? DARK : LIGHT;
 
 type Variant = 'primary' | 'secondary' | 'ghost' | 'danger';
 
