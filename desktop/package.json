@@ -1,6 +1,6 @@
 {
   "name": "@chimppos/desktop",
-  "version": "0.14.0",
+  "version": "0.15.0",
   "private": true,
   "type": "module",
   "scripts": {
@@ -9,7 +9,7 @@
     "typecheck": "tsc --noEmit",
     "preview": "vite preview",
     "test": "vitest run",
-    "test:e2e": "node e2e/run.mjs && node e2e/selling.mjs && node e2e/buying.mjs && node e2e/admin.mjs && node e2e/fiscal.mjs && node e2e/currency.mjs && node e2e/transfers.mjs",
+    "test:e2e": "node e2e/run.mjs && node e2e/selling.mjs && node e2e/buying.mjs && node e2e/admin.mjs && node e2e/fiscal.mjs && node e2e/currency.mjs && node e2e/transfers.mjs && node e2e/offline.mjs",
     "tauri": "tauri"
   },
   "dependencies": {

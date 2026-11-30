@@ -40,6 +40,8 @@ button, input, select, textarea { font: inherit; color: inherit; }
 .nav-link.active { background: var(--primary-soft); color: var(--primary); font-weight: 600; }
 .main { display: flex; flex-direction: column; min-width: 0; min-height: 0; }
 .topbar { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 10px 24px; background: var(--surface); border-bottom: 1px solid var(--border); }
+.offline-banner { background: var(--warn-soft, #fff4e5); color: var(--warn, #8a5a00); border-bottom: 1px solid var(--border); padding: 8px 24px; font-size: 13px; }
+.plain-link { text-decoration: none; }
 .content { padding: 24px; overflow: auto; flex: 1; min-height: 0; overscroll-behavior: contain; position: relative; }
 .backdrop { display: none; }
 @media (max-width: 900px) {

@@ -1,4 +1,4 @@
-import { ApiError, NetworkError, P, cents, d, formatQty, isDecimalString, uuid, type Customer, type PaymentMethod, type Product, type Sale, type SaleLineInput, type Variant } from '@chimppos/core';
+import { ApiError, NetworkError, P, browseCatalog, catalogAllowsDecimal, cents, d, findLocal, formatQty, isDecimalString, offlineReceipt, uuid, type Customer, type PaymentMethod, type Product, type ReceiptDoc, type Sale, type SaleLineInput, type SalePaymentInput, type Variant } from '@chimppos/core';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent } from 'react';
 import { Link } from 'react-router-dom';
@@ -6,10 +6,10 @@ import { errorMessage } from '../lib/errors';
 import { fmtDateTime, useLocations, useMoney, useShopBasics, useUnits } from '../lib/hooks';
 import { payLabel } from '../lib/labels';
 import { findCustomer } from '../lib/lookup';
-import { useApi, useAuth } from '../lib/session';
+import { useApi, useAuth, useOffline } from '../lib/session';
 import { useOpenSession, useRegisters, useTill } from '../lib/till';
 import { Alert, Badge, Button, DataTable, EmptyState, ErrorBox, Modal, SearchInput, Spinner } from '../ui';
-import { Receipt, printReceipt } from '../ui/Receipt';
+import { Receipt, ReceiptView, printDocument, printReceipt } from '../ui/Receipt';
 import { loadPrinter, openCashDrawer, targetOf } from '../lib/printer';
 import { useSaleInvoice } from '../lib/fiscal';
 import { convertPrice, rateText, useCurrencies, useMoneyIn } from '../lib/currency';
@@ -53,7 +53,7 @@ const validDiscount = (l: Line) => !l.discount || (isDecimalString(l.discount, 2
 
 export function PosPage() {
   const api = useApi();
-  const { can } = useAuth();
+  const { can, user } = useAuth();
   const taxMode = useTaxMode();
   const taxRates = useTaxRates(taxMode.vatRegistered);
   const toast = useToast();
@@ -70,8 +70,18 @@ export function PosPage() {
   const locations = useLocations();
   const registers = useRegisters(can(P.cashView));
   const { registerId } = useTill();
-  const register = (registers.data ?? []).find((r) => r.id === registerId) ?? null;
-  const session = useOpenSession(register?.id);
+  // Without a connection the till sells from this computer's copy of the products (see useOffline).
+  const off = useOffline();
+  const offline = off.capable && !off.online;
+  const copy = off.engine.getCatalog();
+  const copyRegister = registerId ? copy.registers[String(registerId)] : undefined;
+  const register = (registers.data ?? []).find((r) => r.id === registerId) ?? (copyRegister?.is_active ? { id: copyRegister.id, name: copyRegister.name, location_id: copyRegister.location_id } : null);
+  const session = useOpenSession(offline ? undefined : register?.id);
+  // remember whether the shift is open, so cash can still be taken offline
+  useEffect(() => {
+    if (register && !offline && !session.isPending && !session.isError) off.engine.noteShift(register.id, !!session.data);
+  }, [register?.id, offline, session.isPending, session.isError, session.data]); // eslint-disable-line react-hooks/exhaustive-deps
+  const shiftOpen = offline ? !!(register && off.shifts[register.id]) : !!session.data;
 
   const [search, setSearch] = useState('');
   const [lines, setLines] = useState<Line[]>([]);
@@ -80,20 +90,27 @@ export function PosPage() {
   const [paying, setPaying] = useState(false);
   const [picking, setPicking] = useState<'customer' | 'drafts' | null>(null);
   const [done, setDone] = useState<{ sale: Sale; customerName: string | null } | null>(null);
+  const [offlineDone, setOfflineDone] = useState<{ number: string; doc: ReceiptDoc; cash: boolean; change: string | null } | null>(null);
   const searchRef = useRef<HTMLDivElement>(null);
   const focusSearch = () => searchRef.current?.querySelector('input')?.focus();
 
-  const locationId = register?.location_id ?? (locations.data ?? []).find((l) => l.is_default)?.id;
-  const allowsDecimal = useCallback((unitId: number) => (units.data ?? []).find((u) => u.id === unitId)?.allows_decimal ?? true, [units.data]);
+  const locationId = register?.location_id ?? (locations.data ?? []).find((l) => l.is_default)?.id ?? Object.values(copy.locations).find((l) => l.is_default)?.id;
+  const allowsDecimal = useCallback(
+    (unitId: number) => (units.data ? units.data.find((u) => u.id === unitId)?.allows_decimal ?? true : catalogAllowsDecimal(copy, unitId)),
+    [units.data, copy],
+  );
 
   const results = useQuery({
     queryKey: ['pos-products', search],
+    enabled: !offline,
     queryFn: ({ signal }) => api.products.page({ search: search.trim() || undefined, pageSize: 40, signal }),
     staleTime: 30_000,
   });
   const tiles = useMemo(
-    () => (results.data?.items ?? []).filter((p) => p.is_active).flatMap((p) => p.variants.filter((v) => v.is_active).map((v) => ({ p, v }))),
-    [results.data],
+    () => (offline
+      ? browseCatalog(off.engine.products(), search, 40)
+      : (results.data?.items ?? []).filter((p) => p.is_active).flatMap((p) => p.variants.filter((v) => v.is_active).map((v) => ({ p, v })))),
+    [results.data, offline, search, off.engine, off.catalogAt],
   );
 
   const add = useCallback((p: Product, v: Variant) => {
@@ -146,12 +163,36 @@ export function PosPage() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [rate, currency]);
 
+  // Offline sales are recorded in the shop's own currency (the rate cannot be checked with the server).
+  useEffect(() => {
+    if (offline && currency) {
+      setCurrency(null);
+      reprice('1');
+      toast.error(`Offline: the sale is back in ${cur.base}`);
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [offline]);
+
   /** Enter in the search box: an exact barcode/SKU match (scanner) or a single result goes straight into the cart. */
   async function onSearchKey(e: KeyboardEvent<HTMLDivElement>) {
     if (e.key !== 'Enter') return;
     const term = (e.target as HTMLInputElement).value.trim();
     if (!term) return;
     e.preventDefault();
+    const input = e.target as HTMLInputElement;
+    if (offline) {
+      const pick = findLocal(off.engine.products(), term);
+      if (pick) {
+        add(pick.p, pick.v);
+        setSearch('');
+        input.value = '';
+        input.select();
+      } else {
+        setSearch(term);
+        if (!browseCatalog(off.engine.products(), term, 1).length) toast.error(off.catalogAt ? `Nothing in this computer's copy matches “${term}”` : 'Offline, and this computer has no copy of the products yet.');
+      }
+      return;
+    }
     try {
       const page = await api.products.page({ search: term, pageSize: 10 });
       const all = page.items.filter((p) => p.is_active).flatMap((p) => p.variants.filter((v) => v.is_active).map((v) => ({ p, v })));
@@ -167,6 +208,16 @@ export function PosPage() {
         if (!all.length) toast.error(`Nothing matches “${term}”`);
       }
     } catch (err) {
+      if (err instanceof NetworkError && off.capable) {
+        off.engine.markOffline(err.message);
+        const pick = findLocal(off.engine.products(), term);
+        if (pick) {
+          add(pick.p, pick.v);
+          setSearch('');
+          input.value = '';
+          return;
+        }
+      }
       toast.error(errorMessage(err));
     }
   }
@@ -179,7 +230,7 @@ export function PosPage() {
     (a, l) => {
       if (!(validQty(l) && validPrice(l) && validDiscount(l))) return a;
       const amount = lineTotal(l);
-      const r = taxMode.vatRegistered ? lineVat(amount, lineTax(taxRates.data, l), taxMode.inclusive) : { tax: d(0), total: amount };
+      const r = taxMode.vatRegistered ? lineVat(amount, lineTax(taxRates.data ?? (copy.taxRates.length ? copy.taxRates : undefined), l), taxMode.inclusive) : { tax: d(0), total: amount };
       return { net: a.net.plus(amount), tax: a.tax.plus(r.tax), total: a.total.plus(r.total) };
     },
     { net: d(0), tax: d(0), total: d(0) },
@@ -207,6 +258,39 @@ export function PosPage() {
     const next = { id: sale.id, version: sale.version, number: sale.sale_number };
     setDraft(next);
     return next;
+  }
+
+  /**
+   * Keeps the sale on this computer and sends it as soon as the server can be reached. `key` is the
+   * payment dialog's checkout key: if an online attempt had in fact gone through, the server answers
+   * with that sale instead of recording it twice.
+   */
+  async function saveOffline(payments: SalePaymentInput[], key: string) {
+    if (!locationId) throw new Error('No stock location is known on this computer yet. Connect once so it can copy the shop’s details.');
+    if (!user) throw new Error('Not signed in.');
+    const number = await off.engine.nextNumber();
+    const at = new Date().toISOString();
+    const cash = payments.some((p) => p.payment_method === 'cash');
+    const changes = payments.map((p) => (p.payment_method === 'cash' ? d(p.tendered_amount ?? p.amount).minus(d(p.amount)) : d(0)));
+    const change = changes.reduce((a, c) => a.plus(c), d(0));
+    await off.engine.record({
+      client_op_id: key, op_type: 'sale.checkout', client_created_at: at,
+      payload: {
+        location_id: locationId, register_id: cash ? register?.id ?? null : null, customer_id: null,
+        notes: `Sold offline: receipt ${number}`, items, payments,
+      },
+      user_id: user.user_id, user_name: user.name, local_number: number, total: total.toFixed(2), currency: cur.base,
+      draft_sale_id: draft?.id ?? null, status: 'pending', attempts: 0,
+    });
+    const doc = offlineReceipt({
+      shop: { name: shop?.name ?? '', currency: cur.base, locale: shop?.locale?.replace('_', '-') }, number, at, cashier: user.name,
+      lines: lines.map((l) => ({ name: `${l.name}${l.variantName && l.variantName !== 'Default' ? ` ${l.variantName}` : ''}`, quantity: d(l.qty).toFixed(), unitPrice: d(l.unitPrice).toFixed(), total: lineTotal(l).toFixed(2) })),
+      total: total.toFixed(2), vat: taxMode.vatRegistered ? { inclusive: taxMode.inclusive, amount: vat.tax.toFixed(4) } : null,
+      payments: payments.map((p, i) => ({ method: p.payment_method, amount: p.amount, tendered: p.tendered_amount ?? p.amount, change: changes[i]!.toFixed(2), reference: p.reference })),
+    });
+    setPaying(false);
+    setOfflineDone({ number, doc, cash, change: change.gt(0) ? change.toFixed(2) : null });
+    reset();
   }
 
   const park = useMutation({
@@ -275,14 +359,23 @@ export function PosPage() {
         <h1>Sell</h1>
         <div className="row wrap">
           {register ? (
-            session.data ? <Badge tone="success">{register.name}: open</Badge>
-              : session.isPending ? <Spinner /> : <Badge tone="warn">{register.name}: closed</Badge>
+            shiftOpen ? <Badge tone="success">{register.name}: open</Badge>
+              : !offline && session.isPending ? <Spinner /> : <Badge tone="warn">{register.name}: closed</Badge>
           ) : <Badge tone="warn">No register chosen for this computer</Badge>}
-          {can(P.cashView) && <Link to="/cash" className="btn small ghost">Cash registers</Link>}
-          <Button small onClick={() => setPicking('drafts')}>Parked sales</Button>
+          {can(P.cashView) && !offline && <Link to="/cash" className="btn small ghost">Cash registers</Link>}
+          <Button small disabled={offline} onClick={() => setPicking('drafts')}>Parked sales</Button>
         </div>
       </div>
-      {register && !session.isPending && !session.data && (
+      {offline && (
+        <div style={{ marginBottom: 12 }} data-testid="pos-offline">
+          <Alert tone="info">
+            {off.catalogAt
+              ? `Selling offline from this computer’s copy of the products. Sales are saved here and sent when the connection is back. ${cur.base} only; customers and parked sales need the connection.`
+              : 'Offline, and this computer has no copy of the products yet: connect once so it can make one.'}
+          </Alert>
+        </div>
+      )}
+      {register && !offline && !session.isPending && !session.data && (
         <div style={{ marginBottom: 12 }}><Alert tone="info">{register.name} is closed. Card and mobile-money sales still work; to take cash, open the shift on the <Link to="/cash">Cash registers</Link> page.</Alert></div>
       )}
       {!register && can(P.cashView) && (
@@ -294,9 +387,9 @@ export function PosPage() {
             <SearchInput value={search} onChange={setSearch} label="Find or scan a product" placeholder="Search or scan a barcode (F2), Enter adds it" delay={250} />
           </div>
           <div className="pos-results card-pad" style={{ paddingTop: 4 }} aria-label="Products">
-            {results.isError ? <ErrorBox message={errorMessage(results.error)} onRetry={() => results.refetch()} />
-              : results.isPending ? <Spinner />
-              : tiles.length === 0 ? <EmptyState title={search ? 'No matching products' : 'No products yet'} />
+            {!offline && results.isError ? <ErrorBox message={errorMessage(results.error)} onRetry={() => results.refetch()} />
+              : !offline && results.isPending ? <Spinner />
+              : tiles.length === 0 ? <EmptyState title={offline && !off.catalogAt ? 'No copy of the products on this computer yet' : search ? 'No matching products' : 'No products yet'} />
               : tiles.map(({ p, v }) => (
                 <button key={v.id} className="pos-tile" onClick={() => { add(p, v); focusSearch(); }} aria-label={`Add ${p.name} ${v.name}`}>
                   <strong>{p.name}</strong>
@@ -312,7 +405,7 @@ export function PosPage() {
             <div className="spread card-pad" style={{ borderBottom: '1px solid var(--border)', paddingTop: 8, paddingBottom: 8 }}>
               <div className="pay-methods" role="group" aria-label="Sale currency">
                 {[cur.base, ...cur.sellable.map((c) => c.currency_code)].map((code) => (
-                  <Button key={code} small aria-pressed={saleCurrency === code} onClick={() => switchCurrency(code)}>{code}</Button>
+                  <Button key={code} small aria-pressed={saleCurrency === code} disabled={offline && code !== cur.base} onClick={() => switchCurrency(code)}>{code}</Button>
                 ))}
               </div>
               {currency && rate && <span className="muted" style={{ fontSize: 12 }} data-testid="sale-rate">{rateText(cur.base, currency, rate)}</span>}
@@ -325,7 +418,7 @@ export function PosPage() {
             </div>
             <div className="row">
               {customer && <Button small variant="ghost" onClick={() => setCustomer(null)} aria-label="Remove customer">✕</Button>}
-              {can(P.customersView) && <Button small onClick={() => setPicking('customer')}>{customer ? 'Change' : 'Customer'}</Button>}
+              {can(P.customersView) && <Button small disabled={offline} onClick={() => setPicking('customer')}>{customer ? 'Change' : 'Customer'}</Button>}
             </div>
           </div>
           <div className="pos-cart">
@@ -360,8 +453,8 @@ export function PosPage() {
             <div className="spread"><span className="muted">{lines.length} line{lines.length === 1 ? '' : 's'}</span><span style={{ fontSize: 24, fontWeight: 700 }} data-testid="cart-total">{money(total.toFixed())}</span></div>
             <Button variant="primary" className="charge" disabled={!itemsValid || !can(P.salesCheckout)} onClick={() => setPaying(true)}>Charge {money(total.toFixed())} (F9)</Button>
             <div className="row">
-              <Button className="grow" disabled={!itemsValid || park.isPending} loading={park.isPending} onClick={() => park.mutate()}>Park sale</Button>
-              {draft && can(P.salesCancel) ? (
+              <Button className="grow" disabled={!itemsValid || park.isPending || offline} loading={park.isPending} onClick={() => park.mutate()}>Park sale</Button>
+              {draft && can(P.salesCancel) && !offline ? (
                 <Button className="grow" variant="ghost" loading={cancelDraft.isPending} onClick={() => cancelDraft.mutate()}>Cancel draft</Button>
               ) : <Button className="grow" variant="ghost" disabled={!lines.length && !customer} onClick={reset}>Clear</Button>}
             </div>
@@ -370,7 +463,8 @@ export function PosPage() {
       </div>
 
       {paying && (
-        <PaymentDialog total={total.toFixed()} currency={saleCurrency} baseCurrency={cur.base} customer={customer} registerId={session.data ? register?.id ?? null : null}
+        <PaymentDialog total={total.toFixed()} currency={saleCurrency} baseCurrency={cur.base} customer={customer} registerId={shiftOpen ? register?.id ?? null : null}
+          offline={offline} canSaveOffline={off.capable && !!off.catalogAt && !customer && !currency} saveOffline={saveOffline}
           onRateChanged={() => void qc.invalidateQueries({ queryKey: ['currencies'] })}
           registerName={register?.name ?? null}
           onClose={() => setPaying(false)}
@@ -385,6 +479,7 @@ export function PosPage() {
       {picking === 'customer' && <CustomerPicker onClose={() => setPicking(null)} onPick={(c) => { setCustomer(c); setPicking(null); }} />}
       {picking === 'drafts' && <DraftsDialog onClose={() => setPicking(null)} onResume={resume} />}
       {done && <DoneDialog sale={done.sale} customerName={done.customerName} onClose={() => setDone(null)} />}
+      {offlineDone && <OfflineDoneDialog {...offlineDone} onClose={() => { setOfflineDone(null); setTimeout(focusSearch, 0); }} />}
     </div>
   );
 }
@@ -427,14 +522,51 @@ function DoneDialog({ sale, customerName, onClose }: { sale: Sale; customerName:
   );
 }
 
+/** A sale kept on this computer: its own receipt (marked as recorded offline), printed like any other. */
+function OfflineDoneDialog({ number, doc, cash, change, onClose }: { number: string; doc: ReceiptDoc; cash: boolean; change: string | null; onClose: () => void }) {
+  const money = useMoney();
+  const toast = useToast();
+  const print = (drawer: boolean) => printDocument(doc, { drawer }).catch((e) => toast.error(errorMessage(e)));
+  const handled = useRef(false);
+  useEffect(() => {
+    if (handled.current) return;
+    handled.current = true;
+    const printer = loadPrinter();
+    if (!targetOf(printer)) return;
+    if (printer.autoPrint) void print(cash);
+    else if (cash && printer.openDrawer) openCashDrawer().catch((e) => toast.error(errorMessage(e)));
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+  return (
+    <Modal title={`Sale ${number} saved on this computer`} onClose={onClose}
+      footer={<><Button onClick={() => void print(false)}>Print receipt</Button><Button variant="primary" onClick={onClose}>New sale</Button></>}>
+      <div className="stack">
+        {change && (
+          <div className="center" style={{ textAlign: 'center' }}>
+            <div className="muted">Change due</div>
+            <div className="change-due" data-testid="change-due">{money(change)}</div>
+          </div>
+        )}
+        <Alert tone="info">Recorded offline. It is sent to the server, and gets its sale number and any fiscal tax invoice, when the connection is back.</Alert>
+        <ReceiptView doc={doc} />
+      </div>
+    </Modal>
+  );
+}
+
 /* --------------------------------------------------------------------- payment */
 
 interface PayLine { key: string; method: PaymentMethod; amount: string; tendered: string; reference: string }
 const METHODS: PaymentMethod[] = ['cash', 'card', 'mobile_money', 'other'];
 
-function PaymentDialog({ total, currency, baseCurrency, customer, registerId, registerName, prepare, onPaid, onClose, onRateChanged }: {
+function PaymentDialog({ total, currency, baseCurrency, customer, registerId, registerName, prepare, onPaid, onClose, onRateChanged, offline, canSaveOffline, saveOffline }: {
   total: string; currency: string; baseCurrency: string; customer: Customer | null; registerId: number | null; registerName: string | null;
   prepare: () => Promise<Draft>; onPaid: (s: Sale) => void; onClose: () => void; onRateChanged: () => void;
+  /** no connection: the sale is kept on this computer */
+  offline: boolean;
+  /** a sale whose connection drops while paying can be kept on this computer instead */
+  canSaveOffline: boolean;
+  saveOffline: (payments: SalePaymentInput[], key: string) => Promise<void>;
 }) {
   const api = useApi();
   const { can } = useAuth();
@@ -445,6 +577,7 @@ function PaymentDialog({ total, currency, baseCurrency, customer, registerId, re
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [key] = useState(uuid); // one checkout key per dialog: retries after a lost response cannot charge twice
+  const [lost, setLost] = useState(false);
   // the total moves if the exchange rate changes while paying: keep a single payment in step with it
   const lastTotal = useRef(total);
   useEffect(() => {
@@ -457,11 +590,13 @@ function PaymentDialog({ total, currency, baseCurrency, customer, registerId, re
   const paid = pays.reduce((a, p) => a.plus(isDecimalString(p.amount) ? d(p.amount) : 0), d(0));
   const remaining = d(total).minus(paid);
   // customer accounts are kept in the shop's own currency
-  const canCredit = !!customer && customer.credit_enabled && can(P.customersCredit) && !inOther;
+  const canCredit = !offline && !!customer && customer.credit_enabled && can(P.customersCredit) && !inOther;
   const change = pays.reduce((a, p) => (p.method === 'cash' && isDecimalString(p.tendered) && d(p.tendered).gt(d(p.amount || 0)) ? a.plus(d(p.tendered).minus(d(p.amount || 0))) : a), d(0));
   const set = (k: string, patch: Partial<PayLine>) => setPays((ps) => ps.map((p) => (p.key === k ? { ...p, ...patch } : p)));
 
   function validate(): string | null {
+    if (offline && customer) return 'Sales to a customer need the connection. Remove the customer to sell offline.';
+    if (offline && !canSaveOffline) return 'Offline, and this computer has no copy of the products yet. Connect once so it can make one.';
     for (const p of pays) {
       if (!isDecimalString(p.amount, 4) || d(p.amount).lte(0)) return 'Every payment needs an amount above zero.';
       if (p.method === 'cash' && p.tendered && (!isDecimalString(p.tendered, 4) || d(p.tendered).lt(d(p.amount)))) return 'Cash given must be at least the cash amount.';
@@ -469,6 +604,7 @@ function PaymentDialog({ total, currency, baseCurrency, customer, registerId, re
     }
     if (remaining.isNegative()) return `The payments add up to more than the total. Reduce them by ${money(remaining.abs().toFixed())}.`;
     if (remaining.gt(0) && !canCredit) {
+      if (offline) return `${money(remaining.toFixed())} is still unpaid. Offline sales must be paid in full.`;
       if (!customer) return `${money(remaining.toFixed())} is still unpaid. Walk-in sales must be paid in full.`;
       if (!customer.credit_enabled) return `${customer.name} does not have an account with credit. Take the remaining ${money(remaining.toFixed())}.`;
       if (inOther) return `Sales on account are in ${baseCurrency} only. Take the remaining ${money(remaining.toFixed())}, or sell in ${baseCurrency}.`;
@@ -483,20 +619,44 @@ function PaymentDialog({ total, currency, baseCurrency, customer, registerId, re
     if (v) return setError(v);
     setBusy(true);
     try {
+      if (offline) {
+        await saveOffline(payments(), key);
+        return;
+      }
       const draft = await prepare();
       const out = await api.sales.checkout(draft.id, {
         // The register goes with cash only: the server refuses one on a card-only sale.
         expected_version: draft.version, idempotency_key: key, register_id: pays.some((p) => p.method === 'cash') ? registerId : null,
-        payments: pays.map((p) => ({
-          payment_method: p.method, amount: d(p.amount).toFixed(),
-          tendered_amount: p.method === 'cash' && p.tendered ? d(p.tendered).toFixed() : d(p.amount).toFixed(),
-          reference: p.reference.trim() || null,
-        })),
+        payments: payments(),
       });
       onPaid(out);
     } catch (e) {
       if (e instanceof ApiError && e.code === 'EXCHANGE_RATE_CHANGED') onRateChanged();
+      if (e instanceof NetworkError && canSaveOffline) setLost(true);
       setError(checkoutMessage(e, money));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  function payments(): SalePaymentInput[] {
+    return pays.map((p) => ({
+      payment_method: p.method, amount: d(p.amount).toFixed(),
+      tendered_amount: p.method === 'cash' && p.tendered ? d(p.tendered).toFixed() : d(p.amount).toFixed(),
+      reference: p.reference.trim() || null,
+    }));
+  }
+
+  /** The connection dropped while paying: keep the sale here, under the same checkout key. */
+  async function keepHere() {
+    setError(null);
+    const v = remaining.gt(0) ? `${money(remaining.toFixed())} is still unpaid. Offline sales must be paid in full.` : null;
+    if (v) return setError(v);
+    setBusy(true);
+    try {
+      await saveOffline(payments(), key);
+    } catch (e) {
+      setError(errorMessage(e));
     } finally {
       setBusy(false);
     }
@@ -504,8 +664,11 @@ function PaymentDialog({ total, currency, baseCurrency, customer, registerId, re
 
   return (
     <Modal title={`Take payment: ${money(total)}`} onClose={busy ? () => undefined : onClose} wide
-      footer={<><Button onClick={onClose} disabled={busy}>Back</Button><Button variant="primary" loading={busy} onClick={() => void confirm()}>Complete sale</Button></>}>
+      footer={<><Button onClick={onClose} disabled={busy}>Back</Button>
+        {lost && !offline && <Button disabled={busy} onClick={() => void keepHere()}>Save on this computer instead</Button>}
+        <Button variant="primary" loading={busy} onClick={() => void confirm()}>{offline ? 'Complete sale offline' : 'Complete sale'}</Button></>}>
       <div className="stack" aria-label="Payment">
+        {offline && <Alert tone="info">Offline: the sale is saved on this computer and sent when the connection is back.</Alert>}
         {error && <Alert>{error}</Alert>}
         {pays.map((p, i) => (
           <div key={p.key} className="card card-pad stack" style={{ boxShadow: 'none' }}>

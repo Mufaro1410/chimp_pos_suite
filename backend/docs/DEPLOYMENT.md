@@ -99,7 +99,7 @@ Copy `/var/backups/chimppos` somewhere else as well (another server, or object s
 the same server is lost with it. Try a restore into a scratch database once a month (`scripts/restore.sh`).
 
 **When the shop's internet drops:** the phone app keeps selling offline and sends the sales when the connection is
-back; the desktop till waits for the connection. A 4G router or phone hotspot as a backup line avoids lost sales.
+back; so does the desktop till (README, "Selling offline on the desktop"). A 4G router or phone hotspot as a backup line avoids lost sales.
 
 **Updating:** `git pull`, then `docker compose --env-file .env.production up -d --build`. Take a backup first.
 

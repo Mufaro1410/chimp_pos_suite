@@ -1,13 +1,17 @@
 /**
- * Keeps the phone working without a connection:
+ * Keeps a till (the phone app, the desktop app) working without a connection:
  *  - a local copy of products, prices, stock, locations and registers, refreshed from the server's
  *    change feeds every minute while online;
  *  - an outbox of sales made offline, sent (in order, safe to resend) as soon as the server answers;
  *  - an "online" flag the screens follow, set from real requests and a health check while offline.
- * Everything is saved on the phone, so closing the app or a flat battery loses nothing.
+ * Everything is saved on the device, so closing the app or a flat battery loses nothing.
  */
-import { ApiError, NetworkError, checkHealth, d, type Api, type AuthManager, type Product } from '@chimppos/core';
-import { settings } from '../platform';
+import type { Api } from '../api';
+import type { AuthManager } from '../auth';
+import { checkHealth } from '../client';
+import { ApiError, NetworkError } from '../http';
+import { d } from '../money';
+import type { Product } from '../types';
 import { FEEDS, applyPage, emptyCatalog, toProducts, type Catalog, type Feed } from './catalog';
 import { applyResults, localNumber, nextBatch, type OutboxOp } from './outbox';
 
@@ -18,6 +22,12 @@ const TICK_MS = 15_000;
 const FEED_PERMISSION: Record<Feed, string> = {
   locations: 'products.view', products: 'products.view', variants: 'products.view', stock: 'inventory.view', registers: 'cash_register.view',
 };
+
+/** Where the engine keeps its copy and outbox: AsyncStorage on the phone, localStorage on the desktop. */
+export interface KeyValueStore {
+  get(key: string): Promise<string | null>;
+  set(key: string, value: string): Promise<void>;
+}
 
 export interface OfflineState {
   online: boolean;
@@ -49,6 +59,7 @@ export class OfflineEngine {
     private readonly baseUrl: string,
     private readonly companyId: string,
     private readonly deviceLabel: string,
+    private readonly settings: KeyValueStore,
   ) {}
 
   private key(k: string) {
@@ -77,7 +88,7 @@ export class OfflineEngine {
   }
 
   async load() {
-    const [cat, box, meta] = await Promise.all([settings.get(this.key('catalog')), settings.get(this.key('outbox')), settings.get(this.key('meta'))]);
+    const [cat, box, meta] = await Promise.all([this.settings.get(this.key('catalog')), this.settings.get(this.key('outbox')), this.settings.get(this.key('meta'))]);
     try {
       const c = cat ? (JSON.parse(cat) as Catalog) : null;
       if (c?.version === 1) this.catalog = c;
@@ -101,11 +112,11 @@ export class OfflineEngine {
   }
 
   private saveMeta() {
-    return settings.set(this.key('meta'), JSON.stringify({ deviceTag: this.deviceTag, counter: this.counter, shifts: this.state.shifts }));
+    return this.settings.set(this.key('meta'), JSON.stringify({ deviceTag: this.deviceTag, counter: this.counter, shifts: this.state.shifts }));
   }
   private saveOutbox(outbox: OutboxOp[]) {
     this.set({ outbox });
-    return settings.set(this.key('outbox'), JSON.stringify(outbox));
+    return this.settings.set(this.key('outbox'), JSON.stringify(outbox));
   }
 
   start() {
@@ -166,8 +177,16 @@ export class OfflineEngine {
     }
     this.set({ syncing: true });
     try {
-      await this.push();
+      const sent = await this.push();
       if (force || Date.now() - this.lastPull > PULL_EVERY_MS || !this.catalog.syncedAt) await this.pull();
+      else if (!sent) {
+        // nothing else reached the server this round: a light check, so a dropped connection shows quickly
+        const h = await checkHealth(this.baseUrl).catch(() => ({ ok: false }));
+        if (!h.ok) {
+          this.markOffline();
+          return;
+        }
+      }
       this.set({ lastError: null });
     } catch (e) {
       if (e instanceof NetworkError) this.markOffline(e.message);
@@ -212,17 +231,19 @@ export class OfflineEngine {
     this.catalog = c;
     this.productsCache = null;
     this.lastPull = Date.now();
-    await settings.set(this.key('catalog'), JSON.stringify(c));
+    await this.settings.set(this.key('catalog'), JSON.stringify(c));
     this.set({ catalogAt: c.syncedAt });
   }
 
-  /** Sends this user's waiting operations, in order. */
-  async push() {
+  /** Sends this user's waiting operations, in order. True when anything was sent. */
+  async push(): Promise<boolean> {
     const user = this.auth.getState().user;
-    if (!user) return;
+    if (!user) return false;
+    let sent = false;
     for (;;) {
       const batch = nextBatch(this.state.outbox, user.user_id, 100);
-      if (!batch.length) return;
+      if (!batch.length) return sent;
+      sent = true;
       const res = await this.api.sync.push(`${this.deviceLabel} ${this.deviceTag}`.trim(), batch.map(({ client_op_id, op_type, client_created_at, payload }) => ({ client_op_id, op_type, client_created_at, payload })));
       const before = this.state.outbox;
       await this.saveOutbox(applyResults(before, res.results));
@@ -236,7 +257,7 @@ export class OfflineEngine {
       }
       if (res.results.some((r) => r.status === 'applied' || r.status === 'duplicate')) this.onApplied?.();
       // anything still pending was a transient failure: try again next round
-      if (res.results.some((r) => r.status === 'error' || r.status === 'in_progress')) return;
+      if (res.results.some((r) => r.status === 'error' || r.status === 'in_progress')) return sent;
     }
   }
 

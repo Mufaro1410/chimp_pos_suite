@@ -146,6 +146,8 @@ export function saleReceipt({ sale, shop, customerName, cashier, fiscal }: SaleR
   return { testId: 'receipt', blocks: b };
 }
 
+export interface OfflinePayment { method: string; amount: string; tendered: string; change: string; reference?: string | null }
+
 export interface OfflineReceiptInput {
   shop: ReceiptShop;
   /** the phone's own number, e.g. "P3-0007": the server gives the sale its real number on sync */
@@ -156,12 +158,15 @@ export interface OfflineReceiptInput {
   total: string;
   /** VAT in the total (inclusive pricing) or added to it */
   vat?: { inclusive: boolean; amount: string } | null;
-  payment: { method: string; amount: string; tendered: string; change: string; reference?: string | null };
+  /** one payment (the phone) … */
+  payment?: OfflinePayment;
+  /** … or several (the desktop's split payments) */
+  payments?: OfflinePayment[];
 }
 
 /**
  * The receipt for a sale made without a connection. It says so plainly: the server records the sale
- * (and issues any fiscal tax invoice) when the phone is back online.
+ * (and issues any fiscal tax invoice) when the till is back online.
  */
 export function offlineReceipt(r: OfflineReceiptInput): ReceiptDoc {
   const money = (v: string | number) => fmt(v, r.shop.currency, r.shop.locale);
@@ -183,10 +188,13 @@ export function offlineReceipt(r: OfflineReceiptInput): ReceiptDoc {
   b.push(pair('TOTAL', money(r.total), { big: true }));
   if (vat && vat.inclusive) b.push(pair('includes VAT', money(d(vat.amount).toDecimalPlaces(2).toFixed())));
   b.push(rule);
-  const p = r.payment;
-  b.push(pair(`${payLabel(p.method)}${d(p.tendered).gt(d(p.amount)) ? ` (tendered ${money(p.tendered)})` : ''}`, money(p.amount)));
-  if (p.reference) b.push(pair('Reference', p.reference));
-  if (d(p.change).gt(0)) b.push(pair('Change', money(p.change)));
+  const pays = r.payments ?? (r.payment ? [r.payment] : []);
+  for (const p of pays) {
+    b.push(pair(`${payLabel(p.method)}${d(p.tendered).gt(d(p.amount)) ? ` (tendered ${money(p.tendered)})` : ''}`, money(p.amount)));
+    if (p.reference) b.push(pair('Reference', p.reference));
+  }
+  const change = pays.reduce((a, p) => a.plus(d(p.change)), d(0));
+  if (change.gt(0)) b.push(pair('Change', money(change.toFixed(2))));
   b.push(rule, center('Thank you!'));
   return { testId: 'receipt', blocks: b };
 }

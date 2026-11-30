@@ -1,9 +1,8 @@
 import { MutationCache, QueryCache, QueryClient, QueryClientProvider, useQuery } from '@tanstack/react-query';
-import { ApiError, NetworkError, createClient, formatMoney, type Api, type AuthState, type ChimpClient, type Numeric } from '@chimppos/core';
+import { ApiError, NetworkError, createClient, formatMoney, type Api, type AuthState, type ChimpClient, type Numeric, OfflineEngine, type OfflineState } from '@chimppos/core';
 import { createContext, useContext, useEffect, useMemo, useRef, useSyncExternalStore, type ReactNode } from 'react';
 import type { AppConfig } from './config';
-import { OfflineEngine, type OfflineState } from './offline/engine';
-import { secretStore } from './platform';
+import { secretStore, settings } from './platform';
 
 interface Ctx {
   client: ChimpClient;
@@ -40,7 +39,7 @@ export function ClientProvider({ config, setConfig, children }: { config: AppCon
     [config.baseUrl, config.companyId, config.deviceLabel],
   );
   const offline = useMemo(
-    () => new OfflineEngine(client.api, client.auth, config.baseUrl, config.companyId, config.deviceLabel),
+    () => new OfflineEngine(client.api, client.auth, config.baseUrl, config.companyId, config.deviceLabel, settings),
     [client, config.baseUrl, config.companyId, config.deviceLabel],
   );
   const queryClient = useMemo(() => {

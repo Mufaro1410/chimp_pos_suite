@@ -27,28 +27,9 @@ export interface Line {
   taxCode?: string | null;
 }
 
-export interface Pick {
-  p: Product;
-  v: Variant;
-}
-
-/** Active products flattened to sellable variants. */
-export function sellable(products: Product[]): Pick[] {
-  return products.filter((p) => p.is_active).flatMap((p) => p.variants.filter((v) => v.is_active).map((v) => ({ p, v })));
-}
-
-/**
- * What a scanned or typed code adds: the one variant whose barcode or SKU matches exactly, or the only
- * result. Null when nothing (or more than one thing) matches, so the person chooses.
- */
-export function matchCode(picks: Pick[], code: string): Pick | null {
-  const term = code.trim();
-  if (!term) return null;
-  const exact = picks.filter(({ v }) => v.barcode === term || v.sku?.toLowerCase() === term.toLowerCase());
-  if (exact.length === 1) return exact[0]!;
-  if (exact.length === 0 && picks.length === 1) return picks[0]!;
-  return null;
-}
+// what a product search or a scan yields, shared with the offline copy (in @chimppos/core)
+export { matchCode, sellable, type Pick } from '@chimppos/core';
+import type { Pick } from '@chimppos/core';
 
 /** Adds one of a variant at `rate` (units of the sale currency per 1 of the shop's), merging with a line already in the cart. */
 export function addLine(lines: Line[], { p, v }: Pick, rate: string, allowsDecimal: boolean): Line[] {

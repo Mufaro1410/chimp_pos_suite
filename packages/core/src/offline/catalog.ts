@@ -1,9 +1,9 @@
 /**
- * The phone's local copy of what it needs to sell without a connection, kept up to date from the
+ * The till's local copy (phone and desktop) of what it needs to sell without a connection, kept up to date from the
  * server's change feeds (GET /sync/pull/{entity}). Plain data and functions: easy to store and test.
  */
-import type { Product, SyncBootstrap, TaxRate, Variant } from '@chimppos/core';
-import { matchCode, sellable, type Pick } from '../lib/cart';
+import type { Product, SyncBootstrap, TaxRate, Variant } from '../types';
+import { matchCode, sellable, type Pick } from './picks';
 
 export interface FeedProduct { id: number; category_id: number | null; name: string; description: string | null; track_inventory: boolean; is_active: boolean; version: number }
 export interface FeedVariant {

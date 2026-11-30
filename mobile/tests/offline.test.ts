@@ -1,7 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { SyncPushResult } from '@chimppos/core';
-import { applyPage, browse, emptyCatalog, findLocal, search, toProducts } from '../src/offline/catalog';
-import { applyResults, localNumber, nextBatch, type OutboxOp } from '../src/offline/outbox';
+import { applyPage, applyResults, browseCatalog as browse, emptyCatalog, findLocal, localNumber, nextBatch, searchCatalog as search, toProducts, type OutboxOp } from '@chimppos/core';
 
 const cat = () => {
   let c = { ...emptyCatalog(), units: [{ id: 1, code: 'ea', name: 'Each', symbol: null, allows_decimal: false }, { id: 2, code: 'kg', name: 'Kilogram', symbol: 'kg', allows_decimal: true }] };

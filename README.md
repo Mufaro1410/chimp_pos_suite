@@ -322,7 +322,26 @@ covers moving an existing shop's data across, backups, and connecting the deskto
 
 On a hosted server only the first shop can register itself (`ALLOW_REGISTRATION=true` opens it again).
 
-**The shop's internet connection matters once the server is hosted.** If it drops, the phone app keeps
-selling offline and sends the sales later; the desktop till cannot sell until the connection is back. A
-mobile-data backup (a 4G router or a phone hotspot) avoids lost sales.
+**When the shop's internet drops,** the desktop till and the phone app keep selling (below) and send the
+sales when the connection is back. Everything else (stock work, reports, the web app itself) needs the
+server. A mobile-data backup (a 4G router or a phone hotspot) keeps those going too.
+
+### Selling offline on the desktop
+The desktop app keeps a copy of the products, prices, stock and registers on the computer, refreshed every
+minute while connected. If the server cannot be reached (it notices within about 15 seconds), a banner says
+so and the till carries on:
+* products are found and scanned from the copy;
+* cash (when the register's shift was open when the server was last reached), card, mobile money and other,
+  split payments too; the sale must be paid in full, in the shop's own currency;
+* the sale gets its own receipt number (e.g. `U3H-0001`) and a receipt marked *Recorded offline, not a tax
+  invoice*, printed and with the drawer opened as usual;
+* closing and reopening the program offline keeps the cashier signed in.
+
+Customers, sales on account, parked sales and ZiG need the connection. When it is back, the sales are sent
+by themselves with the time they were made, and get their sale numbers and fiscal invoices. **Settings →
+Working offline** shows the copy, what is waiting (with **Try now**), and any sale the server would not
+accept, such as cash taken after the shift was closed on another computer; those wait for a manager under
+**Administration → Sync issues**. If a payment loses its connection half-way, **Save on this computer
+instead** keeps it without any risk of charging twice. Signing out is held while that person's sales are
+still waiting. The web app cannot sell offline: it is loaded from the server.
 

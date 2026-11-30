@@ -14,3 +14,4 @@ export * from './errors';
 export * from './receipt';
 export * from './connect';
 export * as escpos from './escpos';
+export * from './offline';

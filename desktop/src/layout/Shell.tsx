@@ -1,9 +1,11 @@
 import { P } from '@chimppos/core';
 import { useEffect, useState, type ReactNode } from 'react';
+import { OfflineBanner, OfflineStatus, useMyWaiting } from './Offline';
 import { NavLink, Outlet, useNavigate } from 'react-router-dom';
 import { useShopBasics } from '../lib/hooks';
 import { useAuth, useClient } from '../lib/session';
 import { Button } from '../ui';
+import { useToast } from '../ui/toast';
 
 interface NavItem { to: string; label: string; perm: string; end?: boolean }
 const NAV: { title: string; items: NavItem[] }[] = [
@@ -43,6 +45,8 @@ export function Shell() {
   const { auth } = useClient();
   const shop = useShopBasics();
   const navigate = useNavigate();
+  const toast = useToast();
+  const myWaiting = useMyWaiting();
   // narrow windows: the menu slides over the page; wide windows: the menu button hides or shows it
   const narrow = useNarrow();
   const [open, setOpen] = useState(false);
@@ -93,19 +97,29 @@ export function Shell() {
             <Button className="menu-btn" variant="ghost" aria-label={menuLabel} title={menuLabel} aria-expanded={narrow ? open : !hidden} onClick={toggleMenu}>☰</Button>
             <strong>{shop?.name ?? ' '}</strong>
           </div>
-          <div style={{ position: 'relative' }}>
+          <div className="row" style={{ position: 'relative' }}>
+            <OfflineStatus />
             <Button variant="ghost" aria-haspopup="menu" aria-expanded={menu} onClick={() => setMenu((m) => !m)}>
               {user?.name} <span className="muted">· {user?.roles.join(', ')}</span> ▾
             </Button>
             {menu && (
               <div className="card" role="menu" style={{ position: 'absolute', right: 0, top: '110%', minWidth: 230, zIndex: 40, padding: 6 }} onClick={() => setMenu(false)}>
                 <MenuItem onClick={() => navigate('/account/password')}>Change password</MenuItem>
-                <MenuItem onClick={() => void auth.logout()}>Sign out</MenuItem>
+                <MenuItem onClick={() => {
+                  // sales made offline go to the server in their maker's own session
+                  if (myWaiting > 0) {
+                    toast.error(`${myWaiting} sale${myWaiting === 1 ? '' : 's'} you made offline ${myWaiting === 1 ? 'is' : 'are'} not sent yet. Sign out once ${myWaiting === 1 ? 'it is' : 'they are'} sent (Settings → Working offline), or they wait until you sign in again.`);
+                    navigate('/settings');
+                    return;
+                  }
+                  void auth.logout();
+                }}>Sign out</MenuItem>
                 <MenuItem onClick={() => void auth.logoutAll()}>Sign out of all devices</MenuItem>
               </div>
             )}
           </div>
         </header>
+        <OfflineBanner />
         <main className="content"><Outlet /></main>
       </div>
     </div>

@@ -2,7 +2,7 @@
  * The phone till: find or scan products, adjust quantities, choose the currency, take payment.
  * Pricing, VAT and rounding follow the server exactly (see lib/cart.ts); the server has the final word.
  */
-import { P, convertPrice, d, errorMessage, formatDateTime, offlineReceipt, rateText, type Customer, type ReceiptDoc, type Sale, type SalePaymentInput } from '@chimppos/core';
+import { P, browseCatalog as browseLocal, convertPrice, findLocal, searchCatalog as searchLocal, d, errorMessage, formatDateTime, offlineReceipt, rateText, type Customer, type ReceiptDoc, type Sale, type SalePaymentInput } from '@chimppos/core';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { FlatList, KeyboardAvoidingView, Platform, Pressable, StyleSheet, Text, TextInput, View, useWindowDimensions } from 'react-native';
@@ -11,7 +11,6 @@ import { Scanner, type ScanFeedback } from '../components/Scanner';
 import { CART_PANEL, WIDE_TILL, addLine, changed, edit, gridColumns, lineTotal, linesFromSale, remove, reprice, saleItems, sellable, setQty, step, totals, validLine, validQty, type Line, type Pick } from '../lib/cart';
 import { checkoutMessage } from '../lib/pay';
 import { findByCode, pickName, type Lookup } from '../lib/lookup';
-import { browse as browseLocal, findLocal, search as searchLocal } from '../offline/catalog';
 import { useTill, useUnits } from '../lib/till';
 import { useApi, useAuth, useCurrencies, useMoneyIn, useOffline, useShop, useTaxSetup } from '../session';
 import { Banner, Button, C, Header, s } from '../ui';

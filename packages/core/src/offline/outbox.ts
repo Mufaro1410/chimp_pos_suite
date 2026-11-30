@@ -2,7 +2,7 @@
  * Work done without a connection, waiting to be sent (POST /sync/push). Each operation is created once,
  * never edited, sent in order, and identified by a UUID so resending can never record it twice.
  */
-import type { SalePaymentInput, SaleLineInput, SyncPushOperation, SyncPushResult } from '@chimppos/core';
+import type { SalePaymentInput, SaleLineInput, SyncPushOperation, SyncPushResult } from '../types';
 
 export interface OutboxOp extends SyncPushOperation {
   /** who did it: only their own session may send it, so the server records the right person */
