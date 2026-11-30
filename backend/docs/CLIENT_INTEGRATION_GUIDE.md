@@ -234,3 +234,12 @@ Each notification has `data: {kind: "alerts"}` (or `"test"`) and uses the Androi
 One new alert reads on its own ("Phone Shop: Low stock" / "Cooking Oil, 5 left"); several are summed up
 ("Phone Shop: 3 new alerts" and the first three). Phones that the push service says no longer exist
 (`DeviceNotRegistered`) are removed.
+
+## Many shops on one server
+
+- `POST /auth/register` creates a shop. On a production server it is open only when `ALLOW_REGISTRATION=true`
+  (otherwise only the first shop: `403 REGISTRATION_CLOSED`), and each address may create at most
+  `SIGNUPS_PER_HOUR` shops an hour (default 5 in production): `429 SIGNUP_RATE_LIMITED`.
+- A suspended shop (`chimpPOS_backend shops suspend`) cannot sign in: after a correct password, login answers
+  `403 SHOP_SUSPENDED` with a message that includes the operator's reason. Its existing access tokens and
+  refresh tokens are refused at once (401). Show the message as it is.

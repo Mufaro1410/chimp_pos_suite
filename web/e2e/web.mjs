@@ -143,6 +143,27 @@ await step('without the link, the browser asks which shop (no server address)', 
   await p.getByRole('button', { name: 'Sign in' }).waitFor(T);
   await fresh.close();
 });
+await step('a new shop signs up in the browser and gets its link', async () => {
+  const fresh = await browser.newContext({ viewport: { width: 1280, height: 800 } });
+  const p = await fresh.newPage();
+  await p.goto(`${BASE}/`);
+  await p.getByRole('tab', { name: 'Create a new shop' }).click();
+  await p.getByLabel('Shop name').fill(`Signup Shop ${sfx}`);
+  await p.getByLabel('Your name').fill('Sam Signup');
+  await p.getByLabel('Username').fill('sam');
+  await p.getByLabel('Email').fill(`signup-${sfx}@example.com`);
+  await p.getByLabel('Password', { exact: true }).fill(PW);
+  await p.getByLabel('Confirm password').fill(PW);
+  await p.getByRole('button', { name: 'Create shop' }).click();
+  const link = await p.getByTestId('shop-link').textContent();
+  expect(/\/\?shop=[0-9a-f-]{36}$/.test(link ?? ''), `shop link: ${link}`);
+  await p.getByRole('button', { name: 'Continue to sign in' }).click();
+  await p.getByLabel('Username').fill('sam');
+  await p.getByLabel('Password').fill(PW);
+  await p.getByRole('button', { name: 'Sign in' }).click();
+  await p.getByRole('heading', { name: 'Dashboard' }).waitFor(T);
+  await fresh.close();
+});
 await step('a deep link reloads into the app', async () => {
   const r = await fetch(`${BASE}/reports/anything`);
   expect(r.ok && (await r.text()).includes('<div id="root">'), 'the app is not served for other paths');

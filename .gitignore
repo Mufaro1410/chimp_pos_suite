@@ -29,3 +29,7 @@ mobile/e2e/screens/
 mobile/.expo/
 *.patch
 *.docx
+
+# AWS / production secrets (never commit)
+.env.aws
+.env.production

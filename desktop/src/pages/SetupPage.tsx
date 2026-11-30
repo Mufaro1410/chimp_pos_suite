@@ -1,6 +1,6 @@
 import { ApiError, checkHealth, createSetupClient } from '@chimppos/core';
 import { useState, type FormEvent } from 'react';
-import { UUID_RE, defaultDeviceLabel, normalizeBaseUrl, saveConfig, type AppConfig } from '../lib/config';
+import { UUID_RE, defaultDeviceLabel, normalizeBaseUrl, saveConfig, type AppConfig, browserLink } from '../lib/config';
 import { errorMessage } from '../lib/errors';
 import { isWebApp, platformFetch } from '../lib/platform';
 import { Alert, Button, SelectField, TextField } from '../ui';
@@ -113,6 +113,12 @@ export function SetupPage({ onDone, initialUrl = '' }: { onDone: (c: AppConfig) 
         {created && (
           <div className="stack">
             <Alert tone="success">Your shop is ready.</Alert>
+            {web && (
+              <div className="field">
+                <span className="label">Your shop’s link: bookmark it, it opens your shop from any browser</span>
+                <code className="mono" data-testid="shop-link" style={{ wordBreak: 'break-all' }}>{browserLink(window.location.origin, created)}</code>
+              </div>
+            )}
             <div className="field"><span className="label">Company ID — keep this safe, every device needs it</span><code className="mono" data-testid="company-id">{created}</code></div>
             <Button variant="primary" onClick={() => finish(connected!, created)}>Continue to sign in</Button>
           </div>

@@ -318,7 +318,12 @@ address, as on a hosted server.
   `backend/scripts/web_test.py`.
 
 ### Hosting the shop on the internet
-With the server hosted, the owner works from anywhere in a browser or on the phone, and the tills at the
+**On AWS, for many shops:** `backend/docs/AWS.md` walks through the AWS console step by step (Cape Town
+region, an EC2 server with the app, RDS PostgreSQL for the data, about $70–80 a month to start). Shops sign up
+themselves at the server's address; you list, suspend and restore them with
+`chimpPOS_backend shops list | suspend | resume`.
+
+**On any Linux server:** with the server hosted, the owner works from anywhere in a browser or on the phone, and the tills at the
 shop connect over the internet. `backend/docs/DEPLOYMENT.md` §3c has the steps: a small Linux server, a
 domain name, and `docker compose up` (database, server with web app, and automatic HTTPS). It also
 covers moving an existing shop's data across, backups, and connecting the desktop and phones.

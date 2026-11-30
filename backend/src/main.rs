@@ -19,6 +19,9 @@ USAGE:
     chimpPOS_backend reset-password <company_id> <username>
                                                       Set a user's password (reads it from stdin),
                                                       clears lockout and ends all their sessions
+    chimpPOS_backend shops list [search]              Every shop on this server (name, owner, use)
+    chimpPOS_backend shops suspend <shop_id> [reason] Stop a shop: no sign-in, sessions ended, data kept
+    chimpPOS_backend shops resume <shop_id>           Let a suspended shop sign in again
 ";
 
 fn init_logging() {
@@ -89,9 +92,74 @@ async fn main() {
         None | Some("serve") => serve().await,
         Some("migrate") => run_migrations().await,
         Some("reset-password") => reset_password(&args[1..]).await,
+        Some("shops") => shops(&args[1..]).await,
         Some("-h") | Some("--help") | Some("help") => print!("{USAGE}"),
         Some(other) => {
             eprintln!("Unknown command '{other}'\n\n{USAGE}");
+            std::process::exit(2);
+        }
+    }
+}
+
+async fn shops(args: &[String]) {
+    use chimpPOS_backend::services::platform_service as p;
+    let shop_id = |a: Option<&String>| -> uuid::Uuid {
+        a.and_then(|s| s.parse().ok()).unwrap_or_else(|| {
+            eprintln!("Give the shop's ID (a UUID): see `shops list`.\n\n{USAGE}");
+            std::process::exit(2);
+        })
+    };
+    let db = connect(2, false).await;
+    match args.first().map(String::as_str) {
+        Some("list") => {
+            let rows = p::list(&db, args.get(1).map(String::as_str)).await.unwrap_or_else(|e| {
+                eprintln!("Failed: {e}");
+                std::process::exit(1);
+            });
+            println!("{:<36}  {:<28}  {:<9}  {:<10}  {:>5}  {:>9}  {:<10}  OWNER EMAIL", "SHOP ID", "NAME", "STATUS", "CREATED", "USERS", "SALES/30D", "LAST SALE");
+            for r in &rows {
+                let name: String = r.name.chars().take(28).collect();
+                let status = if r.status == "suspended" { format!("{} ({})", r.status, r.status_reason.as_deref().unwrap_or("-")) } else { r.status.clone() };
+                println!(
+                    "{:<36}  {:<28}  {:<9}  {:<10}  {:>5}  {:>9}  {:<10}  {}",
+                    r.id, name, status, r.created_at.format("%Y-%m-%d"), r.users, r.sales_30_days,
+                    r.last_sale_at.map(|t| t.format("%Y-%m-%d").to_string()).unwrap_or_else(|| "-".into()),
+                    r.owner_email.as_deref().unwrap_or("-"),
+                );
+            }
+            println!("{} shop{}", rows.len(), if rows.len() == 1 { "" } else { "s" });
+        }
+        Some("suspend") => {
+            let id = shop_id(args.get(1));
+            let reason = args.get(2..).map(|r| r.join(" ")).filter(|r| !r.is_empty());
+            match p::suspend(&db, id, reason.as_deref()).await {
+                Ok(true) => println!("Suspended {id}. Its people are signed out and cannot sign in; its data is kept."),
+                Ok(false) => {
+                    eprintln!("No shop {id}");
+                    std::process::exit(1);
+                }
+                Err(e) => {
+                    eprintln!("Failed: {e}");
+                    std::process::exit(1);
+                }
+            }
+        }
+        Some("resume") => {
+            let id = shop_id(args.get(1));
+            match p::resume(&db, id).await {
+                Ok(true) => println!("{id} is active again."),
+                Ok(false) => {
+                    eprintln!("No shop {id}");
+                    std::process::exit(1);
+                }
+                Err(e) => {
+                    eprintln!("Failed: {e}");
+                    std::process::exit(1);
+                }
+            }
+        }
+        _ => {
+            eprintln!("{USAGE}");
             std::process::exit(2);
         }
     }

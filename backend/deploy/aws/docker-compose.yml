@@ -1,0 +1,54 @@
+# ChimpPOS on AWS ("start small"): this EC2 server runs the ChimpPOS server (with the web app) and
+# Caddy for HTTPS; the data is in Amazon RDS for PostgreSQL. Guide: backend/docs/AWS.md
+#   cd backend/deploy/aws && docker compose --env-file .env.aws up -d --build
+services:
+  migrate:
+    image: chimppos:latest
+    build:
+      context: ../../..
+      dockerfile: Dockerfile
+    command: ["migrate"]
+    environment:
+      DATABASE_URL: ${DATABASE_URL:?set DATABASE_URL (the RDS address)}
+    restart: "no"
+
+  api:
+    image: chimppos:latest
+    restart: unless-stopped
+    environment:
+      DATABASE_URL: ${DATABASE_URL}
+      JWT_SECRET: ${JWT_SECRET:?set JWT_SECRET}
+      APP_ENV: production
+      TRUST_PROXY: "true"
+      PUBLIC_BASE_URL: https://${API_DOMAIN:?set API_DOMAIN}
+      # the web app is on the same address; these are the desktop app's origins
+      CORS_ALLOWED_ORIGINS: ${CORS_ALLOWED_ORIGINS:-tauri://localhost,http://tauri.localhost,https://tauri.localhost}
+      # many shops: they sign up themselves, a few per address per hour
+      ALLOW_REGISTRATION: ${ALLOW_REGISTRATION:-true}
+      SIGNUPS_PER_HOUR: ${SIGNUPS_PER_HOUR:-5}
+      PUSH_CHECK_SECONDS: ${PUSH_CHECK_SECONDS:-300}
+      EXPO_ACCESS_TOKEN: ${EXPO_ACCESS_TOKEN:-}
+      DB_MAX_CONNECTIONS: ${DB_MAX_CONNECTIONS:-20}
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+    expose: ["3000"]
+    logging:
+      driver: json-file
+      options: { max-size: "20m", max-file: "5" }
+
+  caddy:
+    image: caddy:2
+    restart: unless-stopped
+    ports: ["80:80", "443:443"]
+    environment:
+      API_DOMAIN: ${API_DOMAIN}
+    volumes:
+      - ../Caddyfile.docker:/etc/caddy/Caddyfile:ro
+      - caddy_data:/data
+      - caddy_config:/config
+    depends_on: [api]
+
+volumes:
+  caddy_data:
+  caddy_config:

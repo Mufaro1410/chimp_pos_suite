@@ -52,6 +52,8 @@ sudo cp deploy/Caddyfile /etc/caddy/Caddyfile                # set your domain; 
 The unit runs `migrate` before every start, so an upgrade is: replace the binary, `systemctl restart chimppos`.
 
 ## 3c. Hosting a shop on the internet (owner from anywhere, tills at the shop)
+For **AWS with many shops** (RDS for the database, shops signing up themselves), follow `docs/AWS.md` instead.
+
 What you get: `https://pos.yourshop.co.zw` opens ChimpPOS in any browser; the desktop tills and the phones
 connect to the same address over the internet.
 

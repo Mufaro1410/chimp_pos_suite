@@ -602,7 +602,18 @@ pub async fn login(state: &AppState, request: LoginRequest) -> Result<LoginRespo
         return Err(AuthError::Unauthorized);
     }
 
-    // 6. Success: clear lockout state, start a session (refresh-token family).
+    // 6. The right person, but the shop is suspended: say so (only now, so the state of a shop is
+    //    never revealed to someone without its password).
+    let shop: Option<(String, Option<String>)> = sqlx::query_as("SELECT status, status_reason FROM companies WHERE id = $1")
+        .bind(user.company_id)
+        .fetch_optional(&state.db)
+        .await
+        .map_err(map_database_error)?;
+    if let Some((status, reason)) = shop.filter(|(s, _)| s != "active") {
+        return Err(AuthError::ShopSuspended(if status == "suspended" { reason } else { Some(status) }));
+    }
+
+    // 7. Success: clear lockout state, start a session (refresh-token family).
     let mut tx = state.db.begin().await.map_err(map_database_error)?;
     sqlx::query(
         "UPDATE users SET last_login_at = NOW(), failed_login_attempts = 0, locked_until = NULL          WHERE id = $1 AND company_id = $2",
@@ -629,7 +640,7 @@ pub async fn login(state: &AppState, request: LoginRequest) -> Result<LoginRespo
     .map_err(map_database_error)?;
     tx.commit().await.map_err(map_database_error)?;
 
-    // 7. Issue the access token and return the login response.
+    // 8. Issue the access token and return the login response.
     let access_token = crate::utils::jwt::generate_access_token_versioned(
         user.id,
         user.company_id,

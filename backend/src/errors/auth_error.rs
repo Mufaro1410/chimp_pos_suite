@@ -18,6 +18,10 @@ pub enum AuthError {
     #[error("Too many failed attempts")]
     TooManyAttempts,
 
+    /// The shop is suspended by the server's operator (only said after a correct password).
+    #[error("Shop suspended")]
+    ShopSuspended(Option<String>),
+
     #[error("Database operation failed")]
     Database(#[from] sqlx::Error),
 
@@ -36,6 +40,7 @@ impl AuthError {
             Self::NotFound => StatusCode::NOT_FOUND,
             Self::Unauthorized => StatusCode::UNAUTHORIZED,
             Self::TooManyAttempts => StatusCode::TOO_MANY_REQUESTS,
+            Self::ShopSuspended(_) => StatusCode::FORBIDDEN,
             Self::Database(_) | Self::PasswordHashing(_) | Self::Internal => {
                 StatusCode::INTERNAL_SERVER_ERROR
             }
@@ -51,6 +56,10 @@ impl AuthError {
             Self::TooManyAttempts => {
                 "Too many failed sign-in attempts. Please try again later".into()
             }
+            Self::ShopSuspended(reason) => match reason {
+                Some(r) if !r.trim().is_empty() => format!("This shop is suspended ({}). Contact ChimpPOS support.", r.trim()),
+                _ => "This shop is suspended. Contact ChimpPOS support.".into(),
+            },
             _ => "An unexpected error occurred".into(),
         }
     }
@@ -73,6 +82,7 @@ impl From<AuthError> for crate::errors::api_error::ApiError {
                 "ACCOUNT_LOCKED",
                 err.public_message(),
             ),
+            AuthError::ShopSuspended(_) => ApiError::new(StatusCode::FORBIDDEN, "SHOP_SUSPENDED", err.public_message()),
             _ => {
                 tracing::error!("authentication error: {err:?}");
                 ApiError::internal()

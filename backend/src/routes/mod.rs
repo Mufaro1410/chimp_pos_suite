@@ -529,8 +529,13 @@ pub fn create_routes(state: SharedState) -> Router {
     ));
 
     // Public authentication endpoints: rate limited per client IP.
-    let public_auth_routes = Router::new()
+    // New shops: also a few per address per hour (signup_rate_limit).
+    let signup_routes = Router::new()
         .route("/api/v1/auth/register", post(register))
+        .route_layer(middleware::from_fn(crate::utils::rate_limit::signup_rate_limit))
+        .route_layer(middleware::from_fn(crate::utils::rate_limit::auth_rate_limit));
+
+    let public_auth_routes = Router::new()
         .route("/api/v1/auth/login", post(login_handler))
         .route("/api/v1/auth/refresh", post(refresh_session))
         .route("/api/v1/auth/logout", post(logout))
@@ -545,6 +550,7 @@ pub fn create_routes(state: SharedState) -> Router {
         .merge(product_routes)
         .merge(identity_routes)
         .merge(password_admin_routes)
+        .merge(signup_routes)
         .merge(public_auth_routes)
         .merge(purchasing_routes)
         .merge(sales_routes)
