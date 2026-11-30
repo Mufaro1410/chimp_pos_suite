@@ -13,6 +13,7 @@ backend/.env
 /images
 /patches
 /builds
+/APKs
 
 # backups and database dumps anywhere
 *.sql.gz

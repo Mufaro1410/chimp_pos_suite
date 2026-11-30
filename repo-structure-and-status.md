@@ -5,8 +5,8 @@ One git repo with separate apps. The backend's history (from its first commit to
 ```
 chimppos/
 ├── backend/        Rust · Axum · SQLx · PostgreSQL (standalone Cargo project)
-├── desktop/        React 18 · TypeScript · Tauri (npm workspace member, package @chimppos/desktop, v0.15.0)
-├── mobile/         Expo SDK 58 · React Native 0.88 · React 19 (separate npm project, @chimppos/mobile 0.15.0)
+├── desktop/        React 18 · TypeScript · Tauri (npm workspace member, package @chimppos/desktop, v0.17.0)
+├── mobile/         Expo SDK 58 · React Native 0.88 · React 19 (separate npm project, @chimppos/mobile 0.16.0)
 ├── packages/core/  shared TS: API client, sessions/refresh tokens (optional offline resume), typed endpoints
 │                   (incl. sync bootstrap/pull/push), money maths, VAT maths, receipt descriptions (sale,
 │                   offline, credit note, Z), ESC/POS encoder (escpos namespace, moved from desktop in v0.12.0),
@@ -43,7 +43,16 @@ chimppos/
   - Layout fixes + phone product tiles (v0.14.0, patch chimppos-layout-tiles): desktop/web shell fixed to 100dvh with grid row minmax(0,1fr), .sidebar/.content scroll independently with position: relative (sr-only absolute labels had stretched the document); menu button at all widths (wide: hide/show, localStorage chimppos.sidebar.hidden; narrow: drawer, closes when the window widens or on Escape; backdrop only rendered when narrow — it used to become a grid item and squeeze the app into the 236px column); print CSS releases the shell. Phone till: width ≥ 700 (WIDE_TILL) shows product tiles (FlatList numColumns = gridColumns(width), 2–6) beside a 380-wide cart panel, controls on one line; online api.products.page({search, pageSize 60}), offline catalog.browse().
   - Desktop offline selling (v0.15.0, patch chimppos-desktop-offline), asked for by the user on 30 Nov.
 - To-do list doc (Claude Docs): https://claude.ai/artifact/3GRkgvnrYJ5LrW4auBaXz1 — keep it updated as items finish.
-- Next (user agreed order): two-step sign-in (TOTP) for owners/managers.
+  - Phone dark mode + chimppos:// links + hosted wording (v0.16.0, patch chimppos-phone-dark-links; app.json NOT in patches — the user's app.json has name "Chimp-POS-Ultra", slug "chimp-pos-ultra", their extra.eas.projectId; my repo matches except the projectId; keep app.json out of patches or expect conflicts). The user's app.json got committed with conflict markers; I gave them a full corrected file.
+  - Many shops + AWS (v0.17.0, patch chimppos-many-shops-aws): user chose AWS (has credentials), many shops, shops sign up themselves, "start small", console guide first then Terraform.
+- Next (user agreed order): two-step sign-in (TOTP) for owners/managers; later AWS Terraform; later billing for shops.
+
+## Many shops / AWS (v0.17.0)
+- services/platform_service.rs + CLI `chimpPOS_backend shops list [search] | suspend <id> [reason] | resume <id>` (no web endpoint on purpose). Suspend: companies.status='suspended', status_reason, status_changed_at (migration 20261130120000), revokes refresh_tokens; middleware already refuses tokens for non-active companies. Login after a correct password → 403 SHOP_SUSPENDED with reason (AuthError::ShopSuspended).
+- Sign-up limit: rate_limit::signup_rate_limit, SIGNUPS_PER_HOUR (prod 5, dev 10000) per IP, 429 SIGNUP_RATE_LIMITED; register route split into signup_routes.
+- Web sign-up shows the shop link (data-testid shop-link).
+- AWS: backend/docs/AWS.md (console guide: MFA/IAM admin, enable af-south-1 opt-in, budget, SGs chimppos-web/chimppos-db, RDS PG16 db.t4g.small single-AZ 20 GiB gp3 autoscale 100, 14-day backups, encryption, deletion protection; EC2 t4g.medium Ubuntu 24.04 arm64 30 GiB, Elastic IP, recover alarm; swap 4G; Docker; app DB user chimppos via `GRANT chimppos TO postgres; CREATE DATABASE chimp_pos OWNER chimppos`; DATABASE_URL ...?sslmode=require). backend/deploy/aws/docker-compose.yml (migrate, api, caddy using ../Caddyfile.docker; env ALLOW_REGISTRATION=true, SIGNUPS_PER_HOUR, PUBLIC_BASE_URL) + .env.aws.example; .env.aws/.env.production git-ignored. Cost estimate ~$70–80/month (t4g.medium ~$31, db.t4g.small ~$30). Not run here (no AWS access).
+- scripts/platform_test.py (14 checks; runs the CLI binary from backend/) in run_all_tests.sh.
 - Waiting on others:
   - ZIMRA test environment: needs the user's virtual device ID, serial number and activation key from ZIMRA;
   - Windows installer: needs CI on the user's GitHub repo, plus code signing.
