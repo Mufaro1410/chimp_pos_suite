@@ -26,3 +26,5 @@ backend/backups/
 # the phone app's test screenshots and build cache
 mobile/e2e/screens/
 mobile/.expo/
+*.patch
+*.docx

@@ -5,8 +5,8 @@ One git repo with separate apps. The backend's history (from its first commit to
 ```
 chimppos/
 ├── backend/        Rust · Axum · SQLx · PostgreSQL (standalone Cargo project)
-├── desktop/        React 18 · TypeScript · Tauri (npm workspace member, package @chimppos/desktop, v0.14.0)
-├── mobile/         Expo SDK 58 · React Native 0.88 · React 19 (separate npm project, @chimppos/mobile 0.14.0)
+├── desktop/        React 18 · TypeScript · Tauri (npm workspace member, package @chimppos/desktop, v0.15.0)
+├── mobile/         Expo SDK 58 · React Native 0.88 · React 19 (separate npm project, @chimppos/mobile 0.15.0)
 ├── packages/core/  shared TS: API client, sessions/refresh tokens (optional offline resume), typed endpoints
 │                   (incl. sync bootstrap/pull/push), money maths, VAT maths, receipt descriptions (sale,
 │                   offline, credit note, Z), ESC/POS encoder (escpos namespace, moved from desktop in v0.12.0),
@@ -27,7 +27,7 @@ chimppos/
 - Administration: Users & roles (including custom roles), Settings, Sync issues (where rejected offline phone sales land), Audit log
 - Per-computer settings: which cash register this computer is (Cash registers page), and the receipt printer (Settings → Receipt printer).
 - Settings → Connect a phone (v0.7.0): QR code `chimppos://connect?server=…&company=…` for the phone app; warns when the address is localhost.
-- The desktop does not sell offline (it needs the server).
+- Offline selling (v0.15.0; the web app cannot): the shared engine in packages/core/src/offline (moved from mobile; OfflineEngine(api, auth, baseUrl, companyId, deviceLabel, KeyValueStore); each idle round does a /health check so a drop shows within ~15 s). Desktop lib/session.tsx: sellsOffline() = !isWebApp(); localStorage store; resumeOffline; QueryCache/MutationCache mark on/offline; useOffline(). layout/Offline.tsx: OfflineStatus badge, OfflineBanner, WorkingOfflineCard (Settings), useMyWaiting (sign-out guard). PosPage offline: browseCatalog/findLocal tiles and Enter, register/location/units/tax rates from the copy, noteShift + shiftOpen, base currency only, customers/park/drafts disabled, saveOffline(payments, key) → engine.record + offlineReceipt (payments[] supported) → OfflineDoneDialog (auto-print/drawer); PaymentDialog offline mode and "Save on this computer instead" after a NetworkError. e2e/offline.mjs 12 checks (route abort to simulate).
 
 ## Roadmap (agreed with the user)
 - Done:
@@ -41,7 +41,9 @@ chimppos/
   - Web app and hosting (v0.13.0, patch chimppos-web-hosting). User's plan (28 Nov): the database/server will be hosted; the owner works from anywhere; selling stays at the shop.
   - npm run dev for web/ (port 5174, vite proxy of /api, /health, /fdms-sim to CHIMP_API or :3000; patch chimppos-web-dev).
   - Layout fixes + phone product tiles (v0.14.0, patch chimppos-layout-tiles): desktop/web shell fixed to 100dvh with grid row minmax(0,1fr), .sidebar/.content scroll independently with position: relative (sr-only absolute labels had stretched the document); menu button at all widths (wide: hide/show, localStorage chimppos.sidebar.hidden; narrow: drawer, closes when the window widens or on Escape; backdrop only rendered when narrow — it used to become a grid item and squeeze the app into the 236px column); print CSS releases the shell. Phone till: width ≥ 700 (WIDE_TILL) shows product tiles (FlatList numColumns = gridColumns(width), 2–6) beside a 380-wide cart panel, controls on one line; online api.products.page({search, pageSize 60}), offline catalog.browse().
-- Open: offer offline selling for the desktop till (reuse the phone's offline engine), since with a hosted server a shop internet outage stops desktop tills. Two-step sign-in (TOTP) for owners/managers is not done.
+  - Desktop offline selling (v0.15.0, patch chimppos-desktop-offline), asked for by the user on 30 Nov.
+- To-do list doc (Claude Docs): https://claude.ai/artifact/3GRkgvnrYJ5LrW4auBaXz1 — keep it updated as items finish.
+- Next (user agreed order): two-step sign-in (TOTP) for owners/managers.
 - Waiting on others:
   - ZIMRA test environment: needs the user's virtual device ID, serial number and activation key from ZIMRA;
   - Windows installer: needs CI on the user's GitHub repo, plus code signing.
@@ -127,5 +129,5 @@ chimppos/
 
 ## Verified on PostgreSQL 16
 - Backend: cargo test and the smoke, offline-sync (incl. sale time), auth, concurrency, currency, transfer, count, alerts, push and web suites (run_all_tests.sh).
-- Desktop: typecheck; 43 core and 29 desktop tests; 114 browser checks. Web: 11 browser checks.
+- Desktop: typecheck; 43 core and 29 desktop tests; 126 browser checks (incl. offline 12). Web: 11 browser checks.
 - Mobile: typecheck, 56 unit tests, 67 browser checks; Android and iOS bundles build.
