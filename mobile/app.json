@@ -1,24 +1,19 @@
 {
   "expo": {
-<<<<<<< Updated upstream
-    "name": "ChimpPOS",
-    "slug": "chimppos",
-    "version": "0.15.0",
-=======
     "name": "Chimp-POS-Ultra",
     "slug": "chimp-pos-ultra",
-    "version": "0.14.0",
->>>>>>> Stashed changes
-    "orientation": "portrait",
+    "owner": "mufaro1410",
+    "version": "0.16.0",
+    "scheme": "chimppos",
+    "orientation": "default",
     "icon": "./assets/icon.png",
-    "userInterfaceStyle": "light",
+    "userInterfaceStyle": "automatic",
     "ios": {
       "supportsTablet": true,
       "bundleIdentifier": "com.chimppos.mobile",
       "infoPlist": {
-        "NSAppTransportSecurity": {
-          "NSAllowsLocalNetworking": true
-        }
+        "NSAppTransportSecurity": { "NSAllowsLocalNetworking": true },
+        "NSLocalNetworkUsageDescription": "ChimpPOS connects to your shop's server on the local network."
       }
     },
     "android": {
@@ -31,51 +26,28 @@
       },
       "predictiveBackGestureEnabled": false
     },
-    "web": {
-      "favicon": "./assets/favicon.png",
-      "name": "Chimp-POS-Ultra"
-    },
+    "web": { "favicon": "./assets/favicon.png", "name": "Chimp-POS-Ultra" },
     "plugins": [
-      [
-        "expo-camera",
-        {
-          "cameraPermission": "Chimp-POS-Ultra uses the camera to scan product barcodes.",
-          "microphonePermission": false,
-          "recordAudioAndroid": false,
-          "barcodeScannerEnabled": true
-        }
-      ],
+      ["expo-camera", {
+        "cameraPermission": "ChimpPOS uses the camera to scan product barcodes.",
+        "microphonePermission": false,
+        "recordAudioAndroid": false,
+        "barcodeScannerEnabled": true
+      }],
       "expo-secure-store",
-      [
-        "expo-build-properties",
-        {
-          "android": {
-            "usesCleartextTraffic": true
-          }
-        }
-      ],
-      [
-        "react-native-ble-manager",
-        {
-          "isBleRequired": false,
-          "neverForLocation": true,
-          "companionDeviceEnabled": false,
-          "bluetoothAlwaysPermission": "Chimp-POS-Ultra uses Bluetooth to print receipts on your receipt printer."
-        }
-      ],
-      [
-        "expo-notifications",
-        {
-          "color": "#1d6fdc",
-          "defaultChannel": "alerts"
-        }
-      ]
+      ["expo-build-properties", { "android": { "usesCleartextTraffic": true } }],
+      ["react-native-ble-manager", {
+        "isBleRequired": false,
+        "neverForLocation": true,
+        "companionDeviceEnabled": false,
+        "bluetoothAlwaysPermission": "ChimpPOS uses Bluetooth to print receipts on your receipt printer."
+      }],
+      ["expo-notifications", { "color": "#1d6fdc", "defaultChannel": "alerts" }]
     ],
     "extra": {
-      "eas": {
-        "projectId": "4c3e9866-7c00-45f6-8c97-b146938042fe"
+      "eas": { 
+        "projectId": "4c3e9866-7c00-45f6-8c97-b146938042fe" 
       }
-    },
-    "owner": "mufaro1410"
+    }
   }
 }
