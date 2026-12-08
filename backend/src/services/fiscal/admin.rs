@@ -12,25 +12,101 @@ use super::{
 };
 use crate::services::fdms_sim;
 
-async fn active(db: &PgPool, company: Uuid) -> Result<Option<Device>, FiscalError> {
-    let sql = format!("SELECT {DEVICE_COLUMNS} FROM fiscal_devices WHERE company_id=$1 AND status='active'");
-    Ok(sqlx::query_as::<_, Device>(sqlx::AssertSqlSafe(sql)).bind(company).fetch_optional(db).await?)
+/// The active device of one branch.
+async fn active_at(db: &PgPool, company: Uuid, location: i64) -> Result<Option<Device>, FiscalError> {
+    let sql = format!("SELECT {DEVICE_COLUMNS} FROM fiscal_devices WHERE company_id=$1 AND location_id=$2 AND status='active'");
+    Ok(sqlx::query_as::<_, Device>(sqlx::AssertSqlSafe(sql)).bind(company).bind(location).fetch_optional(db).await?)
 }
 
-async fn require_vat_identity(db: &PgPool, company: Uuid) -> Result<(String, Option<String>), FiscalError> {
-    let r = sqlx::query("SELECT vat_registered, tin, name, address FROM companies WHERE id=$1").bind(company).fetch_one(db).await?;
+/// Every active device of the shop, default branch first.
+async fn active_all(db: &PgPool, company: Uuid) -> Result<Vec<Device>, FiscalError> {
+    let cols = DEVICE_COLUMNS.split(", ").map(|c| format!("d.{c}")).collect::<Vec<_>>().join(", ");
+    let sql = format!(
+        "SELECT {cols} FROM fiscal_devices d JOIN inventory_locations l ON l.id=d.location_id AND l.company_id=d.company_id \
+         WHERE d.company_id=$1 AND d.status='active' ORDER BY l.is_default DESC, l.name, l.id"
+    );
+    Ok(sqlx::query_as::<_, Device>(sqlx::AssertSqlSafe(sql)).bind(company).fetch_all(db).await?)
+}
+
+/// A branch of this shop: (id, name, address).
+struct Branch {
+    id: i64,
+    name: String,
+    address: Option<String>,
+}
+
+async fn branch(db: &PgPool, company: Uuid, id: i64) -> Result<Branch, FiscalError> {
+    let r = sqlx::query("SELECT id, name, address, is_active FROM inventory_locations WHERE id=$1 AND company_id=$2")
+        .bind(id)
+        .bind(company)
+        .fetch_optional(db)
+        .await?
+        .ok_or_else(|| FiscalError::Invalid("That branch does not exist in this shop.".into()))?;
+    if !r.get::<bool, _>("is_active") {
+        return Err(FiscalError::Invalid("That branch is switched off. Switch it on first (Stock → Locations).".into()));
+    }
+    Ok(Branch { id: r.get("id"), name: r.get("name"), address: r.get("address") })
+}
+
+/// The branch a new device is for: the one asked for, else the shop's default location.
+async fn branch_for_setup(db: &PgPool, company: Uuid, asked: Option<i64>) -> Result<Branch, FiscalError> {
+    let id = match asked {
+        Some(id) => id,
+        None => sqlx::query_scalar(
+            "SELECT id FROM inventory_locations WHERE company_id=$1 AND is_active ORDER BY is_default DESC, id LIMIT 1",
+        )
+        .bind(company)
+        .fetch_optional(db)
+        .await?
+        .ok_or_else(|| FiscalError::Invalid("Add a location first (Stock → Locations).".into()))?,
+    };
+    let b = branch(db, company, id).await?;
+    if active_at(db, company, b.id).await?.is_some() {
+        return Err(FiscalError::Invalid(format!("{} already has an active fiscal device. Retire it first.", b.name)));
+    }
+    Ok(b)
+}
+
+/// The device to act on: the asked branch's, else the only active one.
+async fn device_for(db: &PgPool, company: Uuid, asked: Option<i64>) -> Result<Device, FiscalError> {
+    match asked {
+        Some(id) => {
+            let b = branch_any(db, company, id).await?;
+            active_at(db, company, id).await?.ok_or_else(|| FiscalError::Invalid(format!("{b} has no active fiscal device.")))
+        }
+        None => {
+            let mut all = active_all(db, company).await?;
+            match all.len() {
+                0 => Err(FiscalError::Invalid("No active fiscal device".into())),
+                1 => Ok(all.remove(0)),
+                _ => Err(FiscalError::Invalid("This shop fiscalises at more than one branch: choose the branch (location_id).".into())),
+            }
+        }
+    }
+}
+
+/// A branch's name, active or not (for messages about existing devices).
+async fn branch_any(db: &PgPool, company: Uuid, id: i64) -> Result<String, FiscalError> {
+    sqlx::query_scalar("SELECT name FROM inventory_locations WHERE id=$1 AND company_id=$2")
+        .bind(id)
+        .bind(company)
+        .fetch_optional(db)
+        .await?
+        .ok_or_else(|| FiscalError::Invalid("That branch does not exist in this shop.".into()))
+}
+
+async fn require_vat_identity(db: &PgPool, company: Uuid) -> Result<(), FiscalError> {
+    let r = sqlx::query("SELECT vat_registered, tin FROM companies WHERE id=$1").bind(company).fetch_one(db).await?;
     if !r.get::<bool, _>("vat_registered") || r.get::<Option<String>, _>("tin").is_none() {
         return Err(FiscalError::Invalid(
             "Turn on VAT registration and enter the shop's TIN and VAT number (Settings → VAT) before setting up fiscalisation.".into(),
         ));
     }
-    Ok((r.get("name"), r.get("address")))
+    Ok(())
 }
 
-pub async fn status(db: &PgPool, company: Uuid) -> Result<Value, FiscalError> {
-    let Some(dev) = active(db, company).await? else {
-        return Ok(json!({ "enabled": false }));
-    };
+/// One device's state: its current day and how many receipts are pending, rejected and accepted.
+async fn device_status(db: &PgPool, dev: &Device) -> Result<Value, FiscalError> {
     let day = sqlx::query(
         "SELECT id, fiscal_day_no, status, opened_at, opened_local, receipt_counter, close_error FROM fiscal_days \
          WHERE device_pk=$1 ORDER BY fiscal_day_no DESC LIMIT 1",
@@ -56,7 +132,7 @@ pub async fn status(db: &PgPool, company: Uuid) -> Result<Value, FiscalError> {
         })
     });
     Ok(json!({
-        "enabled": true,
+        "location_id": dev.location_id,
         "simulation": dev.mode == "simulation",
         "mode": dev.mode,
         "device_id": dev.device_id,
@@ -65,6 +141,7 @@ pub async fn status(db: &PgPool, company: Uuid) -> Result<Value, FiscalError> {
         "taxpayer_tin": dev.taxpayer_tin,
         "vat_number": dev.vat_number,
         "branch_name": dev.branch_name,
+        "branch_address": dev.branch_address,
         "qr_url": dev.qr_url,
         "applicable_taxes": dev.applicable_taxes,
         "receipt_global_no": dev.receipt_global_no,
@@ -76,15 +153,59 @@ pub async fn status(db: &PgPool, company: Uuid) -> Result<Value, FiscalError> {
     }))
 }
 
-async fn insert_device(db: &PgPool, company: Uuid, mode: &str, device_id: i64, serial: &str, model: (&str, &str), key_pem: &str, cert: Option<&str>, api: &str, cfg: &Value) -> Result<(), FiscalError> {
+/// Fiscalisation at every branch. `branches` lists each active location (and any location that
+/// still has an active device) with its device or null. For clients written before devices were
+/// per branch, the first device's fields are also repeated at the top level.
+pub async fn status(db: &PgPool, company: Uuid) -> Result<Value, FiscalError> {
+    let devices = active_all(db, company).await?;
+    let locations = sqlx::query(
+        "SELECT l.id, l.name, l.code, l.is_default, l.is_active FROM inventory_locations l WHERE l.company_id=$1 \
+           AND (l.is_active OR EXISTS (SELECT 1 FROM fiscal_devices d WHERE d.location_id=l.id AND d.company_id=l.company_id AND d.status='active')) \
+         ORDER BY l.is_default DESC, l.name, l.id",
+    )
+    .bind(company)
+    .fetch_all(db)
+    .await?;
+    let mut branches = Vec::new();
+    let mut first: Option<Value> = None;
+    for l in &locations {
+        let id: i64 = l.get("id");
+        let device = match devices.iter().find(|d| d.location_id == id) {
+            Some(d) => Some(device_status(db, d).await?),
+            None => None,
+        };
+        if first.is_none() {
+            first = device.clone();
+        }
+        branches.push(json!({
+            "location_id": id,
+            "location_name": l.get::<String, _>("name"),
+            "location_code": l.get::<String, _>("code"),
+            "is_default": l.get::<bool, _>("is_default"),
+            "location_active": l.get::<bool, _>("is_active"),
+            "device": device,
+        }));
+    }
+    let mut out = json!({ "enabled": !devices.is_empty(), "device_count": devices.len(), "branches": branches });
+    if let (Some(Value::Object(f)), Value::Object(o)) = (first, &mut out) {
+        for (k, v) in f {
+            o.entry(k).or_insert(v);
+        }
+    }
+    Ok(out)
+}
+
+#[allow(clippy::too_many_arguments)]
+async fn insert_device(db: &PgPool, company: Uuid, location: &Branch, mode: &str, device_id: i64, serial: &str, model: (&str, &str), key_pem: &str, cert: Option<&str>, api: &str, cfg: &Value) -> Result<(), FiscalError> {
     let addr = &cfg["deviceBranchAddress"];
     let address = ["houseNo", "street", "city", "province"].iter().filter_map(|k| addr[*k].as_str()).filter(|s| !s.is_empty()).collect::<Vec<_>>().join(", ");
     sqlx::query(
-        "INSERT INTO fiscal_devices (company_id, mode, device_id, serial_no, model_name, model_version, private_key_pem, certificate_pem, api_url, qr_url, \
+        "INSERT INTO fiscal_devices (company_id, location_id, mode, device_id, serial_no, model_name, model_version, private_key_pem, certificate_pem, api_url, qr_url, \
            taxpayer_name, taxpayer_tin, vat_number, branch_name, branch_address, applicable_taxes) \
-         VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16)",
+         VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17)",
     )
     .bind(company)
+    .bind(location.id)
     .bind(mode)
     .bind(device_id as i32)
     .bind(serial)
@@ -103,31 +224,41 @@ async fn insert_device(db: &PgPool, company: Uuid, mode: &str, device_id: i64, s
     .execute(db)
     .await
     .map_err(|e| match &e {
-        sqlx::Error::Database(d) if d.code().as_deref() == Some("23505") => FiscalError::Invalid("This shop already has an active fiscal device. Retire it first.".into()),
+        sqlx::Error::Database(d) if d.code().as_deref() == Some("23505") => {
+            FiscalError::Invalid(format!("{} already has an active fiscal device. Retire it first.", location.name))
+        }
         _ => FiscalError::Database(e),
     })?;
     Ok(())
 }
 
-/// Starts fiscalising with ChimpPOS's FDMS simulator (training/demonstration; not ZIMRA).
-pub async fn setup_simulation(db: &PgPool, company: Uuid) -> Result<Value, FiscalError> {
-    if active(db, company).await?.is_some() {
-        return Err(FiscalError::Invalid("This shop already has an active fiscal device. Retire it first.".into()));
-    }
-    let (name, address) = require_vat_identity(db, company).await?;
+/// Which branch a device request is for (absent: the default location, or the only device).
+#[derive(Debug, Deserialize, Default)]
+#[serde(deny_unknown_fields)]
+pub struct BranchRequest {
+    pub location_id: Option<i64>,
+}
+
+/// Starts fiscalising one branch with ChimpPOS's FDMS simulator (training/demonstration; not ZIMRA).
+/// The simulated device carries the branch's name and address, as ZIMRA's would.
+pub async fn setup_simulation(db: &PgPool, company: Uuid, q: BranchRequest) -> Result<Value, FiscalError> {
+    require_vat_identity(db, company).await?;
+    let b = branch_for_setup(db, company, q.location_id).await?;
     let key = signing::DeviceKey::generate();
     let serial = format!("SIM{}", &Uuid::new_v4().simple().to_string()[..9].to_uppercase());
-    let device_id = fdms_sim::register(db, company, &serial, &key.public_pem(), &name, address.as_deref())
+    let device_id = fdms_sim::register(db, company, &serial, &key.public_pem(), &b.name, b.address.as_deref())
         .await
         .map_err(|e| FiscalError::Invalid(e.message))?;
     let cfg = fdms_sim::dispatch(db, device_id, "GetConfig", None).await.map_err(|e| FiscalError::Invalid(e.message))?;
-    insert_device(db, company, "simulation", device_id, &serial, ("ChimpPOS", env!("CARGO_PKG_VERSION")), &key.to_pem(), None, "simulator", &cfg).await?;
+    insert_device(db, company, &b, "simulation", device_id, &serial, ("ChimpPOS", env!("CARGO_PKG_VERSION")), &key.to_pem(), None, "simulator", &cfg).await?;
     status(db, company).await
 }
 
 #[derive(Debug, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct ZimraRegistration {
+    /// The branch this device is for (absent: the shop's default location).
+    pub location_id: Option<i64>,
     /// "test" (fdmsapitest.zimra.co.zw) or "production".
     pub environment: String,
     pub device_id: i64,
@@ -137,13 +268,11 @@ pub struct ZimraRegistration {
     pub model_version: Option<String>,
 }
 
-/// Registers a ZIMRA virtual fiscal device (needs the device ID, serial number and activation key
-/// ZIMRA issued) and loads its configuration.
+/// Registers a ZIMRA virtual fiscal device for one branch (needs the device ID, serial number and
+/// activation key ZIMRA issued for that branch) and loads its configuration.
 pub async fn register_zimra(db: &PgPool, company: Uuid, q: ZimraRegistration) -> Result<Value, FiscalError> {
-    if active(db, company).await?.is_some() {
-        return Err(FiscalError::Invalid("This shop already has an active fiscal device. Retire it first.".into()));
-    }
     require_vat_identity(db, company).await?;
+    let b = branch_for_setup(db, company, q.location_id).await?;
     let (mode, api) = match q.environment.as_str() {
         "test" => ("zimra_test", transport::ZIMRA_TEST_API),
         "production" => ("zimra_production", transport::ZIMRA_PRODUCTION_API),
@@ -154,11 +283,20 @@ pub async fn register_zimra(db: &PgPool, company: Uuid, q: ZimraRegistration) ->
     if q.device_id <= 0 || serial.is_empty() || serial.len() > 20 || activation.len() != 8 {
         return Err(FiscalError::Invalid("Enter the device ID, serial number and the 8-character activation key from ZIMRA.".into()));
     }
+    let in_use: bool = sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM fiscal_devices WHERE company_id=$1 AND mode=$2 AND device_id=$3 AND status='active')")
+        .bind(company)
+        .bind(mode)
+        .bind(q.device_id as i32)
+        .fetch_one(db)
+        .await?;
+    if in_use {
+        return Err(FiscalError::Invalid("Another branch already uses this ZIMRA device ID. Each branch needs its own device from ZIMRA.".into()));
+    }
     let model_name = q.model_name.unwrap_or_else(|| "ChimpPOS".into());
     let model_version = q.model_version.unwrap_or_else(|| env!("CARGO_PKG_VERSION").into());
     let (key_pem, cert) = transport::register_with_zimra(api, q.device_id, serial, activation, &model_name, &model_version).await?;
     let probe = Device {
-        id: 0, company_id: company, mode: mode.into(), device_id: q.device_id as i32, serial_no: serial.into(),
+        id: 0, company_id: company, location_id: b.id, mode: mode.into(), device_id: q.device_id as i32, serial_no: serial.into(),
         model_name: model_name.clone(), model_version: model_version.clone(), private_key_pem: key_pem.clone(),
         certificate_pem: Some(cert.clone()), api_url: api.into(), qr_url: String::new(), taxpayer_name: None, taxpayer_tin: None,
         vat_number: None, branch_name: None, branch_address: None, applicable_taxes: json!([]), receipt_global_no: 0,
@@ -167,19 +305,20 @@ pub async fn register_zimra(db: &PgPool, company: Uuid, q: ZimraRegistration) ->
     let t = Transport::for_device(db, &probe)?;
     let cfg = t.call(q.device_id, Op::GetConfig, None).await.map_err(|e| FiscalError::Invalid(format!("Reading the device configuration from ZIMRA: {e}")))?;
     let st = t.call(q.device_id, Op::GetStatus, None).await.map_err(|e| FiscalError::Invalid(format!("Reading the device status from ZIMRA: {e}")))?;
-    insert_device(db, company, mode, q.device_id, serial, (&model_name, &model_version), &key_pem, Some(&cert), api, &cfg).await?;
+    insert_device(db, company, &b, mode, q.device_id, serial, (&model_name, &model_version), &key_pem, Some(&cert), api, &cfg).await?;
     // Continue ZIMRA's numbering for a device that has been used before.
-    sqlx::query("UPDATE fiscal_devices SET receipt_global_no=$1, last_fiscal_day_no=$2 WHERE company_id=$3 AND status='active'")
+    sqlx::query("UPDATE fiscal_devices SET receipt_global_no=$1, last_fiscal_day_no=$2 WHERE company_id=$3 AND location_id=$4 AND status='active'")
         .bind(st["lastReceiptGlobalNo"].as_i64().unwrap_or(0))
         .bind(st["lastFiscalDayNo"].as_i64().unwrap_or(0) as i32)
         .bind(company)
+        .bind(b.id)
         .execute(db)
         .await?;
     status(db, company).await
 }
 
-pub async fn retire(db: &PgPool, company: Uuid) -> Result<Value, FiscalError> {
-    let dev = active(db, company).await?.ok_or_else(|| FiscalError::Invalid("No active fiscal device".into()))?;
+pub async fn retire(db: &PgPool, company: Uuid, q: BranchRequest) -> Result<Value, FiscalError> {
+    let dev = device_for(db, company, q.location_id).await?;
     let busy: bool = sqlx::query_scalar(
         "SELECT EXISTS(SELECT 1 FROM fiscal_days WHERE device_pk=$1 AND status<>'closed') OR EXISTS(SELECT 1 FROM fiscal_receipts WHERE device_pk=$1 AND status='pending')",
     )
@@ -193,9 +332,9 @@ pub async fn retire(db: &PgPool, company: Uuid) -> Result<Value, FiscalError> {
     status(db, company).await
 }
 
-/// Requests the close of the open fiscal day (Z report). Selling resumes on a new day afterwards.
-pub async fn close_day(db: &PgPool, company: Uuid, actor: Uuid) -> Result<Value, FiscalError> {
-    let dev = active(db, company).await?.ok_or_else(|| FiscalError::Invalid("No active fiscal device".into()))?;
+/// Requests the close of a branch's open fiscal day (Z report). Selling resumes on a new day afterwards.
+pub async fn close_day(db: &PgPool, company: Uuid, actor: Uuid, q: BranchRequest) -> Result<Value, FiscalError> {
+    let dev = device_for(db, company, q.location_id).await?;
     let n = sqlx::query("UPDATE fiscal_days SET status='closing', close_requested_by=$1, close_error=NULL WHERE device_pk=$2 AND status IN ('open','close_failed')")
         .bind(actor)
         .bind(dev.id)
@@ -210,30 +349,41 @@ pub async fn close_day(db: &PgPool, company: Uuid, actor: Uuid) -> Result<Value,
     status(db, company).await
 }
 
-/// Retries delivery of anything outstanding now.
+/// Retries delivery of anything outstanding now, at every branch.
 pub async fn sync_now(db: &PgPool, company: Uuid) -> Result<Value, FiscalError> {
-    if let Some(dev) = active(db, company).await? {
-        worker::process_device(db, dev.id).await?;
+    let ids: Vec<i64> = sqlx::query_scalar(
+        "SELECT d.id FROM fiscal_devices d WHERE d.company_id=$1 AND (d.status='active' OR EXISTS \
+         (SELECT 1 FROM fiscal_receipts r WHERE r.device_pk=d.id AND r.status='pending'))",
+    )
+    .bind(company)
+    .fetch_all(db)
+    .await?;
+    for id in ids {
+        worker::process_device(db, id).await?;
     }
     status(db, company).await
 }
 
-pub async fn days(db: &PgPool, company: Uuid, limit: i64, offset: i64) -> Result<Vec<Value>, FiscalError> {
+pub async fn days(db: &PgPool, company: Uuid, location: Option<i64>, limit: i64, offset: i64) -> Result<Vec<Value>, FiscalError> {
     let rows = sqlx::query(
-        "SELECT d.id, d.fiscal_day_no, d.status, d.opened_at, d.closed_at, d.receipt_counter, d.close_error, dev.device_id, dev.mode, \
+        "SELECT d.id, d.fiscal_day_no, d.status, d.opened_at, d.closed_at, d.receipt_counter, d.close_error, dev.device_id, dev.mode, dev.location_id, l.name AS location_name, \
            (SELECT COALESCE(SUM(receipt_total) FILTER (WHERE receipt_type='FISCALINVOICE'),0) FROM fiscal_receipts r WHERE r.fiscal_day_id=d.id AND r.status<>'rejected') AS sales, \
            (SELECT COALESCE(SUM(receipt_total) FILTER (WHERE receipt_type='CREDITNOTE'),0) FROM fiscal_receipts r WHERE r.fiscal_day_id=d.id AND r.status<>'rejected') AS credits \
-         FROM fiscal_days d JOIN fiscal_devices dev ON dev.id=d.device_pk WHERE d.company_id=$1 ORDER BY d.opened_at DESC, d.id DESC LIMIT $2 OFFSET $3",
+         FROM fiscal_days d JOIN fiscal_devices dev ON dev.id=d.device_pk \
+         JOIN inventory_locations l ON l.id=dev.location_id AND l.company_id=dev.company_id \
+         WHERE d.company_id=$1 AND ($4::bigint IS NULL OR dev.location_id=$4) ORDER BY d.opened_at DESC, d.id DESC LIMIT $2 OFFSET $3",
     )
     .bind(company)
     .bind(limit)
     .bind(offset)
+    .bind(location)
     .fetch_all(db)
     .await?;
     Ok(rows
         .iter()
         .map(|r| {
             json!({
+                "location_id": r.get::<i64, _>("location_id"), "location_name": r.get::<String, _>("location_name"),
                 "id": r.get::<i64, _>("id"), "fiscal_day_no": r.get::<i32, _>("fiscal_day_no"), "status": r.get::<String, _>("status"),
                 "opened_at": r.get::<chrono::DateTime<chrono::Utc>, _>("opened_at"), "closed_at": r.get::<Option<chrono::DateTime<chrono::Utc>>, _>("closed_at"),
                 "receipt_count": r.get::<i32, _>("receipt_counter"), "close_error": r.get::<Option<String>, _>("close_error"),
@@ -247,8 +397,10 @@ pub async fn days(db: &PgPool, company: Uuid, limit: i64, offset: i64) -> Result
 /// Z report: the day's counters plus a per-currency tax table.
 pub async fn day_report(db: &PgPool, company: Uuid, day_id: i64) -> Result<Value, FiscalError> {
     let d = sqlx::query(
-        "SELECT d.*, dev.device_id, dev.serial_no, dev.mode, dev.taxpayer_name, dev.taxpayer_tin, dev.vat_number, dev.branch_name, dev.branch_address \
-         FROM fiscal_days d JOIN fiscal_devices dev ON dev.id=d.device_pk WHERE d.id=$1 AND d.company_id=$2",
+        "SELECT d.*, dev.device_id, dev.serial_no, dev.mode, dev.taxpayer_name, dev.taxpayer_tin, dev.vat_number, dev.branch_name, dev.branch_address, \
+           dev.location_id, l.name AS location_name \
+         FROM fiscal_days d JOIN fiscal_devices dev ON dev.id=d.device_pk \
+         JOIN inventory_locations l ON l.id=dev.location_id AND l.company_id=dev.company_id WHERE d.id=$1 AND d.company_id=$2",
     )
     .bind(day_id)
     .bind(company)
@@ -275,6 +427,8 @@ pub async fn day_report(db: &PgPool, company: Uuid, day_id: i64) -> Result<Value
         "vat_number": d.get::<Option<String>, _>("vat_number"),
         "branch_name": d.get::<Option<String>, _>("branch_name"),
         "branch_address": d.get::<Option<String>, _>("branch_address"),
+        "location_id": d.get::<i64, _>("location_id"),
+        "location_name": d.get::<String, _>("location_name"),
         "opened_at": d.get::<chrono::DateTime<chrono::Utc>, _>("opened_at"),
         "closed_at": d.get::<Option<chrono::DateTime<chrono::Utc>>, _>("closed_at"),
         "receipt_count": d.get::<i32, _>("receipt_counter"),
@@ -288,12 +442,16 @@ pub async fn day_report(db: &PgPool, company: Uuid, day_id: i64) -> Result<Value
     }))
 }
 
-pub async fn receipts(db: &PgPool, company: Uuid, status: Option<String>, day_id: Option<i64>, limit: i64, offset: i64) -> Result<Vec<Value>, FiscalError> {
+#[allow(clippy::too_many_arguments)]
+pub async fn receipts(db: &PgPool, company: Uuid, status: Option<String>, day_id: Option<i64>, location: Option<i64>, limit: i64, offset: i64) -> Result<Vec<Value>, FiscalError> {
     let rows = sqlx::query(
         "SELECT r.id, r.sale_id, s.sale_number, r.source_type, r.receipt_type, btrim(r.currency)::text AS currency, r.receipt_counter, r.receipt_global_no, \
-           r.invoice_no, r.receipt_local, r.receipt_total, r.status, r.error_message, r.validation_errors, r.attempts, r.qr_data, d.fiscal_day_no \
+           r.invoice_no, r.receipt_local, r.receipt_total, r.status, r.error_message, r.validation_errors, r.attempts, r.qr_data, d.fiscal_day_no, \
+           dev.location_id, l.name AS location_name \
          FROM fiscal_receipts r JOIN fiscal_days d ON d.id=r.fiscal_day_id JOIN sales s ON s.id=r.sale_id AND s.company_id=r.company_id \
+         JOIN fiscal_devices dev ON dev.id=r.device_pk JOIN inventory_locations l ON l.id=dev.location_id AND l.company_id=dev.company_id \
          WHERE r.company_id=$1 AND ($2::text IS NULL OR r.status=$2) AND ($3::bigint IS NULL OR r.fiscal_day_id=$3) \
+           AND ($6::bigint IS NULL OR dev.location_id=$6) \
          ORDER BY r.device_pk DESC, r.receipt_global_no DESC LIMIT $4 OFFSET $5",
     )
     .bind(company)
@@ -301,6 +459,7 @@ pub async fn receipts(db: &PgPool, company: Uuid, status: Option<String>, day_id
     .bind(day_id)
     .bind(limit)
     .bind(offset)
+    .bind(location)
     .fetch_all(db)
     .await?;
     Ok(rows
@@ -315,6 +474,7 @@ pub async fn receipts(db: &PgPool, company: Uuid, status: Option<String>, day_id
                 "status": r.get::<String, _>("status"), "error_message": r.get::<Option<String>, _>("error_message"),
                 "validation_errors": r.get::<Option<Value>, _>("validation_errors"), "attempts": r.get::<i32, _>("attempts"),
                 "verification_code": signing::verification_code(r.get::<String, _>("qr_data").as_str()), "fiscal_day_no": r.get::<i32, _>("fiscal_day_no"),
+                "location_id": r.get::<i64, _>("location_id"), "location_name": r.get::<String, _>("location_name"),
             })
         })
         .collect())
@@ -323,7 +483,7 @@ pub async fn receipts(db: &PgPool, company: Uuid, status: Option<String>, day_id
 /// Everything needed to print the fiscal part of a sale's receipt (invoice and any credit notes).
 pub async fn for_sale(db: &PgPool, company: Uuid, sale_id: i64) -> Result<Vec<Value>, FiscalError> {
     let rows = sqlx::query(
-        "SELECT r.*, d.fiscal_day_no, dev.device_id, dev.serial_no, dev.mode, dev.taxpayer_name, dev.taxpayer_tin, dev.vat_number, dev.branch_name, dev.branch_address \
+        "SELECT r.*, d.fiscal_day_no, dev.device_id, dev.serial_no, dev.mode, dev.taxpayer_name, dev.taxpayer_tin, dev.vat_number, dev.branch_name, dev.branch_address, dev.location_id \
          FROM fiscal_receipts r JOIN fiscal_days d ON d.id=r.fiscal_day_id JOIN fiscal_devices dev ON dev.id=r.device_pk \
          WHERE r.company_id=$1 AND r.sale_id=$2 ORDER BY r.receipt_global_no",
     )
@@ -359,6 +519,7 @@ pub async fn for_sale(db: &PgPool, company: Uuid, sale_id: i64) -> Result<Vec<Va
                 "branch_address": r.get::<Option<String>, _>("branch_address"),
                 "device_id": r.get::<i32, _>("device_id"),
                 "serial_no": r.get::<String, _>("serial_no"),
+                "location_id": r.get::<i64, _>("location_id"),
                 "fiscal_day_no": r.get::<i32, _>("fiscal_day_no"),
                 "receipt_counter": r.get::<i32, _>("receipt_counter"),
                 "receipt_global_no": r.get::<i64, _>("receipt_global_no"),

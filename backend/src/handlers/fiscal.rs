@@ -28,8 +28,17 @@ pub async fn status(State(s): State<SharedState>, Extension(a): Extension<AuthUs
     admin::status(&s.db, a.company_id).await.map(Json).map_err(map)
 }
 
-pub async fn setup_simulation(State(s): State<SharedState>, Extension(a): Extension<AuthUser>) -> ApiResult<(StatusCode, Json<Value>)> {
-    admin::setup_simulation(&s.db, a.company_id).await.map(|v| (StatusCode::CREATED, Json(v))).map_err(map)
+/// The optional `{ "location_id": … }` body of device and day actions (absent: see admin::BranchRequest).
+fn branch(body: Option<Json<admin::BranchRequest>>) -> admin::BranchRequest {
+    body.map(|b| b.0).unwrap_or_default()
+}
+
+pub async fn setup_simulation(
+    State(s): State<SharedState>,
+    Extension(a): Extension<AuthUser>,
+    body: Option<Json<admin::BranchRequest>>,
+) -> ApiResult<(StatusCode, Json<Value>)> {
+    admin::setup_simulation(&s.db, a.company_id, branch(body)).await.map(|v| (StatusCode::CREATED, Json(v))).map_err(map)
 }
 
 pub async fn register_zimra(
@@ -40,12 +49,12 @@ pub async fn register_zimra(
     admin::register_zimra(&s.db, a.company_id, q).await.map(|v| (StatusCode::CREATED, Json(v))).map_err(map)
 }
 
-pub async fn retire(State(s): State<SharedState>, Extension(a): Extension<AuthUser>) -> ApiResult<Json<Value>> {
-    admin::retire(&s.db, a.company_id).await.map(Json).map_err(map)
+pub async fn retire(State(s): State<SharedState>, Extension(a): Extension<AuthUser>, body: Option<Json<admin::BranchRequest>>) -> ApiResult<Json<Value>> {
+    admin::retire(&s.db, a.company_id, branch(body)).await.map(Json).map_err(map)
 }
 
-pub async fn close_day(State(s): State<SharedState>, Extension(a): Extension<AuthUser>) -> ApiResult<Json<Value>> {
-    admin::close_day(&s.db, a.company_id, a.user_id).await.map(Json).map_err(map)
+pub async fn close_day(State(s): State<SharedState>, Extension(a): Extension<AuthUser>, body: Option<Json<admin::BranchRequest>>) -> ApiResult<Json<Value>> {
+    admin::close_day(&s.db, a.company_id, a.user_id, branch(body)).await.map(Json).map_err(map)
 }
 
 pub async fn sync_now(State(s): State<SharedState>, Extension(a): Extension<AuthUser>) -> ApiResult<Json<Value>> {
@@ -59,6 +68,7 @@ pub struct ListQuery {
     pub offset: Option<i64>,
     pub status: Option<String>,
     pub day_id: Option<i64>,
+    pub location_id: Option<i64>,
 }
 
 fn paging(q: &ListQuery) -> ApiResult<(i64, i64)> {
@@ -72,7 +82,7 @@ fn paging(q: &ListQuery) -> ApiResult<(i64, i64)> {
 
 pub async fn days(State(s): State<SharedState>, Extension(a): Extension<AuthUser>, Query(q): Query<ListQuery>) -> ApiResult<Json<Vec<Value>>> {
     let (limit, offset) = paging(&q)?;
-    admin::days(&s.db, a.company_id, limit, offset).await.map(Json).map_err(map)
+    admin::days(&s.db, a.company_id, q.location_id, limit, offset).await.map(Json).map_err(map)
 }
 
 pub async fn day_report(State(s): State<SharedState>, Extension(a): Extension<AuthUser>, Path(id): Path<i64>) -> ApiResult<Json<Value>> {
@@ -86,7 +96,7 @@ pub async fn receipts(State(s): State<SharedState>, Extension(a): Extension<Auth
             return Err(ApiError::bad_request("INVALID_QUERY", "status must be pending, submitted or rejected"));
         }
     }
-    admin::receipts(&s.db, a.company_id, q.status.clone(), q.day_id, limit, offset).await.map(Json).map_err(map)
+    admin::receipts(&s.db, a.company_id, q.status.clone(), q.day_id, q.location_id, limit, offset).await.map(Json).map_err(map)
 }
 
 pub async fn sale_fiscal(State(s): State<SharedState>, Extension(a): Extension<AuthUser>, Path(id): Path<i64>) -> ApiResult<Json<Vec<Value>>> {

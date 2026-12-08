@@ -1022,24 +1022,46 @@ export interface FiscalDayInfo {
   close_error: string | null;
 }
 
-export interface FiscalStatus {
+/** One branch's fiscal device. */
+export interface FiscalDeviceStatus {
+  location_id: number;
+  simulation: boolean;
+  mode: 'simulation' | 'zimra_test' | 'zimra_production' | string;
+  device_id: number;
+  serial_no: string;
+  taxpayer_name: string | null;
+  taxpayer_tin: string | null;
+  vat_number: string | null;
+  branch_name: string | null;
+  branch_address: string | null;
+  qr_url: string;
+  applicable_taxes: { taxID: number; taxPercent?: number; taxName: string }[];
+  receipt_global_no: number;
+  current_day: FiscalDayInfo | null;
+  pending_receipts: number;
+  rejected_receipts: number;
+  submitted_receipts: number;
+  last_error: string | null;
+}
+
+/** A branch (inventory location) and its fiscal device, if it has one. */
+export interface FiscalBranch {
+  location_id: number;
+  location_name: string;
+  location_code: string;
+  is_default: boolean;
+  location_active: boolean;
+  device: FiscalDeviceStatus | null;
+}
+
+/**
+ * Fiscalisation across the shop. Each branch has its own device (`branches`). The first device's
+ * fields are also repeated at the top level for clients written before devices were per branch.
+ */
+export interface FiscalStatus extends Partial<FiscalDeviceStatus> {
   enabled: boolean;
-  simulation?: boolean;
-  mode?: 'simulation' | 'zimra_test' | 'zimra_production' | string;
-  device_id?: number;
-  serial_no?: string;
-  taxpayer_name?: string | null;
-  taxpayer_tin?: string | null;
-  vat_number?: string | null;
-  branch_name?: string | null;
-  qr_url?: string;
-  applicable_taxes?: { taxID: number; taxPercent?: number; taxName: string }[];
-  receipt_global_no?: number;
-  current_day?: FiscalDayInfo | null;
-  pending_receipts?: number;
-  rejected_receipts?: number;
-  submitted_receipts?: number;
-  last_error?: string | null;
+  device_count: number;
+  branches: FiscalBranch[];
 }
 
 export interface FiscalDaySummary {
@@ -1052,6 +1074,8 @@ export interface FiscalDaySummary {
   close_error: string | null;
   device_id: number;
   simulation: boolean;
+  location_id: number;
+  location_name: string;
   sales_total: Dec;
   credit_notes_total: Dec;
 }
@@ -1095,6 +1119,8 @@ export interface FiscalReceiptRow {
   attempts: number;
   verification_code: string;
   fiscal_day_no: number;
+  location_id: number;
+  location_name: string;
 }
 
 /** Everything needed to print the fiscal part of a receipt. */
@@ -1111,6 +1137,7 @@ export interface FiscalDocument {
   branch_address: string | null;
   device_id: number;
   serial_no: string;
+  location_id: number;
   fiscal_day_no: number;
   receipt_counter: number;
   receipt_global_no: number;

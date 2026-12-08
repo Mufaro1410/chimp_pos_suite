@@ -296,15 +296,21 @@ export function createApi(http: HttpClient) {
     fiscal: {
       status: () => http.get<FiscalStatus>('/fiscal/status'),
       /** Built-in FDMS simulator (training and demonstrations; receipts are not fiscal tax invoices). */
-      setupSimulation: () => http.post<FiscalStatus>('/fiscal/devices/simulation'),
-      registerZimra: (b: { environment: 'test' | 'production'; device_id: number; serial_no: string; activation_key: string; model_name?: string; model_version?: string }) =>
+      /**
+       * Built-in FDMS simulator (training and demonstrations; receipts are not fiscal tax invoices).
+       * Devices are per branch: `location_id` picks the branch (absent: the shop's default location).
+       */
+      setupSimulation: (b: { location_id?: number } = {}) => http.post<FiscalStatus>('/fiscal/devices/simulation', b),
+      registerZimra: (b: { location_id?: number; environment: 'test' | 'production'; device_id: number; serial_no: string; activation_key: string; model_name?: string; model_version?: string }) =>
         http.post<FiscalStatus>('/fiscal/devices/zimra', b),
-      retire: () => http.post<FiscalStatus>('/fiscal/devices/retire'),
-      closeDay: () => http.post<FiscalStatus>('/fiscal/days/close'),
+      /** `location_id` may be left out only while the shop has a single device. */
+      retire: (b: { location_id?: number } = {}) => http.post<FiscalStatus>('/fiscal/devices/retire', b),
+      closeDay: (b: { location_id?: number } = {}) => http.post<FiscalStatus>('/fiscal/days/close', b),
+      /** Sends whatever is waiting, at every branch. */
       sync: () => http.post<FiscalStatus>('/fiscal/sync'),
-      days: (q: { limit?: number; offset?: number } = {}) => http.get<FiscalDaySummary[]>('/fiscal/days', q),
+      days: (q: { location_id?: number; limit?: number; offset?: number } = {}) => http.get<FiscalDaySummary[]>('/fiscal/days', q),
       day: (id: number) => http.get<FiscalDayReport>(`/fiscal/days/${id}`),
-      receipts: (q: { status?: string; day_id?: number; limit?: number; offset?: number } = {}) => http.get<FiscalReceiptRow[]>('/fiscal/receipts', q),
+      receipts: (q: { status?: string; day_id?: number; location_id?: number; limit?: number; offset?: number } = {}) => http.get<FiscalReceiptRow[]>('/fiscal/receipts', q),
       forSale: (saleId: number) => http.get<FiscalDocument[]>(`/sales/${saleId}/fiscal`),
     },
 

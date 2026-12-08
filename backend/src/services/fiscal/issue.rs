@@ -41,9 +41,13 @@ struct Draft {
     expected_total: Decimal,
 }
 
-async fn active_device(tx: &mut Tx<'_>, company: Uuid) -> Result<Option<Device>, FiscalError> {
-    let sql = format!("SELECT {DEVICE_COLUMNS} FROM fiscal_devices WHERE company_id=$1 AND status='active' FOR UPDATE");
-    Ok(sqlx::query_as::<_, Device>(sqlx::AssertSqlSafe(sql)).bind(company).fetch_optional(&mut **tx).await?)
+/// The active device of the branch a sale belongs to (None: that branch does not fiscalise).
+async fn active_device(tx: &mut Tx<'_>, company: Uuid, sale_id: i64) -> Result<Option<Device>, FiscalError> {
+    let sql = format!(
+        "SELECT {DEVICE_COLUMNS} FROM fiscal_devices WHERE company_id=$1 AND status='active' \
+         AND location_id=(SELECT location_id FROM sales WHERE id=$2 AND company_id=$1) FOR UPDATE"
+    );
+    Ok(sqlx::query_as::<_, Device>(sqlx::AssertSqlSafe(sql)).bind(company).bind(sale_id).fetch_optional(&mut **tx).await?)
 }
 
 async fn now_local(tx: &mut Tx<'_>, company: Uuid) -> Result<NaiveDateTime, FiscalError> {
@@ -336,9 +340,9 @@ async fn buyer(tx: &mut Tx<'_>, company: Uuid, customer: Option<i64>) -> Result<
     Ok(Some(b))
 }
 
-/// Fiscalises a just-completed sale. No-op when the shop has no active fiscal device.
+/// Fiscalises a just-completed sale. No-op when the sale's branch has no active fiscal device.
 pub async fn for_sale(tx: &mut Tx<'_>, company: Uuid, sale_id: i64) -> Result<Option<i64>, FiscalError> {
-    let Some(dev) = active_device(tx, company).await? else { return Ok(None) };
+    let Some(dev) = active_device(tx, company, sale_id).await? else { return Ok(None) };
     let s = sqlx::query("SELECT sale_number, btrim(currency_code)::text AS currency, total_amount, tax_inclusive, customer_id FROM sales WHERE id=$1 AND company_id=$2")
         .bind(sale_id)
         .bind(company)
@@ -408,7 +412,7 @@ fn credit_line(name: String, qty: Decimal, amount: Decimal, code: Option<String>
 
 /// Credit note for goods returned (amounts are negative; lines are tax-inclusive).
 pub async fn for_return(tx: &mut Tx<'_>, company: Uuid, sale_id: i64, return_id: i64) -> Result<Option<i64>, FiscalError> {
-    let Some(dev) = active_device(tx, company).await? else { return Ok(None) };
+    let Some(dev) = active_device(tx, company, sale_id).await? else { return Ok(None) };
     let Some((reference, currency, money)) = original(tx, company, sale_id).await? else { return Ok(None) };
     let rows = sqlx::query(
         "SELECT r.reason, ri.quantity, ri.refundable_amount, si.product_name, si.variant_name, si.tax_code, si.tax_rate, si.tax_exempt \
@@ -453,7 +457,7 @@ pub async fn for_return(tx: &mut Tx<'_>, company: Uuid, sale_id: i64, return_id:
 
 /// Credit note cancelling a whole sale (void).
 pub async fn for_void(tx: &mut Tx<'_>, company: Uuid, sale_id: i64, void_id: i64) -> Result<Option<i64>, FiscalError> {
-    let Some(dev) = active_device(tx, company).await? else { return Ok(None) };
+    let Some(dev) = active_device(tx, company, sale_id).await? else { return Ok(None) };
     let Some((reference, currency, _)) = original(tx, company, sale_id).await? else { return Ok(None) };
     let reason: String = sqlx::query_scalar("SELECT reason FROM sale_voids WHERE id=$1 AND company_id=$2")
         .bind(void_id)

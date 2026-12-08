@@ -5,6 +5,9 @@
 //! transaction as the sale, then submitted by a background worker (so a slow or offline FDMS never
 //! blocks the till). Fiscal days are opened automatically and closed by a manager (Z report).
 //!
+//! Each branch (inventory location) has its own device: a sale is signed by the active device of
+//! its location, a return or void by the device of the original sale's location.
+//!
 //! The device talks to one of: ChimpPOS's built-in FDMS simulator (`simulation`, for training and
 //! demonstrations; its receipts are NOT fiscal tax invoices), ZIMRA's test platform, or production.
 pub mod admin;
@@ -32,6 +35,8 @@ pub enum FiscalError {
 pub struct Device {
     pub id: i64,
     pub company_id: Uuid,
+    /// The branch (inventory location) this device fiscalises.
+    pub location_id: i64,
     pub mode: String,
     pub device_id: i32,
     pub serial_no: String,
@@ -53,7 +58,7 @@ pub struct Device {
     pub last_error: Option<String>,
 }
 
-pub const DEVICE_COLUMNS: &str = "id, company_id, mode, device_id, serial_no, model_name, model_version, \
+pub const DEVICE_COLUMNS: &str = "id, company_id, location_id, mode, device_id, serial_no, model_name, model_version, \
     private_key_pem, certificate_pem, api_url, qr_url, taxpayer_name, taxpayer_tin, vat_number, branch_name, \
     branch_address, applicable_taxes, receipt_global_no, last_fiscal_day_no, status, last_error";
 

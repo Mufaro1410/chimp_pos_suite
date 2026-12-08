@@ -17,7 +17,7 @@ const mk = async (name, price, tax_rate_id = null) => {
   }
   return id;
 };
-await mk('Cooking Oil', '11.55');
+const oilId = await mk('Cooking Oil', '11.55');
 const kg = units.find((u) => u.code === 'kg');
 const potatoes = await api('/products', { method: 'POST', token, body: { name: 'Potatoes', variant: { name: 'Loose', sku: `POT-${sfx}`, unit_id: kg.id, selling_price: '1.10', cost_price: '0.70' } } });
 const potatoVariant = (await api(`/products/${potatoes.id ?? potatoes.product.id}/variants`, { token }))[0];
@@ -231,6 +231,49 @@ await step('the VAT tab nets the void against its sale and shows the VAT payable
   await t.getByText('A · 15.5%').waitFor(T);
   await t.getByText('C · Exempt').waitFor(T);
   await shot('F6-vat-report');
+});
+
+section('Branches');
+let byo;
+await step('a second branch gets its own fiscal device, printed with its own name', async () => {
+  byo = await api('/locations', { method: 'POST', token, body: { name: 'Bulawayo Branch', code: 'BYO', location_type: 'store', address: '12 Fife Street, Bulawayo' } });
+  await nav('Fiscalisation');
+  await page.reload();
+  const card = page.getByTestId(`fiscal-branch-${byo.id}`);
+  await card.getByText('Not fiscalising').waitFor(T);
+  await page.getByTestId(`fiscal-branch-${loc}`).getByTestId('fiscal-device-id').waitFor(T);
+  await card.getByRole('button', { name: 'Start simulation' }).click();
+  await page.getByText('Simulation started at Bulawayo Branch').waitFor(T);
+  await card.getByTestId('fiscal-device-id').waitFor(T);
+  await card.getByText('12 Fife Street, Bulawayo').waitFor(T);
+  const s = await api('/fiscal/status', { token });
+  const [main, second] = [s.branches.find((b) => b.location_id === loc).device, s.branches.find((b) => b.location_id === byo.id).device];
+  if (!main || !second || main.device_id === second.device_id) throw new Error('expected two different devices');
+  await shot('F7-fiscal-branches');
+});
+await step('a sale at the branch is signed by its device; receipts can be shown per branch', async () => {
+  const v = (await api(`/products/${oilId}/variants`, { token }))[0];
+  await api('/inventory/adjustments', { method: 'POST', token, body: { location_id: byo.id, variant_id: v.id, movement_type: 'adjustment_in', quantity_delta: '5', idempotency_key: crypto.randomUUID() } });
+  const draft = await api('/sales', { method: 'POST', token, body: { location_id: byo.id, items: [{ variant_id: v.id, quantity: '1', unit_price: '11.55' }] } });
+  const sale = await api(`/sales/${draft.id}/checkout`, { method: 'POST', token, body: { expected_version: draft.version, idempotency_key: crypto.randomUUID(), payments: [{ payment_method: 'card', amount: draft.total_amount, tendered_amount: draft.total_amount }] } });
+  const [doc] = await api(`/sales/${sale.id}/fiscal`, { token });
+  if (doc.branch_name !== 'Bulawayo Branch' || doc.receipt_global_no !== 1) throw new Error(`branch ${doc.branch_name}, no. ${doc.receipt_global_no}`);
+  await page.getByRole('tab', { name: 'Receipts' }).click();
+  await page.getByLabel('Branch', { exact: true }).selectOption({ label: 'Bulawayo Branch' });
+  const t = page.getByRole('table', { name: 'Fiscal receipts' });
+  await t.getByRole('cell', { name: 'Bulawayo Branch' }).waitFor(T);
+  for (let i = 0; i < 20 && (await t.locator('tbody tr').count()) !== 1; i++) await page.waitForTimeout(250);
+  if ((await t.locator('tbody tr').count()) !== 1) throw new Error('expected only the branch’s receipt');
+});
+await step('each branch closes its own fiscal day', async () => {
+  await page.reload(); // the sale above was made through the API: show its open day now
+  const card = page.getByTestId(`fiscal-branch-${byo.id}`);
+  await card.getByRole('button', { name: 'Close fiscal day (Z report)' }).click();
+  await page.getByRole('dialog', { name: /at Bulawayo Branch/ }).getByRole('button', { name: 'Close day' }).click();
+  await page.getByText('Fiscal day closed at Bulawayo Branch').waitFor(T);
+  const s = await api('/fiscal/status', { token });
+  const days = Object.fromEntries(s.branches.filter((b) => b.device).map((b) => [b.location_id, b.device.current_day?.status]));
+  if (days[byo.id] !== 'closed' || days[loc] !== 'open') throw new Error(JSON.stringify(days));
 });
 
 section('Permissions');

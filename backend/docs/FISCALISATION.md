@@ -12,8 +12,24 @@ There are three device modes:
 | `zimra_test` | Testing a real ZIMRA virtual device | `https://fdmsapitest.zimra.co.zw` | A FISCAL TAX INVOICE with ZIMRA's test QR address |
 | `zimra_production` | Live fiscalisation | `https://fdmsapi.zimra.co.zw` | A FISCAL TAX INVOICE with ZIMRA's QR address |
 
-Only one device can be active per shop. Set one up in the desktop app under
-**Administration → Fiscalisation**, or with the API below.
+## Branches
+
+Each branch (inventory location) has its **own fiscal device**, as ZIMRA registers devices per branch and
+prints the branch's name and address on its receipts. A branch has at most one active device.
+
+* A **sale** is signed by the active device of the location it was made at. A **return** or **void** is a
+  credit note from the device of the original sale's location; it references the original invoice.
+* A branch without a device does not fiscalise: its sales print ordinary receipts. The Fiscalisation page
+  shows every branch, so a missing device is easy to spot.
+* Each device keeps its own fiscal days, numbering, counters and Z reports. Close **each branch's** day
+  every trading day.
+* A simulated device takes the branch's name and address from the location. A ZIMRA device takes them from
+  ZIMRA's configuration for that device, so register each branch with the device ZIMRA issued for it.
+* Shops set up before v0.18.0 keep their device: it was assigned to the branch that made most of its
+  receipts (otherwise the default location).
+
+Set devices up in the desktop or web app under **Administration → Fiscalisation**, one card per branch, or
+with the API below.
 
 ## VAT
 
@@ -62,7 +78,8 @@ separately.
 
 1. **Sign in the checkout transaction.** Checkout, a return, or a void calls `fiscal::issue` inside the same
    database transaction.
-   * The active device is locked. A fiscal day is opened if none is open.
+   * The active device of the sale's branch is locked (no device there: nothing to sign). A fiscal day is
+     opened for that device if none is open.
    * A signed receipt is stored: an invoice for a sale, or a credit note for a return or void.
    * Day counters are updated.
    * If signing fails, the sale is refused with `409 FISCALISATION`. A sale never completes unsigned.
@@ -146,14 +163,14 @@ All endpoints are under `/api/v1` and need a bearer token.
 |---|---|---|
 | `GET /tax/settings` · `PUT /tax/settings` | `settings.view` · `settings.manage` | VAT registration, TIN, VAT number, prices include VAT (PUT needs `expected_version`) |
 | `GET /tax/rates` · `POST /tax/rates` · `PUT /tax/rates/{id}` | `products.view` · `settings.manage` | VAT categories |
-| `GET /fiscal/status` | `fiscal.view` | Active device, current day, pending, rejected and accepted counts, last error |
-| `POST /fiscal/devices/simulation` | `fiscal.manage` | Start the simulator device |
-| `POST /fiscal/devices/zimra` | `fiscal.manage` | `{environment: test\|production, device_id, serial_no, activation_key}` |
-| `POST /fiscal/devices/retire` | `fiscal.manage` | Retire the active device (its day must be closed) |
-| `POST /fiscal/days/close` | `fiscal.manage` | Close the open fiscal day |
-| `GET /fiscal/days` · `GET /fiscal/days/{id}` | `fiscal.view` | Days, and the X/Z report with its counters |
-| `GET /fiscal/receipts?status=` | `fiscal.view` | Fiscal receipts with status and validation errors |
-| `POST /fiscal/sync` | `fiscal.manage` | Deliver pending work now |
+| `GET /fiscal/status` | `fiscal.view` | `branches`: every branch with its device (or `null`): current day, pending, rejected and accepted counts, last error. The first device's fields are repeated at the top level for older clients |
+| `POST /fiscal/devices/simulation` | `fiscal.manage` | Start a simulator device: `{location_id?}` (absent: the default location) |
+| `POST /fiscal/devices/zimra` | `fiscal.manage` | `{location_id?, environment: test\|production, device_id, serial_no, activation_key}` |
+| `POST /fiscal/devices/retire` | `fiscal.manage` | `{location_id?}`: retire a branch's device (its day must be closed). The branch may be left out only while the shop has one device |
+| `POST /fiscal/days/close` | `fiscal.manage` | `{location_id?}`: close a branch's open fiscal day (same rule) |
+| `GET /fiscal/days?location_id=` · `GET /fiscal/days/{id}` | `fiscal.view` | Days (all branches, or one), and the X/Z report with its counters |
+| `GET /fiscal/receipts?status=&location_id=` | `fiscal.view` | Fiscal receipts with branch, status and validation errors |
+| `POST /fiscal/sync` | `fiscal.manage` | Deliver pending work now, at every branch |
 | `GET /sales/{id}/fiscal` | `sales.view` | Printable fiscal documents for a sale: its invoice and any credit notes |
 | `GET /fdms-sim/verify/{code}` | public | Simulator verification page |
 

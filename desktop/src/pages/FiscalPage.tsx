@@ -1,4 +1,4 @@
-import { P, d, type FiscalCounter, type FiscalDayReport, type FiscalStatus } from '@chimppos/core';
+import { P, d, type FiscalBranch, type FiscalCounter, type FiscalDayReport, type FiscalDeviceStatus } from '@chimppos/core';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useState } from 'react';
 import { Link } from 'react-router-dom';
@@ -35,19 +35,36 @@ function useFiscalAction<T>(fn: (x: T) => Promise<unknown>, done: string) {
 }
 
 export function FiscalPage() {
+  const api = useApi();
+  const { can } = useAuth();
   const status = useFiscalStatus();
+  const sync = useFiscalAction(() => api.fiscal.sync(), 'Sent to the fiscal server');
   const [tab, setTab] = useState<'days' | 'receipts'>('days');
+  const [branch, setBranch] = useState('');
+  const s = status.data;
+  const withDevice = s?.branches.filter((b) => b.device) ?? [];
   return (
     <>
-      <PageHeader title="Fiscalisation" subtitle="Signed tax invoices with a QR code, reported to ZIMRA’s fiscal device system (FDMS)." />
-      {status.isError ? <ErrorBox message={errorMessage(status.error)} onRetry={() => status.refetch()} /> : !status.data ? <Spinner /> : (
+      <PageHeader title="Fiscalisation" subtitle="Signed tax invoices with a QR code, reported to ZIMRA’s fiscal device system (FDMS). Each branch has its own fiscal device."
+        actions={s?.enabled && can(P.fiscalManage) ? <Button loading={sync.isPending} onClick={() => sync.mutate(undefined)}>Send now</Button> : undefined} />
+      {status.isError ? <ErrorBox message={errorMessage(status.error)} onRetry={() => status.refetch()} /> : !s ? <Spinner /> : (
         <div className="stack">
-          {status.data.enabled ? <DeviceCard s={status.data} /> : <SetupCard />}
-          {status.data.enabled && (
+          {!s.enabled && <IntroCard />}
+          {s.branches.map((b) => <BranchCard key={b.location_id} b={b} />)}
+          {s.enabled && (
             <Card>
               <div className="card-pad stack">
-                <Tabs tabs={[{ id: 'days', label: 'Fiscal days' }, { id: 'receipts', label: 'Receipts' }]} value={tab} onChange={setTab} />
-                {tab === 'days' ? <DaysList /> : <ReceiptsList />}
+                <div className="spread wrap">
+                  <Tabs tabs={[{ id: 'days', label: 'Fiscal days' }, { id: 'receipts', label: 'Receipts' }]} value={tab} onChange={setTab} />
+                  {s.branches.length > 1 && (
+                    <SelectField label="Branch" value={branch} onChange={(e) => setBranch(e.target.value)}>
+                      <option value="">All branches</option>
+                      {withDevice.map((b) => <option key={b.location_id} value={b.location_id}>{b.location_name}</option>)}
+                    </SelectField>
+                  )}
+                </div>
+                {tab === 'days' ? <DaysList branch={branch ? Number(branch) : undefined} showBranch={s.branches.length > 1} />
+                  : <ReceiptsList branch={branch ? Number(branch) : undefined} showBranch={s.branches.length > 1} />}
               </div>
             </Card>
           )}
@@ -59,11 +76,7 @@ export function FiscalPage() {
 
 /* ------------------------------------------------------------------- setup */
 
-function SetupCard() {
-  const api = useApi();
-  const { can } = useAuth();
-  const sim = useFiscalAction(() => api.fiscal.setupSimulation(), 'Simulation started');
-  const [zimra, setZimra] = useState(false);
+function IntroCard() {
   return (
     <Card title="Not set up">
       <div className="stack">
@@ -72,39 +85,67 @@ function SetupCard() {
           reported to ZIMRA, and printed with a verification code and QR code that customers can check.
         </p>
         <div className="grid two">
-          <div className="card card-pad stack">
+          <div className="stack">
             <h3 style={{ margin: 0 }}>Simulation</h3>
             <p className="muted" style={{ margin: 0 }}>
               See exactly how fiscalisation works without registering anything. ChimpPOS signs every receipt and sends it to a built-in copy of
               the FDMS, which checks it the way ZIMRA does. Receipts print with a QR code and verification code, but are clearly marked
               <strong> SIMULATION – NOT A FISCAL TAX INVOICE</strong>, and their QR codes open a check page on this ChimpPOS server, not ZIMRA’s.
             </p>
-            {can(P.fiscalManage) && <div><Button variant="primary" loading={sim.isPending} onClick={() => sim.mutate(undefined)}>Start simulation</Button></div>}
           </div>
-          <div className="card card-pad stack">
+          <div className="stack">
             <h3 style={{ margin: 0 }}>Connect to ZIMRA</h3>
             <p className="muted" style={{ margin: 0 }}>
-              For real fiscal invoices. Apply to ZIMRA for a virtual fiscal device; they give you a device ID and activation key.
-              Start in the test environment, then register a production device.
+              For real fiscal invoices. Apply to ZIMRA for a virtual fiscal device for each branch; they give you a device ID, serial number
+              and activation key. Start in the test environment, then register a production device.
             </p>
-            {can(P.fiscalManage) && <div><Button onClick={() => setZimra(true)}>Register a ZIMRA device…</Button></div>}
           </div>
         </div>
-        <p className="muted" style={{ margin: 0 }}>Before either: turn on VAT registration and enter the TIN and VAT number in <Link to="/settings">Settings → VAT</Link>.</p>
+        <p className="muted" style={{ margin: 0 }}>Before either: turn on VAT registration and enter the TIN and VAT number in <Link to="/settings">Settings → VAT</Link>. Then choose below for each branch.</p>
       </div>
-      {zimra && <ZimraDialog onClose={() => setZimra(false)} />}
     </Card>
   );
 }
 
-function ZimraDialog({ onClose }: { onClose: () => void }) {
+/** One branch: its device, or the ways to set one up. */
+function BranchCard({ b }: { b: FiscalBranch }) {
+  const api = useApi();
+  const { can } = useAuth();
+  const sim = useFiscalAction(() => api.fiscal.setupSimulation({ location_id: b.location_id }), `Simulation started at ${b.location_name}`);
+  const [zimra, setZimra] = useState(false);
+  const dev = b.device;
+  const mode = dev ? MODE[dev.mode] ?? { label: dev.mode, tone: 'info' as const } : null;
+  return (
+    <div data-testid={`fiscal-branch-${b.location_id}`}>
+      <Card title={b.location_name} actions={mode ? <Badge tone={mode.tone}>{mode.label}</Badge> : <Badge>Not fiscalising</Badge>}>
+        {dev ? <DeviceDetails dev={dev} branch={b} /> : (
+          <div className="stack">
+            <p className="muted" style={{ margin: 0 }}>
+              {b.location_active ? 'Sales at this branch print ordinary receipts. Give it a fiscal device to issue fiscal tax invoices here.'
+                : 'This location is switched off.'}
+            </p>
+            {can(P.fiscalManage) && b.location_active && (
+              <div className="row wrap">
+                <Button variant="primary" loading={sim.isPending} onClick={() => sim.mutate(undefined)}>Start simulation</Button>
+                <Button onClick={() => setZimra(true)}>Register a ZIMRA device…</Button>
+              </div>
+            )}
+          </div>
+        )}
+      </Card>
+      {zimra && <ZimraDialog branch={b} onClose={() => setZimra(false)} />}
+    </div>
+  );
+}
+
+function ZimraDialog({ branch, onClose }: { branch: FiscalBranch; onClose: () => void }) {
   const api = useApi();
   const [f, setF] = useState({ environment: 'test' as 'test' | 'production', deviceId: '', serial: '', key: '' });
   const [error, setError] = useState<string | null>(null);
   const qc = useQueryClient();
   const toast = useToast();
   const m = useMutation({
-    mutationFn: () => api.fiscal.registerZimra({ environment: f.environment, device_id: Number(f.deviceId), serial_no: f.serial.trim(), activation_key: f.key.trim() }),
+    mutationFn: () => api.fiscal.registerZimra({ location_id: branch.location_id, environment: f.environment, device_id: Number(f.deviceId), serial_no: f.serial.trim(), activation_key: f.key.trim() }),
     onSuccess: () => { toast.success('Device registered with ZIMRA'); void qc.invalidateQueries({ queryKey: ['fiscal-status'] }); onClose(); },
     onError: (e) => setError(errorMessage(e)),
   });
@@ -116,7 +157,7 @@ function ZimraDialog({ onClose }: { onClose: () => void }) {
     m.mutate();
   }
   return (
-    <Modal title="Register a ZIMRA fiscal device" onClose={onClose}
+    <Modal title={`Register a ZIMRA fiscal device for ${branch.location_name}`} onClose={onClose}
       footer={<><Button onClick={onClose}>Cancel</Button><Button variant="primary" loading={m.isPending} onClick={submit}>Register</Button></>}>
       <div className="stack" aria-label="ZIMRA registration">
         {error && <Alert>{error}</Alert>}
@@ -124,6 +165,7 @@ function ZimraDialog({ onClose }: { onClose: () => void }) {
           This connection follows ZIMRA’s published Fiscal Device Gateway API (v7.2) but has not yet been certified by ZIMRA.
           Use the test environment first and check the results with ZIMRA before going live.
         </Alert>
+        <p className="muted" style={{ margin: 0 }}>Use the device ZIMRA issued for this branch: its name and address are printed on the branch’s receipts.</p>
         <div className="form-grid">
           <SelectField label="Environment" value={f.environment} onChange={(e) => setF({ ...f, environment: e.target.value as 'test' | 'production' })}>
             <option value="test">Test (fdmsapitest.zimra.co.zw)</option>
@@ -140,72 +182,68 @@ function ZimraDialog({ onClose }: { onClose: () => void }) {
 
 /* ------------------------------------------------------------------ device */
 
-function DeviceCard({ s }: { s: FiscalStatus }) {
+function DeviceDetails({ dev: s, branch }: { dev: FiscalDeviceStatus; branch: FiscalBranch }) {
   const api = useApi();
   const { can } = useAuth();
-  const sync = useFiscalAction(() => api.fiscal.sync(), 'Sent to the fiscal server');
-  const close = useFiscalAction(() => api.fiscal.closeDay(), 'Fiscal day closed');
-  const retire = useFiscalAction(() => api.fiscal.retire(), 'Fiscal device retired');
+  const close = useFiscalAction(() => api.fiscal.closeDay({ location_id: branch.location_id }), `Fiscal day closed at ${branch.location_name}`);
+  const retire = useFiscalAction(() => api.fiscal.retire({ location_id: branch.location_id }), `Fiscal device retired at ${branch.location_name}`);
   const [confirm, setConfirm] = useState<'close' | 'retire' | null>(null);
-  const mode = MODE[s.mode ?? ''] ?? { label: s.mode ?? '', tone: 'info' as const };
   const day = s.current_day;
   const manage = can(P.fiscalManage);
   return (
-    <Card title="Fiscal device" actions={<Badge tone={mode.tone}>{mode.label}</Badge>}>
-      <div className="stack">
-        {s.simulation && (
-          <Alert tone="info">
-            Simulation mode: receipts are signed and checked exactly as with ZIMRA, but they are <strong>not fiscal tax invoices</strong> and
-            are printed as such. Customers cannot claim VAT with them. Register a ZIMRA device to issue real fiscal invoices.
-          </Alert>
-        )}
-        {s.last_error && <Alert>Last problem talking to the fiscal server: {s.last_error}</Alert>}
-        {(s.rejected_receipts ?? 0) > 0 && <Alert>{s.rejected_receipts} receipt(s) were rejected by the fiscal server. See the Receipts tab.</Alert>}
-        <div className="grid two">
-          <dl className="dl">
-            <dt>Taxpayer</dt><dd>{s.taxpayer_name}</dd>
-            <dt>TIN / VAT no.</dt><dd className="mono">{s.taxpayer_tin} / {s.vat_number ?? '—'}</dd>
-            <dt>Device ID</dt><dd className="mono" data-testid="fiscal-device-id">{s.device_id}</dd>
-            <dt>Serial no.</dt><dd className="mono">{s.serial_no}</dd>
-            <dt>Receipts issued</dt><dd>{s.receipt_global_no}</dd>
-            <dt>Waiting to send</dt><dd data-testid="fiscal-pending">{s.pending_receipts ?? 0}</dd>
-          </dl>
-          <dl className="dl">
-            <dt>Fiscal day</dt>
-            <dd data-testid="fiscal-day">{day ? <>Day {day.fiscal_day_no} <Badge tone={day.status === 'open' ? 'success' : 'warn'}>{day.status.replace('_', ' ')}</Badge></> : 'No day open (one opens with the next sale)'}</dd>
-            {day && <><dt>Opened</dt><dd>{fmtDateTime(day.opened_at)}</dd><dt>Receipts today</dt><dd>{day.receipt_count}</dd></>}
-            {day?.close_error && <><dt>Close problem</dt><dd style={{ color: 'var(--danger)' }}>{day.close_error}</dd></>}
-          </dl>
-        </div>
-        {day && day.hours_open >= 24 && <Alert>This fiscal day has been open for {Math.floor(day.hours_open)} hours. ZIMRA expects every fiscal day to be closed within 24 hours: close it now.</Alert>}
-        {manage && (
-          <div className="row wrap">
-            {day && day.status !== 'closed' && <Button variant="primary" loading={close.isPending} onClick={() => setConfirm('close')}>Close fiscal day (Z report)</Button>}
-            <Button loading={sync.isPending} onClick={() => sync.mutate(undefined)}>Send now</Button>
-            <Button variant="ghost" onClick={() => setConfirm('retire')}>Retire device</Button>
-          </div>
-        )}
+    <div className="stack">
+      {s.simulation && (
+        <Alert tone="info">
+          Simulation mode: receipts are signed and checked exactly as with ZIMRA, but they are <strong>not fiscal tax invoices</strong> and
+          are printed as such. Customers cannot claim VAT with them. Register a ZIMRA device to issue real fiscal invoices.
+        </Alert>
+      )}
+      {s.last_error && <Alert>Last problem talking to the fiscal server: {s.last_error}</Alert>}
+      {s.rejected_receipts > 0 && <Alert>{s.rejected_receipts} receipt(s) were rejected by the fiscal server. See the Receipts tab.</Alert>}
+      <div className="grid two">
+        <dl className="dl">
+          <dt>Taxpayer</dt><dd>{s.taxpayer_name}</dd>
+          <dt>TIN / VAT no.</dt><dd className="mono">{s.taxpayer_tin} / {s.vat_number ?? '—'}</dd>
+          <dt>Printed branch</dt><dd>{s.branch_name ?? '—'}{s.branch_address ? <div className="muted">{s.branch_address}</div> : null}</dd>
+          <dt>Device ID</dt><dd className="mono" data-testid="fiscal-device-id">{s.device_id}</dd>
+          <dt>Serial no.</dt><dd className="mono">{s.serial_no}</dd>
+          <dt>Receipts issued</dt><dd>{s.receipt_global_no}</dd>
+          <dt>Waiting to send</dt><dd data-testid="fiscal-pending">{s.pending_receipts}</dd>
+        </dl>
+        <dl className="dl">
+          <dt>Fiscal day</dt>
+          <dd data-testid="fiscal-day">{day ? <>Day {day.fiscal_day_no} <Badge tone={day.status === 'open' ? 'success' : 'warn'}>{day.status.replace('_', ' ')}</Badge></> : 'No day open (one opens with the next sale)'}</dd>
+          {day && <><dt>Opened</dt><dd>{fmtDateTime(day.opened_at)}</dd><dt>Receipts today</dt><dd>{day.receipt_count}</dd></>}
+          {day?.close_error && <><dt>Close problem</dt><dd style={{ color: 'var(--danger)' }}>{day.close_error}</dd></>}
+        </dl>
       </div>
+      {day && day.status !== 'closed' && day.hours_open >= 24 && <Alert>This fiscal day has been open for {Math.floor(day.hours_open)} hours. ZIMRA expects every fiscal day to be closed within 24 hours: close it now.</Alert>}
+      {manage && (
+        <div className="row wrap">
+          {day && day.status !== 'closed' && <Button variant="primary" loading={close.isPending} onClick={() => setConfirm('close')}>Close fiscal day (Z report)</Button>}
+          <Button variant="ghost" onClick={() => setConfirm('retire')}>Retire device</Button>
+        </div>
+      )}
       {confirm === 'close' && (
-        <ConfirmDialog title={`Close fiscal day ${day?.fiscal_day_no}?`} confirmLabel="Close day" busy={close.isPending}
-          message="All of today’s receipts are totalled, signed and reported. The next sale opens a new fiscal day. Do this at the end of each trading day."
+        <ConfirmDialog title={`Close fiscal day ${day?.fiscal_day_no} at ${branch.location_name}?`} confirmLabel="Close day" busy={close.isPending}
+          message="All of today’s receipts at this branch are totalled, signed and reported. The next sale here opens a new fiscal day. Do this at the end of each trading day."
           onConfirm={() => close.mutate(undefined, { onSettled: () => setConfirm(null) })} onClose={() => setConfirm(null)} />
       )}
       {confirm === 'retire' && (
-        <ConfirmDialog title="Retire this fiscal device?" danger confirmLabel="Retire" busy={retire.isPending}
-          message={s.simulation ? 'Simulation ends. Sales are no longer fiscalised until you set up a device again. Past simulated receipts stay in the history.' : 'Sales are no longer fiscalised until another device is registered. Close the fiscal day first.'}
+        <ConfirmDialog title={`Retire the fiscal device at ${branch.location_name}?`} danger confirmLabel="Retire" busy={retire.isPending}
+          message={s.simulation ? 'Simulation ends at this branch. Its sales are no longer fiscalised until you set up a device again. Past simulated receipts stay in the history.' : 'Sales at this branch are no longer fiscalised until another device is registered for it. Close the fiscal day first.'}
           onConfirm={() => retire.mutate(undefined, { onSettled: () => setConfirm(null) })} onClose={() => setConfirm(null)} />
       )}
-    </Card>
+    </div>
   );
 }
 
 /* -------------------------------------------------------------------- days */
 
-function DaysList() {
+function DaysList({ branch, showBranch }: { branch?: number; showBranch: boolean }) {
   const api = useApi();
   const money = useMoney();
-  const days = useQuery({ queryKey: ['fiscal-days'], queryFn: () => api.fiscal.days({ limit: 60 }) });
+  const days = useQuery({ queryKey: ['fiscal-days', 'list', branch ?? 'all'], queryFn: () => api.fiscal.days({ location_id: branch, limit: 60 }) });
   const [open, setOpen] = useState<number | null>(null);
   if (days.isError) return <ErrorBox message={errorMessage(days.error)} onRetry={() => days.refetch()} />;
   if (!days.data) return <Spinner />;
@@ -213,6 +251,7 @@ function DaysList() {
   return (
     <>
       <DataTable caption="Fiscal days" rows={days.data} rowKey={(x) => x.id} columns={[
+        ...(showBranch ? [{ key: 'b', header: 'Branch', render: (x: (typeof days.data)[number]) => x.location_name }] : []),
         { key: 'n', header: 'Day', render: (x) => <strong>{x.fiscal_day_no}</strong> },
         { key: 'o', header: 'Opened', render: (x) => fmtDateTime(x.opened_at) },
         { key: 'c', header: 'Closed', render: (x) => (x.closed_at ? fmtDateTime(x.closed_at) : '—') },
@@ -241,11 +280,11 @@ function DayReportDialog({ id, onClose }: { id: number; onClose: () => void }) {
 
 /* ---------------------------------------------------------------- receipts */
 
-function ReceiptsList() {
+function ReceiptsList({ branch, showBranch }: { branch?: number; showBranch: boolean }) {
   const api = useApi();
   const money = useMoney();
   const [status, setStatus] = useState('');
-  const q = useQuery({ queryKey: ['fiscal-receipts', status], queryFn: () => api.fiscal.receipts({ status: status || undefined, limit: 200 }) });
+  const q = useQuery({ queryKey: ['fiscal-receipts', status, branch ?? 'all'], queryFn: () => api.fiscal.receipts({ status: status || undefined, location_id: branch, limit: 200 }) });
   return (
     <div className="stack">
       <div className="row">
@@ -258,6 +297,7 @@ function ReceiptsList() {
       </div>
       {q.isError ? <ErrorBox message={errorMessage(q.error)} onRetry={() => q.refetch()} /> : !q.data ? <Spinner /> : !q.data.length ? <EmptyState title="No receipts">Fiscal receipts appear here as sales are made.</EmptyState> : (
         <DataTable caption="Fiscal receipts" rows={q.data} rowKey={(r) => r.id} columns={[
+          ...(showBranch ? [{ key: 'b', header: 'Branch', render: (r: (typeof q.data)[number]) => r.location_name }] : []),
           { key: 'd', header: 'Date', render: (r) => r.receipt_date.replace('T', ' ') },
           { key: 'n', header: 'Invoice no.', render: (r) => <span className="mono">{r.fiscal_day_no}/{r.receipt_counter} · {r.receipt_global_no}</span> },
           { key: 't', header: 'Type', render: (r) => (r.receipt_type === 'CREDITNOTE' ? `Credit note (${r.source_type})` : 'Tax invoice') },

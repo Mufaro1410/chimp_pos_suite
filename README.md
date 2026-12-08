@@ -88,7 +88,7 @@ native HTTP, so a plain-http server on the LAN works without CORS settings.
 | `npm run desktop:ui` | the same UI in a browser at http://127.0.0.1:5173 (quicker for UI work; uses browser storage) |
 | `npm test` | core (36) + desktop (11) tests; the integration tests talk to the running backend |
 | `npm run typecheck` | TypeScript checks for core and desktop |
-| `npm run test:e2e` | 103 checks in a real Chromium against the real backend: `run` (sign-in, catalogue, inventory), `selling`, `buying`, `admin`, `fiscal` (VAT and fiscalisation), `currency` (USD and ZiG). Run `npm run build -w @chimppos/desktop` first; the suites start their own preview server. Set `CHROMIUM_PATH` to use an installed Chrome |
+| `npm run test:e2e` | 129 checks in a real Chromium against the real backend: `run` (sign-in, catalogue, inventory), `selling`, `buying`, `admin`, `fiscal` (VAT and fiscalisation), `currency` (USD and ZiG). Run `npm run build -w @chimppos/desktop` first; the suites start their own preview server. Set `CHROMIUM_PATH` to use an installed Chrome |
 | `npm run desktop:build` | installers in `desktop/src-tauri/target/release/bundle/` (.msi/.exe, .dmg, .deb/.AppImage) |
 
 Replace the placeholder icon with `npx tauri icon your-logo.png` (run inside `desktop/`).
@@ -184,6 +184,8 @@ Details are in `backend/docs/CURRENCIES.md`.
 VAT is set up in **Settings → VAT**. ZIMRA fiscal receipts are set up in **Administration → Fiscalisation**.
 The details, including the steps to go live with ZIMRA, are in `backend/docs/FISCALISATION.md`.
 
+* **One device per branch**: each location has its own fiscal device, fiscal days and Z reports, and its
+  receipts print that branch's name and address. Sales at a branch without a device are not fiscalised.
 * **Simulation**: try it without registering anything. Receipts are signed and checked by a built-in copy
   of ZIMRA's FDMS. They print with a real-looking QR code, but every one is marked
   **SIMULATION – NOT A FISCAL TAX INVOICE**, and the QR opens a check page on your own ChimpPOS server.
