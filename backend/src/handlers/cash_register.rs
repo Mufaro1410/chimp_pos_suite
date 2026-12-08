@@ -106,6 +106,7 @@ pub async fn create_register(
     Extension(user): Extension<AuthUser>,
     Json(request): Json<CreateCashRegisterRequest>,
 ) -> Result<(StatusCode, Json<CashRegister>), (StatusCode, Json<ApiErrorResponse>)> {
+    crate::utils::branch::require_tuple(&user, request.location_id)?;
     cash_register_service::create_register(&state.db, user.company_id, user.user_id, request)
         .await
         .map(|register| (StatusCode::CREATED, Json(register)))
@@ -117,7 +118,7 @@ pub async fn list_registers(
     Extension(user): Extension<AuthUser>,
     Query(query): Query<RegisterQuery>,
 ) -> Result<Json<Vec<CashRegister>>, (StatusCode, Json<ApiErrorResponse>)> {
-    cash_register_service::list_registers(&state.db, user.company_id, query.location_id)
+    cash_register_service::list_registers(&state.db, user.company_id, query.location_id, user.branch_filter())
         .await
         .map(Json)
         .map_err(map_error)

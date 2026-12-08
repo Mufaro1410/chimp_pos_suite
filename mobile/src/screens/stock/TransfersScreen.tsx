@@ -75,7 +75,9 @@ function SendStock({ from, locations, onDone }: { from: Location; locations: Loc
   const api = useApi();
   const qc = useQueryClient();
   const allowsDecimal = useUnits();
-  const others = locations.filter((l) => l.id !== from.id);
+  // stock can be sent to any branch, also one this person doesn't work at
+  const everywhere = useQuery({ queryKey: ['locations', 'all'], queryFn: () => api.locations.listAll() });
+  const others = (everywhere.data ?? locations).filter((l) => l.id !== from.id && l.is_active);
   const [to, setTo] = useState<number | null>(others.length === 1 ? others[0]!.id : null);
   const [lines, setLines] = useState<SendLine[]>([]);
   const ref = useRef(lines);

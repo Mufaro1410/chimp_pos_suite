@@ -129,7 +129,8 @@ async fn permissions_for_role(
     sqlx::query_as::<_,Permission>("SELECT p.id,p.permission_key,p.resource,p.action,p.description FROM permissions p JOIN role_permissions rp ON rp.permission_id=p.id WHERE rp.role_id=$1 ORDER BY p.permission_key").bind(role).fetch_all(db).await
 }
 async fn load_user(db: &PgPool, company: Uuid, id: Uuid) -> Result<ManagedUser, AdminError> {
-    let mut u=sqlx::query_as::<_,ManagedUser>("SELECT id,company_id,name,email,username,status,last_login_at,created_at,updated_at,version FROM users WHERE company_id=$1 AND id=$2").bind(company).bind(id).fetch_optional(db).await?.ok_or(AdminError::NotFound)?;
+    let mut u=sqlx::query_as::<_,ManagedUser>("SELECT id,company_id,name,email,username,status,last_login_at,created_at,updated_at,version,all_locations FROM users WHERE company_id=$1 AND id=$2").bind(company).bind(id).fetch_optional(db).await?.ok_or(AdminError::NotFound)?;
+    u.location_ids = sqlx::query_scalar("SELECT location_id FROM user_locations WHERE company_id=$1 AND user_id=$2 ORDER BY location_id").bind(company).bind(id).fetch_all(db).await?;
     u.roles=sqlx::query_as::<_,RoleSummary>("SELECT r.id,r.name,r.role_key,r.is_system_role FROM roles r JOIN user_roles ur ON ur.role_id=r.id AND ur.company_id=r.company_id WHERE ur.user_id=$1 AND ur.company_id=$2 AND r.is_active=TRUE ORDER BY r.name").bind(id).bind(company).fetch_all(db).await?;
     Ok(u)
 }
@@ -349,6 +350,66 @@ pub async fn assign_roles(
         .execute(&mut *tx)
         .await?;
     }
+    tx.commit().await?;
+    load_user(db, company, user).await
+}
+
+/// Sets the branches a user works at. A user limited to some branches sees and uses only their
+/// tills, stock, sales, transfers and counts; the change applies from their next request.
+pub async fn set_locations(
+    db: &PgPool,
+    company: Uuid,
+    user: Uuid,
+    actor: Uuid,
+    q: UserLocationsUpdate,
+) -> Result<ManagedUser, AdminError> {
+    let mut ids = q.location_ids.clone();
+    ids.sort();
+    ids.dedup();
+    if q.all_locations && !ids.is_empty() {
+        return Err(AdminError::Invalid("Leave location_ids empty when the user works at every branch"));
+    }
+    if !q.all_locations && ids.is_empty() {
+        return Err(AdminError::Invalid("Choose at least one branch"));
+    }
+    if !q.all_locations && user == actor {
+        return Err(AdminError::Invalid("You cannot limit your own branches; ask another administrator"));
+    }
+    let mut tx = db.begin().await?;
+    sqlx::query("SELECT id FROM users WHERE company_id=$1 AND id=$2 FOR UPDATE")
+        .bind(company)
+        .bind(user)
+        .fetch_optional(&mut *tx)
+        .await?
+        .ok_or(AdminError::NotFound)?;
+    let found: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM inventory_locations WHERE company_id=$1 AND id=ANY($2) AND is_active")
+        .bind(company)
+        .bind(&ids)
+        .fetch_one(&mut *tx)
+        .await?;
+    if found != ids.len() as i64 {
+        return Err(AdminError::Invalid("One or more branches don't exist in this shop or are switched off"));
+    }
+    sqlx::query("DELETE FROM user_locations WHERE company_id=$1 AND user_id=$2")
+        .bind(company)
+        .bind(user)
+        .execute(&mut *tx)
+        .await?;
+    for id in &ids {
+        sqlx::query("INSERT INTO user_locations(company_id,user_id,location_id,assigned_by) VALUES($1,$2,$3,$4)")
+            .bind(company)
+            .bind(user)
+            .bind(id)
+            .bind(actor)
+            .execute(&mut *tx)
+            .await?;
+    }
+    sqlx::query("UPDATE users SET all_locations=$1, updated_at=NOW(), version=version+1 WHERE company_id=$2 AND id=$3")
+        .bind(q.all_locations)
+        .bind(company)
+        .bind(user)
+        .execute(&mut *tx)
+        .await?;
     tx.commit().await?;
     load_user(db, company, user).await
 }

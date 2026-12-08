@@ -83,6 +83,7 @@ pub fn create_routes(state: SharedState) -> Router {
         .route("/api/v1/users", get(list_users).post(create_user))
         .route("/api/v1/users/{id}", get(get_user).put(update_user))
         .route("/api/v1/users/{id}/roles", put(assign_roles))
+        .route("/api/v1/users/{id}/locations", put(crate::handlers::administration::set_locations))
         .route("/api/v1/roles", get(list_roles).post(create_role))
         .route("/api/v1/roles/{id}", get(get_role))
         .route(

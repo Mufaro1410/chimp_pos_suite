@@ -191,6 +191,7 @@ pub async fn receive_goods(
     Path(order_id): Path<i64>,
     Json(request): Json<ReceiveGoodsRequest>,
 ) -> Result<(StatusCode, Json<GoodsReceipt>), (StatusCode, Json<ApiErrorResponse>)> {
+    crate::utils::branch::require_tuple(&auth, request.location_id)?;
     let outcome = purchasing_service::receive_goods(
         &state.db,
         auth.company_id,

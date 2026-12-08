@@ -44,11 +44,21 @@ pub async fn update_category(
     ))
 }
 
+#[derive(Debug, serde::Deserialize, Default)]
+pub struct LocationsQuery {
+    /// Every location of the shop, also branches this user doesn't work at (e.g. where a transfer
+    /// may be sent). Without it, a user who works at some branches gets only those.
+    #[serde(default)]
+    pub all: bool,
+}
+
 pub async fn list_locations(
     State(s): State<SharedState>,
     Extension(a): Extension<AuthUser>,
+    axum::extract::Query(q): axum::extract::Query<LocationsQuery>,
 ) -> ApiResult<Json<Vec<Location>>> {
-    Ok(Json(svc::list_locations(&s.db, a.company_id).await?))
+    let filter = if q.all { None } else { a.branch_filter() };
+    Ok(Json(svc::list_locations(&s.db, a.company_id, filter).await?))
 }
 
 pub async fn create_location(

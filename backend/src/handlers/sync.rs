@@ -26,7 +26,7 @@ pub async fn pull(
     Query(q): Query<PullQuery>,
 ) -> ApiResult<Json<PullResponse>> {
     Ok(Json(
-        svc::pull(&s.db, a.company_id, a.user_id, &entity, q).await?,
+        svc::pull(&s.db, a.company_id, a.user_id, a.branch_filter(), &entity, q).await?,
     ))
 }
 

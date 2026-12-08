@@ -63,10 +63,12 @@ pub async fn list(db: &PgPool, company: Uuid, q: TransferQuery) -> ApiResult<Vec
         transfer_select!(),
         " WHERE t.company_id = $1 AND ($2::text IS NULL OR t.status = $2)
           AND ($3::bigint IS NULL OR t.from_location_id = $3 OR t.to_location_id = $3)
+          AND ($6::bigint[] IS NULL OR t.from_location_id = ANY($6) OR t.to_location_id = ANY($6))
           ORDER BY t.sent_at DESC, t.id DESC LIMIT $4 OFFSET $5"
     ))
     .bind(company).bind(q.status).bind(q.location_id)
     .bind(q.limit.unwrap_or(50).clamp(1, 200)).bind(q.offset.unwrap_or(0).max(0))
+    .bind(q.branches)
     .fetch_all(db).await?)
 }
 

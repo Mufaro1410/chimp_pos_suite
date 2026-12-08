@@ -131,6 +131,17 @@ pub async fn assign_roles(
         .map(Json)
         .map_err(error)
 }
+pub async fn set_locations(
+    State(s): State<SharedState>,
+    Extension(a): Extension<AuthUser>,
+    Path(id): Path<Uuid>,
+    Json(q): Json<UserLocationsUpdate>,
+) -> Result<Json<ManagedUser>, (StatusCode, Json<ApiErrorResponse>)> {
+    administration_service::set_locations(&s.db, a.company_id, id, a.user_id, q)
+        .await
+        .map(Json)
+        .map_err(error)
+}
 pub async fn list_roles(
     State(s): State<SharedState>,
     Extension(a): Extension<AuthUser>,

@@ -69,6 +69,20 @@ pub struct AuthUser {
     pub user_id: Uuid,
     pub company_id: Uuid,
     pub token_id: Uuid,
+    /// The branches (inventory locations) this user works at. `None`: every branch.
+    pub locations: Option<Vec<i64>>,
+}
+
+impl AuthUser {
+    /// Whether this user may work with the given branch.
+    pub fn may_use(&self, location_id: i64) -> bool {
+        self.locations.as_ref().is_none_or(|l| l.contains(&location_id))
+    }
+
+    /// The branch filter for lists: `None` = every branch.
+    pub fn branch_filter(&self) -> Option<Vec<i64>> {
+        self.locations.clone()
+    }
 }
 
 #[derive(Debug, serde::Serialize)]

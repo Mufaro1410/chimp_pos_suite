@@ -47,7 +47,10 @@ export function createApi(http: HttpClient) {
     },
 
     locations: {
+      /** The branches the signed-in person works at (every branch for most people). */
       list: () => http.get<Location[]>('/locations'),
+      /** Every location of the shop, e.g. where stock may be sent. */
+      listAll: () => http.get<Location[]>('/locations', { all: true }),
       create: (b: { name: string; code: string; location_type?: string; address?: string | null }) =>
         http.post<Location>('/locations', b),
       update: (
@@ -270,6 +273,8 @@ export function createApi(http: HttpClient) {
       update: (id: string, b: { expected_version: number; name: string; email?: string | null; status: string }) =>
         http.put<UserRow>(`/users/${id}`, b),
       setRoles: (id: string, roleIds: string[]) => http.put<UserRow>(`/users/${id}/roles`, { role_ids: roleIds }),
+      /** Every branch, or only the listed ones. You cannot limit your own branches. */
+      setLocations: (id: string, b: { all_locations: boolean; location_ids?: number[] }) => http.put<UserRow>(`/users/${id}/locations`, b),
       resetPassword: (id: string, b: { new_password: string; require_change?: boolean }) =>
         http.post<void>(`/users/${id}/reset-password`, b),
     },

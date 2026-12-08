@@ -142,12 +142,14 @@ async fn missing_or_conflict(
 
 // ----------------------------------------------------------------- locations
 
-pub async fn list_locations(db: &PgPool, company: Uuid) -> ApiResult<Vec<Location>> {
+/// The shop's locations; `branches` (a restricted user's) leaves the others out.
+pub async fn list_locations(db: &PgPool, company: Uuid, branches: Option<Vec<i64>>) -> ApiResult<Vec<Location>> {
     Ok(sqlx::query_as::<_, Location>(
         "SELECT id, name, code, location_type, address, is_default, is_active, version \
-         FROM inventory_locations WHERE company_id=$1 ORDER BY is_default DESC, name",
+         FROM inventory_locations WHERE company_id=$1 AND ($2::bigint[] IS NULL OR id = ANY($2)) ORDER BY is_default DESC, name",
     )
     .bind(company)
+    .bind(branches)
     .fetch_all(db)
     .await?)
 }

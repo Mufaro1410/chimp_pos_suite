@@ -205,10 +205,21 @@ fn format_cursor(c: &Cursor) -> String {
     )
 }
 
+/// The column naming the branch of an entity's rows (staff per branch: a restricted user pulls
+/// only their branches' locations, registers and stock).
+fn branch_column(entity: &str) -> Option<&'static str> {
+    match entity {
+        "locations" => Some("id"),
+        "registers" | "stock" => Some("location_id"),
+        _ => None,
+    }
+}
+
 pub async fn pull(
     db: &PgPool,
     company: Uuid,
     user: Uuid,
+    branches: Option<Vec<i64>>,
     name: &str,
     q: PullQuery,
 ) -> ApiResult<PullResponse> {
@@ -229,15 +240,30 @@ pub async fn pull(
     }
     let input = parse_cursor(q.cursor.as_deref())?;
 
-    let rows: Vec<(Value, DateTime<Utc>, i64, i64)> =
-        sqlx::query_as(sqlx::AssertSqlSafe(spec.sql.to_string()))
-            .bind(company)
-            .bind(input.0)
-            .bind(input.1)
-            .bind(input.2)
-            .bind(limit + 1)
-            .fetch_all(db)
-            .await?;
+    let rows: Vec<(Value, DateTime<Utc>, i64, i64)> = match (branch_column(name), branches) {
+        (Some(col), Some(branches)) => {
+            let sql = spec.sql.replacen(" ORDER BY", &format!(" AND {col} = ANY($6) ORDER BY"), 1);
+            sqlx::query_as(sqlx::AssertSqlSafe(sql))
+                .bind(company)
+                .bind(input.0)
+                .bind(input.1)
+                .bind(input.2)
+                .bind(limit + 1)
+                .bind(branches)
+                .fetch_all(db)
+                .await?
+        }
+        _ => {
+            sqlx::query_as(sqlx::AssertSqlSafe(spec.sql.to_string()))
+                .bind(company)
+                .bind(input.0)
+                .bind(input.1)
+                .bind(input.2)
+                .bind(limit + 1)
+                .fetch_all(db)
+                .await?
+        }
+    };
 
     let has_more = rows.len() as i64 > limit;
     let page: Vec<_> = rows.into_iter().take(limit as usize).collect();
@@ -401,9 +427,23 @@ async fn execute(
     client_created_at: Option<DateTime<Utc>>,
 ) -> Result<Value, OpFailure> {
     let mut payload = payload.clone();
+    // Staff per branch: the user (or the manager retrying) must work at the operation's branch.
+    let branches = crate::utils::branch::of_user(db, company, actor)
+        .await
+        .map_err(|e| from_debug(&format!("Database({e})"), "branches"))?;
+    let at_branch = |location: i64| -> Result<(), OpFailure> {
+        match &branches {
+            Some(b) if !b.contains(&location) => Err(OpFailure::rule(
+                crate::utils::branch::CODE,
+                "This was recorded at a branch the user doesn't work at. A manager who works there can retry it.",
+            )),
+            _ => Ok(()),
+        }
+    };
     match op_type {
         "sale.checkout" => {
             let p: SalePayload = serde_json::from_value(payload).map_err(bad_payload)?;
+            at_branch(p.location_id)?;
             // Already completed by an earlier attempt (e.g. we crashed before journalling)?
             let existing: Option<i64> = sqlx::query_scalar(
                 "SELECT id FROM sales WHERE company_id=$1 AND checkout_idempotency_key=$2 AND status='completed'",
@@ -473,6 +513,7 @@ async fn execute(
             set_key(&mut payload, op_id)?;
             let req: StockAdjustmentRequest =
                 serde_json::from_value(payload).map_err(bad_payload)?;
+            at_branch(req.location_id)?;
             let r = inventory_service::adjust_stock(db, company, actor, req)
                 .await
                 .map_err(|e| from_debug(&format!("{e:?}"), "adjust"))?;
@@ -498,6 +539,17 @@ async fn execute(
             set_key(&mut payload, op_id)?;
             let session_id = take_i64(&mut payload, "session_id")?;
             let req: CashMovementRequest = serde_json::from_value(payload).map_err(bad_payload)?;
+            if branches.is_some() {
+                let location: Option<i64> = sqlx::query_scalar("SELECT location_id FROM cash_register_sessions WHERE id=$1 AND company_id=$2")
+                    .bind(session_id)
+                    .bind(company)
+                    .fetch_optional(db)
+                    .await
+                    .map_err(|e| from_debug(&format!("Database({e})"), "shift"))?;
+                if let Some(l) = location {
+                    at_branch(l)?;
+                }
+            }
             let r = cash_register_service::create_movement(db, company, actor, session_id, req)
                 .await
                 .map_err(|e| from_debug(&format!("{e:?}"), "cash movement"))?;

@@ -135,6 +135,28 @@ await step('give the user the custom role instead of Cashier', async () => {
   await page.getByRole('button', { name: 'Close' }).click();
   await page.getByRole('cell', { name: 'Senior cashier' }).waitFor(T);
 });
+let mutare;
+await step('limit the cashier to one branch; the list shows where each person works', async () => {
+  mutare = await api('/locations', { method: 'POST', token, body: { name: 'Mutare Branch', code: 'MUT', location_type: 'store' } });
+  await api('/cash-registers', { method: 'POST', token, body: { location_id: mutare.id, code: 'M1', name: 'Mutare till' } });
+  await page.reload();
+  await page.getByRole('cell', { name: 'Tafadzwa Cashier' }).click();
+  const dlg = page.getByRole('dialog');
+  await dlg.getByLabel('Works at').selectOption('some');
+  await dlg.getByRole('button', { name: 'Save branches' }).click();
+  await page.getByText('Choose at least one branch.').waitFor(T);
+  await dlg.getByRole('group', { name: 'Branches' }).getByLabel('Mutare Branch').check();
+  await dlg.getByRole('button', { name: 'Save branches' }).click();
+  await page.getByText('Branches updated').waitFor(T);
+  await page.getByRole('button', { name: 'Close' }).click();
+  await page.getByRole('cell', { name: 'Mutare Branch' }).waitFor(T);
+  await page.getByRole('cell', { name: 'All branches' }).first().waitFor(T);
+  await page.getByRole('cell', { name: 'owner', exact: true }).click();
+  await page.getByRole('dialog').getByText(/Username/).waitFor(T);
+  if (await page.getByRole('dialog').getByRole('button', { name: 'Save branches' }).count()) throw new Error('you can limit your own branches');
+  await page.getByRole('button', { name: 'Close' }).click();
+  await shot('A7-user-branches');
+});
 
 section('Settings');
 await step('rename the shop: the new name shows in the top bar', async () => {
@@ -205,6 +227,11 @@ await step('the cashier must change the reset password, then sees only their men
   await nav('Expenses');
   await page.getByRole('cell', { name: 'November rent' }).waitFor(T);
   if (await page.getByRole('button', { name: 'Record expense' }).count()) throw new Error('cashier can record expenses');
+});
+await step('working only at Mutare, the cashier sees only Mutare’s till', async () => {
+  await nav('Cash registers');
+  await page.getByText('Mutare till').first().waitFor(T);
+  if (await page.getByText('Counter', { exact: true }).count()) throw new Error('the other branch’s till is listed');
 });
 void ctx;
 await finish();

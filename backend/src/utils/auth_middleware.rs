@@ -78,9 +78,10 @@ async fn authenticate(
     let token_id = Uuid::parse_str(&claims.jti).map_err(|_| StatusCode::UNAUTHORIZED)?;
 
     // 6. Confirm that the user and company are still active.
-    let account_status = sqlx::query_as::<_, (String, String, bool, i32)>(
+    let account_status = sqlx::query_as::<_, (String, String, bool, i32, bool, Vec<i64>)>(
         r#"
-        SELECT u.status, c.status, u.must_change_password, u.token_version
+        SELECT u.status, c.status, u.must_change_password, u.token_version, u.all_locations,
+               ARRAY(SELECT ul.location_id FROM user_locations ul WHERE ul.user_id = u.id ORDER BY 1)
         FROM users u
         JOIN companies c ON c.id = u.company_id
         WHERE u.id = $1
@@ -93,7 +94,7 @@ async fn authenticate(
     .await
     .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?;
 
-    let (user_status, company_status, must_change, token_version) =
+    let (user_status, company_status, must_change, token_version, all_locations, locations) =
         account_status.ok_or(StatusCode::UNAUTHORIZED)?;
 
     if user_status != "active" || company_status != "active" {
@@ -114,6 +115,7 @@ async fn authenticate(
         user_id,
         company_id,
         token_id,
+        locations: if all_locations { None } else { Some(locations) },
     });
 
     // 8. Continue to the requested handler.

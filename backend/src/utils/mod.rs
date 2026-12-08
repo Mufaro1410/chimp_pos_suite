@@ -1,4 +1,5 @@
 pub mod auth_middleware;
+pub mod branch;
 pub mod jwt;
 pub mod money;
 pub mod password;

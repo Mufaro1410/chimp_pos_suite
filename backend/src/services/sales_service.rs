@@ -794,6 +794,7 @@ pub async fn list_sales(
         WHERE company_id = $1
           AND ($2::VARCHAR IS NULL OR status = $2)
           AND ($3::BIGINT IS NULL OR location_id = $3)
+          AND ($6::BIGINT[] IS NULL OR location_id = ANY($6))
         ORDER BY created_at DESC, id DESC
         LIMIT $4 OFFSET $5
         "#,
@@ -803,6 +804,7 @@ pub async fn list_sales(
     .bind(query.location_id)
     .bind(limit)
     .bind(offset)
+    .bind(query.branches)
     .fetch_all(db)
     .await
     .map_err(SalesError::Database)?;

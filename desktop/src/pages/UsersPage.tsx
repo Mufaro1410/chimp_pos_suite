@@ -1,8 +1,8 @@
-import { P, type Permission, type Role, type UserRow } from '@chimppos/core';
+import { P, type Location, type Permission, type Role, type UserRow } from '@chimppos/core';
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useState } from 'react';
 import { errorMessage } from '../lib/errors';
-import { fmtDateTime } from '../lib/hooks';
+import { fmtDateTime, useLocations } from '../lib/hooks';
 import { useApi, useAuth } from '../lib/session';
 import { Alert, Badge, Button, CheckField, DataTable, EmptyState, ErrorBox, Modal, PageHeader, Pager, SelectField, Spinner, Tabs, TextField } from '../ui';
 import { useToast } from '../ui/toast';
@@ -40,6 +40,7 @@ function UsersTab() {
   const [page, setPage] = useState(0);
   const [open, setOpen] = useState<UserRow | null>(null);
   const q = useQuery({ queryKey: ['users', page], queryFn: ({ signal }) => api.users.page({ page, pageSize: 25, signal }), placeholderData: keepPreviousData });
+  const branches = useLocations().data ?? [];
   return (
     <div className="card">
       {q.isError ? <ErrorBox message={errorMessage(q.error)} onRetry={() => q.refetch()} /> : (
@@ -50,6 +51,7 @@ function UsersTab() {
               { key: 'n', header: 'Name', render: (u) => <strong>{u.name}</strong> },
               { key: 'u', header: 'Username', render: (u) => <span className="mono">{u.username}</span> },
               { key: 'r', header: 'Roles', render: (u) => u.roles.map((r) => r.name).join(', ') },
+              ...(branches.length > 1 ? [{ key: 'b', header: 'Branches', render: (u: UserRow) => branchNames(u, branches) }] : []),
               { key: 's', header: 'Status', render: (u) => <Badge tone={u.status === 'active' ? 'success' : 'neutral'}>{u.status}</Badge> },
               { key: 'l', header: 'Last sign-in', render: (u) => fmtDateTime(u.last_login_at) },
             ]} />
@@ -57,6 +59,44 @@ function UsersTab() {
         </>
       )}
       {open && <UserDetail user={open} onChanged={setOpen} onClose={() => setOpen(null)} />}
+    </div>
+  );
+}
+
+function branchNames(u: UserRow, branches: Location[]): string {
+  if (u.all_locations) return 'All branches';
+  const names = u.location_ids.map((id) => branches.find((b) => b.id === id)?.name).filter(Boolean);
+  return names.length ? names.join(', ') : 'None';
+}
+
+/** Where a user works: every branch, or only some (and then they see only those branches' tills and stock). */
+function BranchesCard({ user, onSaved, setError }: { user: UserRow; onSaved: (u: UserRow) => void; setError: (e: string | null) => void }) {
+  const api = useApi();
+  const branches = (useLocations().data ?? []).filter((b) => b.is_active || user.location_ids.includes(b.id));
+  const [all, setAll] = useState(user.all_locations);
+  const [ids, setIds] = useState<number[]>(user.location_ids);
+  const m = useMutation({
+    mutationFn: () => api.users.setLocations(user.id, all ? { all_locations: true } : { all_locations: false, location_ids: ids }),
+    onSuccess: onSaved, onError: (e) => setError(errorMessage(e)),
+  });
+  if (branches.length < 2 && user.all_locations) return null;
+  return (
+    <div className="card card-pad stack" style={{ boxShadow: 'none' }}>
+      <div className="section-title">Branches</div>
+      <SelectField label="Works at" value={all ? 'all' : 'some'} onChange={(e) => setAll(e.target.value === 'all')}>
+        <option value="all">Every branch</option>
+        <option value="some">Only these branches</option>
+      </SelectField>
+      {!all && (
+        <div className="stack" style={{ gap: 6 }} role="group" aria-label="Branches">
+          {branches.map((b) => (
+            <CheckField key={b.id} label={b.name} checked={ids.includes(b.id)}
+              onChange={(e) => setIds(e.target.checked ? [...ids, b.id] : ids.filter((x) => x !== b.id))} />
+          ))}
+        </div>
+      )}
+      <div className="muted">{all ? `${user.name} can use every branch’s tills, stock and sales.` : `${user.name} sees and uses only these branches’ tills, stock, sales, transfers and counts. Reports still cover the whole shop.`}</div>
+      <div><Button loading={m.isPending} onClick={() => { setError(null); if (!all && !ids.length) return setError('Choose at least one branch.'); m.mutate(); }}>Save branches</Button></div>
     </div>
   );
 }
@@ -160,6 +200,7 @@ function UserDetail({ user, onChanged, onClose }: { user: UserRow; onChanged: (u
             <div><Button loading={roles.isPending} onClick={() => { setError(null); if (!roleIds.length) return setError('A user needs at least one role.'); roles.mutate(); }}>Save roles</Button></div>
           </div>
         )}
+        {can(P.usersManage) && !self && <BranchesCard user={user} setError={setError} onSaved={(u) => done(u, 'Branches updated')} />}
         {can(P.usersManage) && !self && (
           <div className="card card-pad stack" style={{ boxShadow: 'none' }}>
             <div className="section-title">Reset password</div>

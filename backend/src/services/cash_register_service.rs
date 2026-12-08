@@ -310,6 +310,7 @@ pub async fn list_registers(
     db: &PgPool,
     company_id: Uuid,
     location_id: Option<i64>,
+    branches: Option<Vec<i64>>,
 ) -> Result<Vec<CashRegister>, CashRegisterError> {
     let rows = sqlx::query(
         r#"
@@ -318,11 +319,13 @@ pub async fn list_registers(
         FROM cash_registers
         WHERE company_id = $1
           AND ($2::BIGINT IS NULL OR location_id = $2)
+          AND ($3::BIGINT[] IS NULL OR location_id = ANY($3))
         ORDER BY location_id, name
         "#,
     )
     .bind(company_id)
     .bind(location_id)
+    .bind(branches)
     .fetch_all(db)
     .await
     .map_err(CashRegisterError::Database)?;

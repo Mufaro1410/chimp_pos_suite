@@ -101,7 +101,7 @@ Replace the placeholder icon with `npx tauri icon your-logo.png` (run inside `de
 | People | **Customers** (profile, credit terms, balance, unpaid sales, statement, receive payment with oldest-first allocation, credit notes, reversals) · **Suppliers** (same, plus supplier invoices from a PO or free-form) |
 | Money & reports | **Expenses** (cash from the till or other methods, categories, void) · **Reports** (sales, products & profit, stock value/low stock, purchasing, cash; CSV export) |
 | Tax | **Settings → VAT** (registration, TIN/VAT number, prices include VAT or not, VAT categories) · VAT rate per product · VAT shown at the till and on receipts · **Fiscalisation** (built-in ZIMRA FDMS simulation or a ZIMRA device; signed receipts with verification code and QR code; credit notes; fiscal days and Z reports) |
-| Administration | **Users & roles** (create, edit, deactivate, assign roles, reset passwords; custom roles copied from built-in ones) · **Settings** (shop details, company ID, this computer) · **Sync issues** (offline operations that need a manager) · **Audit log** |
+| Administration | **Users & roles** (create, edit, deactivate, assign roles, reset passwords; custom roles copied from built-in ones; **branches** each person works at) · **Settings** (shop details, company ID, this computer) · **Sync issues** (offline operations that need a manager) · **Audit log** |
 
 Every screen and button follows the signed-in user's permissions; the server enforces them too.
 

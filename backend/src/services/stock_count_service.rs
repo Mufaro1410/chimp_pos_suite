@@ -53,10 +53,12 @@ pub async fn list(db: &PgPool, company: Uuid, q: CountQuery) -> ApiResult<Vec<St
     Ok(sqlx::query_as::<_, StockCountRow>(concat!(
         count_select!(),
         " WHERE c.company_id = $1 AND ($2::bigint IS NULL OR c.location_id = $2)
+          AND ($5::bigint[] IS NULL OR c.location_id = ANY($5))
           ORDER BY c.posted_at DESC, c.id DESC LIMIT $3 OFFSET $4"
     ))
     .bind(company).bind(q.location_id)
     .bind(q.limit.unwrap_or(50).clamp(1, 200)).bind(q.offset.unwrap_or(0).max(0))
+    .bind(q.branches)
     .fetch_all(db).await?)
 }
 

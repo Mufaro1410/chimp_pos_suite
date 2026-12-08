@@ -163,8 +163,9 @@ fn map_error(error: SalesError) -> (StatusCode, Json<ApiErrorResponse>) {
 pub async fn list_sales(
     State(state): State<SharedState>,
     Extension(auth): Extension<AuthUser>,
-    Query(query): Query<SaleQuery>,
+    Query(mut query): Query<SaleQuery>,
 ) -> Result<Json<Vec<Sale>>, (StatusCode, Json<ApiErrorResponse>)> {
+    query.branches = auth.branch_filter();
     sales_service::list_sales(&state.db, auth.company_id, query)
         .await
         .map(Json)
@@ -187,6 +188,7 @@ pub async fn create_sale(
     Extension(auth): Extension<AuthUser>,
     Json(request): Json<CreateSaleRequest>,
 ) -> Result<(StatusCode, Json<Sale>), (StatusCode, Json<ApiErrorResponse>)> {
+    crate::utils::branch::require_tuple(&auth, request.location_id)?;
     sales_service::create_sale(&state.db, auth.company_id, auth.user_id, request)
         .await
         .map(|sale| (StatusCode::CREATED, Json(sale)))
@@ -199,6 +201,7 @@ pub async fn update_sale(
     Path(id): Path<i64>,
     Json(request): Json<UpdateSaleRequest>,
 ) -> Result<Json<Sale>, (StatusCode, Json<ApiErrorResponse>)> {
+    crate::utils::branch::require_tuple(&auth, request.location_id)?;
     sales_service::update_sale(&state.db, auth.company_id, auth.user_id, id, request)
         .await
         .map(Json)

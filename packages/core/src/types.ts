@@ -479,6 +479,9 @@ export interface UserRow {
   updated_at: string;
   version: number;
   roles: { id: string; name: string; role_key: string; is_system_role: boolean }[];
+  /** Works at every branch, or only at `location_ids` (and then sees only those branches). */
+  all_locations: boolean;
+  location_ids: number[];
 }
 
 export interface DashboardReport {

@@ -11,7 +11,8 @@ use crate::{
     state::SharedState,
 };
 
-pub async fn list(State(s): State<SharedState>, Extension(a): Extension<AuthUser>, Query(q): Query<CountQuery>) -> ApiResult<Json<Vec<StockCountRow>>> {
+pub async fn list(State(s): State<SharedState>, Extension(a): Extension<AuthUser>, Query(mut q): Query<CountQuery>) -> ApiResult<Json<Vec<StockCountRow>>> {
+    q.branches = a.branch_filter();
     Ok(Json(svc::list(&s.db, a.company_id, q).await?))
 }
 
@@ -20,6 +21,7 @@ pub async fn get(State(s): State<SharedState>, Extension(a): Extension<AuthUser>
 }
 
 pub async fn post(State(s): State<SharedState>, Extension(a): Extension<AuthUser>, Json(r): Json<PostCountRequest>) -> ApiResult<(StatusCode, Json<StockCount>)> {
+    crate::utils::branch::require(&a, r.location_id)?;
     let (c, replayed) = svc::post(&s.db, a.company_id, a.user_id, r).await?;
     Ok((if replayed { StatusCode::OK } else { StatusCode::CREATED }, Json(c)))
 }

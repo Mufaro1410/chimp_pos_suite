@@ -55,6 +55,9 @@ pub struct StockQuery {
     /// Page size: default 1000, maximum 5000. (Offline clients should use /sync/pull/stock.)
     pub limit: Option<i64>,
     pub offset: Option<i64>,
+    /// Set by the server: the branches the signed-in user works at (None: every branch).
+    #[serde(skip)]
+    pub branches: Option<Vec<i64>>,
 }
 
 #[derive(Debug, Deserialize)]
@@ -63,6 +66,9 @@ pub struct MovementQuery {
     pub variant_id: Option<i64>,
     pub limit: Option<i64>,
     pub offset: Option<i64>,
+    /// Set by the server: the branches the signed-in user works at (None: every branch).
+    #[serde(skip)]
+    pub branches: Option<Vec<i64>>,
 }
 
 #[derive(Debug, Deserialize)]

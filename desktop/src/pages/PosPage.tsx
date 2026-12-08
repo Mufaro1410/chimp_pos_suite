@@ -75,7 +75,10 @@ export function PosPage() {
   const offline = off.capable && !off.online;
   const copy = off.engine.getCatalog();
   const copyRegister = registerId ? copy.registers[String(registerId)] : undefined;
-  const register = (registers.data ?? []).find((r) => r.id === registerId) ?? (copyRegister?.is_active ? { id: copyRegister.id, name: copyRegister.name, location_id: copyRegister.location_id } : null);
+  // Online, only the registers the server lists count (a person who works at some branches sees only
+  // theirs); this computer's copy stands in when the list can't be fetched.
+  const register = (registers.data ?? []).find((r) => r.id === registerId)
+    ?? (!registers.data && copyRegister?.is_active ? { id: copyRegister.id, name: copyRegister.name, location_id: copyRegister.location_id } : null);
   const session = useOpenSession(offline ? undefined : register?.id);
   // remember whether the shift is open, so cash can still be taken offline
   useEffect(() => {
@@ -94,7 +97,11 @@ export function PosPage() {
   const searchRef = useRef<HTMLDivElement>(null);
   const focusSearch = () => searchRef.current?.querySelector('input')?.focus();
 
-  const locationId = register?.location_id ?? (locations.data ?? []).find((l) => l.is_default)?.id ?? Object.values(copy.locations).find((l) => l.is_default)?.id;
+  // The register's branch; else the default branch, or the first one this person works at.
+  const listed = locations.data?.filter((l) => l.is_active);
+  const copied = Object.values(copy.locations).filter((l) => l.is_active);
+  const locationId = register?.location_id
+    ?? (listed ? (listed.find((l) => l.is_default) ?? listed[0])?.id : (copied.find((l) => l.is_default) ?? copied[0])?.id);
   const allowsDecimal = useCallback(
     (unitId: number) => (units.data ? units.data.find((u) => u.id === unitId)?.allows_decimal ?? true : catalogAllowsDecimal(copy, unitId)),
     [units.data, copy],

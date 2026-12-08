@@ -52,6 +52,10 @@ pub struct ManagedUser {
     pub version: i32,
     #[sqlx(skip)]
     pub roles: Vec<RoleSummary>,
+    /// Works at every branch (true), or only at `location_ids`.
+    pub all_locations: bool,
+    #[sqlx(skip)]
+    pub location_ids: Vec<i64>,
 }
 
 #[derive(Debug, Serialize, Clone, sqlx::FromRow)]
@@ -86,6 +90,15 @@ pub struct UserUpdate {
 #[serde(deny_unknown_fields)]
 pub struct UserRoleUpdate {
     pub role_ids: Vec<Uuid>,
+}
+
+/// Which branches a user works at: every branch, or only the ones listed.
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct UserLocationsUpdate {
+    pub all_locations: bool,
+    #[serde(default)]
+    pub location_ids: Vec<i64>,
 }
 
 #[derive(Debug, Serialize, sqlx::FromRow)]

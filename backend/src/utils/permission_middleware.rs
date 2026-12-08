@@ -376,6 +376,11 @@ pub async fn permission_middleware(
         }
     }
 
+    // Staff per branch: a record at a branch this user doesn't work at is out of bounds.
+    if let Some(refused) = crate::utils::branch::check_path(&state.db, &auth, &method, &path).await {
+        return refused;
+    }
+
     let response = next.run(request).await;
 
     // Audit trail: record every successful state-changing request (no bodies, no query strings).

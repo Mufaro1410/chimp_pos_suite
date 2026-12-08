@@ -52,6 +52,9 @@ pub struct SaleQuery {
     pub location_id: Option<i64>,
     pub limit: Option<i64>,
     pub offset: Option<i64>,
+    /// Set by the server: the branches the signed-in user works at (None: every branch).
+    #[serde(skip)]
+    pub branches: Option<Vec<i64>>,
 }
 
 #[derive(Debug, Deserialize)]

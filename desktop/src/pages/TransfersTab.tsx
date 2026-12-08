@@ -76,6 +76,9 @@ function NewTransferDialog({ onClose, onSent }: { onClose: () => void; onSent: (
   const locations = useLocations();
   const units = useUnits();
   const active = (locations.data ?? []).filter((l) => l.is_active);
+  // stock can be sent to any branch, also one this person doesn't work at
+  const everywhere = useQuery({ queryKey: ['locations', 'all'], queryFn: () => api.locations.listAll() });
+  const destinations = (everywhere.data ?? locations.data ?? []).filter((l) => l.is_active);
   const [from, setFrom] = useState(() => String(active.find((l) => l.location_type === 'warehouse')?.id ?? active.find((l) => !l.is_default)?.id ?? ''));
   const [to, setTo] = useState(() => String(active.find((l) => l.is_default)?.id ?? ''));
   const [lines, setLines] = useState<Line[]>([]);
@@ -132,7 +135,7 @@ function NewTransferDialog({ onClose, onSent }: { onClose: () => void; onSent: (
           </SelectField>
           <SelectField label="To" value={to} onChange={(e) => setTo(e.target.value)}>
             <option value="">Choose…</option>
-            {active.filter((l) => String(l.id) !== from).map((l) => <option key={l.id} value={l.id}>{l.name}</option>)}
+            {destinations.filter((l) => String(l.id) !== from).map((l) => <option key={l.id} value={l.id}>{l.name}</option>)}
           </SelectField>
         </div>
         <DataTable caption="Products to transfer" rows={lines} rowKey={(l) => l.variantId}

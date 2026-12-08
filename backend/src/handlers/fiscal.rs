@@ -28,17 +28,22 @@ pub async fn status(State(s): State<SharedState>, Extension(a): Extension<AuthUs
     admin::status(&s.db, a.company_id).await.map(Json).map_err(map)
 }
 
-/// The optional `{ "location_id": … }` body of device and day actions (absent: see admin::BranchRequest).
-fn branch(body: Option<Json<admin::BranchRequest>>) -> admin::BranchRequest {
-    body.map(|b| b.0).unwrap_or_default()
+/// The optional `{ "location_id": … }` body of device and day actions (absent: see
+/// admin::BranchRequest). An empty body is accepted, also with a JSON content type, as clients
+/// written before devices were per branch send.
+fn branch(body: &axum::body::Bytes) -> ApiResult<admin::BranchRequest> {
+    if body.iter().all(u8::is_ascii_whitespace) {
+        return Ok(admin::BranchRequest::default());
+    }
+    serde_json::from_slice(body).map_err(|e| crate::errors::api_error::ApiError::bad_request("INVALID_BODY", format!("Invalid request body: {e}")))
 }
 
 pub async fn setup_simulation(
     State(s): State<SharedState>,
     Extension(a): Extension<AuthUser>,
-    body: Option<Json<admin::BranchRequest>>,
+    body: axum::body::Bytes,
 ) -> ApiResult<(StatusCode, Json<Value>)> {
-    admin::setup_simulation(&s.db, a.company_id, branch(body)).await.map(|v| (StatusCode::CREATED, Json(v))).map_err(map)
+    admin::setup_simulation(&s.db, a.company_id, branch(&body)?).await.map(|v| (StatusCode::CREATED, Json(v))).map_err(map)
 }
 
 pub async fn register_zimra(
@@ -49,12 +54,12 @@ pub async fn register_zimra(
     admin::register_zimra(&s.db, a.company_id, q).await.map(|v| (StatusCode::CREATED, Json(v))).map_err(map)
 }
 
-pub async fn retire(State(s): State<SharedState>, Extension(a): Extension<AuthUser>, body: Option<Json<admin::BranchRequest>>) -> ApiResult<Json<Value>> {
-    admin::retire(&s.db, a.company_id, branch(body)).await.map(Json).map_err(map)
+pub async fn retire(State(s): State<SharedState>, Extension(a): Extension<AuthUser>, body: axum::body::Bytes) -> ApiResult<Json<Value>> {
+    admin::retire(&s.db, a.company_id, branch(&body)?).await.map(Json).map_err(map)
 }
 
-pub async fn close_day(State(s): State<SharedState>, Extension(a): Extension<AuthUser>, body: Option<Json<admin::BranchRequest>>) -> ApiResult<Json<Value>> {
-    admin::close_day(&s.db, a.company_id, a.user_id, branch(body)).await.map(Json).map_err(map)
+pub async fn close_day(State(s): State<SharedState>, Extension(a): Extension<AuthUser>, body: axum::body::Bytes) -> ApiResult<Json<Value>> {
+    admin::close_day(&s.db, a.company_id, a.user_id, branch(&body)?).await.map(Json).map_err(map)
 }
 
 pub async fn sync_now(State(s): State<SharedState>, Extension(a): Extension<AuthUser>) -> ApiResult<Json<Value>> {

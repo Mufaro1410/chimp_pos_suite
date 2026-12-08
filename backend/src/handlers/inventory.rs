@@ -75,8 +75,9 @@ fn map_error(error: InventoryError) -> (StatusCode, Json<ApiErrorResponse>) {
 pub async fn get_stock(
     State(state): State<SharedState>,
     Extension(auth): Extension<AuthUser>,
-    Query(query): Query<StockQuery>,
+    Query(mut query): Query<StockQuery>,
 ) -> Result<impl axum::response::IntoResponse, (StatusCode, Json<ApiErrorResponse>)> {
+    query.branches = auth.branch_filter();
     let stock = inventory_service::get_stock(&state.db, auth.company_id, query)
         .await
         .map_err(map_error)?;
@@ -87,8 +88,9 @@ pub async fn get_stock(
 pub async fn get_movements(
     State(state): State<SharedState>,
     Extension(auth): Extension<AuthUser>,
-    Query(query): Query<MovementQuery>,
+    Query(mut query): Query<MovementQuery>,
 ) -> Result<impl axum::response::IntoResponse, (StatusCode, Json<ApiErrorResponse>)> {
+    query.branches = auth.branch_filter();
     let movements = inventory_service::get_movements(&state.db, auth.company_id, query)
         .await
         .map_err(map_error)?;
@@ -101,6 +103,7 @@ pub async fn adjust_stock(
     Extension(auth): Extension<AuthUser>,
     Json(request): Json<StockAdjustmentRequest>,
 ) -> Result<impl axum::response::IntoResponse, (StatusCode, Json<ApiErrorResponse>)> {
+    crate::utils::branch::require_tuple(&auth, request.location_id)?;
     let response =
         inventory_service::adjust_stock(&state.db, auth.company_id, auth.user_id, request)
             .await

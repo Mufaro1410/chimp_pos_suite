@@ -243,3 +243,34 @@ One new alert reads on its own ("Phone Shop: Low stock" / "Cooking Oil, 5 left")
 - A suspended shop (`chimpPOS_backend shops suspend`) cannot sign in: after a correct password, login answers
   `403 SHOP_SUSPENDED` with a message that includes the operator's reason. Its existing access tokens and
   refresh tokens are refused at once (401). Show the message as it is.
+
+## Staff per branch
+
+A user works at **every branch** (the default, and every user created before v0.19.0) or **only at the
+branches listed** for them. Owners and admins set this in *Users & roles → a user → Branches*, or with
+`PUT /api/v1/users/{id}/locations` (`users.manage`):
+
+```json
+{ "all_locations": false, "location_ids": [3] }   // only branch 3
+{ "all_locations": true }                          // every branch
+```
+
+`GET /users` and `GET /users/{id}` return `all_locations` and `location_ids`. You cannot limit your own
+branches, and a limited user needs at least one active branch. The change applies from the user's next
+request; no new sign-in is needed.
+
+What a user limited to some branches gets:
+
+| Area | Behaviour |
+|---|---|
+| `GET /locations` | Only their branches. `GET /locations?all=true` lists every location (e.g. where stock may be sent) |
+| Registers, shifts | Only their branches' registers; opening, cash movements and closing elsewhere are refused |
+| Sales | New sales only at their branches; other branches' sales are left out of `GET /sales` and can't be opened, returned, refunded or voided |
+| Stock | Balances and movements of their branches only; adjustments, counts and deliveries only there |
+| Transfers | Sent from their branch (to any branch); received at their branch; `receive_now` needs both |
+| Offline | `/sync/pull/locations`, `registers` and `stock` hold only their branches. A pushed operation at another branch is `rejected` with `LOCATION_NOT_ALLOWED`, for a manager who works there to retry |
+| Reports, dashboard | Not limited yet: they still cover the whole shop |
+
+A refused request answers `403` with code `LOCATION_NOT_ALLOWED`. Apps keep working without changes: the
+lists they already use are limited for them, and a till without a register picks the person's first branch.
+

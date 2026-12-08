@@ -345,7 +345,18 @@ pub async fn close_day(db: &PgPool, company: Uuid, actor: Uuid, q: BranchRequest
         return Err(FiscalError::Invalid("There is no open fiscal day to close.".into()));
     }
     // Deliver now so the manager sees the result straight away (the worker retries if offline).
-    worker::process_device(db, dev.id).await?;
+    // If the background worker is busy with this device at that moment, wait for it briefly.
+    for _ in 0..10 {
+        worker::process_device(db, dev.id).await?;
+        let closing: bool = sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM fiscal_days WHERE device_pk=$1 AND status='closing')")
+            .bind(dev.id)
+            .fetch_one(db)
+            .await?;
+        if !closing {
+            break;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(300)).await;
+    }
     status(db, company).await
 }
 

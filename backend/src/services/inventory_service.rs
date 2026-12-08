@@ -69,6 +69,7 @@ pub async fn get_stock(
           AND p.track_inventory = TRUE
           AND ($2::BIGINT IS NULL OR sb.location_id = $2)
           AND ($3::BIGINT IS NULL OR sb.variant_id = $3)
+          AND ($6::BIGINT[] IS NULL OR sb.location_id = ANY($6))
         ORDER BY p.name, pv.name, il.name, sb.location_id
         LIMIT $4 OFFSET $5
         "#,
@@ -78,6 +79,7 @@ pub async fn get_stock(
     .bind(query.variant_id)
     .bind(query.limit.unwrap_or(1000).clamp(1, 5000))
     .bind(query.offset.unwrap_or(0).max(0))
+    .bind(query.branches)
     .fetch_all(db)
     .await
     .map_err(InventoryError::Database)?;
@@ -123,6 +125,7 @@ pub async fn get_movements(
         WHERE m.company_id = $1
           AND ($2::BIGINT IS NULL OR m.location_id = $2)
           AND ($3::BIGINT IS NULL OR m.variant_id = $3)
+          AND ($6::BIGINT[] IS NULL OR m.location_id = ANY($6))
         ORDER BY m.created_at DESC, m.id DESC
         LIMIT $4 OFFSET $5
         "#,
@@ -132,6 +135,7 @@ pub async fn get_movements(
     .bind(query.variant_id)
     .bind(limit)
     .bind(offset)
+    .bind(query.branches)
     .fetch_all(db)
     .await
     .map_err(InventoryError::Database)?;

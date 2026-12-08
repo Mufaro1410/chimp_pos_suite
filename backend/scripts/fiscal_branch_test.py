@@ -148,7 +148,9 @@ check(branch(st, byo)["device"] is None and branch(st, harare)["device"] is not 
 check(st["device_id"] == hd["device_id"], "the top-level device is now Harare's")
 after = sell(byo)
 check(call("GET", f"/sales/{after['id']}/fiscal", token=T)[1] == [], "Bulawayo sales are no longer fiscalised")
-s, st = call("POST", "/fiscal/days/close", token=T, expect=200, label="with one device left, closing needs no branch")
+req = urllib.request.Request(API + "/fiscal/days/close", data=b"", method="POST", headers={"content-type": "application/json", "authorization": f"Bearer {T}"})
+with urllib.request.urlopen(req, timeout=30) as r:
+    check(r.status == 200, "with one device left, closing needs no branch (empty body, as older apps send)")
 s, st = call("POST", "/fiscal/devices/retire", token=T, expect=200, label="…and neither does retiring")
 check(st["enabled"] is False, "no devices left")
 
