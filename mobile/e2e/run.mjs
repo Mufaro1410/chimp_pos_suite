@@ -1088,7 +1088,7 @@ await step('with the phone set to dark, the app opens dark', async () => {
   await page.emulateMedia({ colorScheme: 'dark' });
   await page.reload();
   await page.getByRole('tab', { name: 'Sell' }).waitFor(T);
-  const dark = await page.evaluate(() => [...document.querySelectorAll('div')].some((el) => getComputedStyle(el).backgroundColor === 'rgb(15, 17, 21)'));
+  const dark = await page.evaluate(() => [...document.querySelectorAll('div')].some((el) => getComputedStyle(el).backgroundColor === 'rgb(15, 18, 22)'));
   if (!dark) throw new Error('no dark background found');
   await page.getByRole('tab', { name: 'Sell' }).click();
   await shot('M34-dark');

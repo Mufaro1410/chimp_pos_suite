@@ -12,6 +12,7 @@ import { CurrencySettingsCard } from './CurrencySettings';
 import { PrinterSettingsCard } from './PrinterSettings';
 import { ConnectPhoneCard } from './ConnectPhone';
 import { WorkingOfflineCard } from '../layout/Offline';
+import { ShopLogoCard } from '../layout/Brand';
 
 export function SettingsPage() {
   const { can } = useAuth();
@@ -21,6 +22,7 @@ export function SettingsPage() {
       <div className="stack">
         <WorkingOfflineCard />
         {can(P.settingsView) && <ShopSettings />}
+        {can(P.settingsView) && <ShopLogoCard />}
         {can(P.settingsView) && <TaxSettingsCard />}
         {can(P.productsView) && <CurrencySettingsCard />}
         <ThisComputer />

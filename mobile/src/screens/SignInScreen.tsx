@@ -1,9 +1,10 @@
 import { errorMessage } from '@chimppos/core';
 import { useState } from 'react';
-import { KeyboardAvoidingView, Platform, ScrollView, Text } from 'react-native';
+import { KeyboardAvoidingView, Platform, ScrollView, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useAuth, useClient, useConfig } from '../session';
 import { Banner, Button, Card, Field, s } from '../ui';
+import { ChimpMark } from '../components/ChimpMark';
 
 export function SignInScreen({ onChangeServer }: { onChangeServer: () => void }) {
   const { auth } = useClient();
@@ -32,6 +33,7 @@ export function SignInScreen({ onChangeServer }: { onChangeServer: () => void })
     <SafeAreaView style={s.screen}>
       <KeyboardAvoidingView style={{ flex: 1 }} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
         <ScrollView contentContainerStyle={[s.pad, { paddingTop: 48 }]} keyboardShouldPersistTaps="handled">
+          <View style={{ alignItems: 'center' }}><ChimpMark size={64} /></View>
           <Text style={s.h1} accessibilityRole="header">Sign in</Text>
           <Text style={s.muted}>Server {config.baseUrl}</Text>
           {offline && <Banner tone="warn">Cannot reach the server right now. Check the Wi-Fi, then sign in.</Banner>}

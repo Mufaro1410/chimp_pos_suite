@@ -80,6 +80,11 @@ use crate::{
 pub fn create_routes(state: SharedState) -> Router {
     let administration_routes = Router::new()
         .route("/api/v1/shop", get(get_shop).put(update_shop))
+        .route(
+            "/api/v1/shop/logo",
+            put(crate::handlers::administration::put_logo)
+                .delete(crate::handlers::administration::delete_logo),
+        )
         .route("/api/v1/users", get(list_users).post(create_user))
         .route("/api/v1/users/{id}", get(get_user).put(update_user))
         .route("/api/v1/users/{id}/roles", put(assign_roles))
@@ -522,6 +527,8 @@ pub fn create_routes(state: SharedState) -> Router {
     // but does not require a specific business permission.
     let identity_routes = Router::new()
         .route("/api/v1/auth/me", get(me))
+        // every signed-in user's sidebar shows the shop's logo
+        .route("/api/v1/shop/logo", get(crate::handlers::administration::get_logo))
         .route("/api/v1/auth/logout-all", post(logout_all))
         .route("/api/v1/auth/change-password", post(change_password))
         .route_layer(middleware::from_fn_with_state(

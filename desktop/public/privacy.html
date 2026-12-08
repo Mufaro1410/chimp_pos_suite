@@ -1,0 +1,77 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<meta name="color-scheme" content="light dark" />
+<title>ChimpPOS privacy policy</title>
+<link rel="icon" type="image/svg+xml" href="/favicon.svg" />
+<style>
+  body { font: 16px/1.6 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; margin: 0; color: #1a1d21; background: #f5f6f8; }
+  main { max-width: 760px; margin: 0 auto; padding: 32px 20px 64px; }
+  header { display: flex; align-items: center; gap: 14px; margin-bottom: 8px; }
+  header img { width: 56px; height: 56px; }
+  h1 { font-size: 28px; margin: 0; } h2 { font-size: 19px; margin: 28px 0 6px; }
+  .muted { color: #667085; } .fill { background: #fff3dc; color: #a15c00; padding: 0 4px; border-radius: 4px; }
+  @media (prefers-color-scheme: dark) { body { background: #0f1216; color: #e8ebef; } .muted { color: #98a2b3; } .fill { background: #3a2c12; color: #f0b45a; } }
+</style>
+</head>
+<body>
+<main>
+  <header><img src="/chimppos-mark.svg" alt="" /><h1>ChimpPOS privacy policy</h1></header>
+  <p class="muted">Last updated: <span class="fill">[date]</span></p>
+
+  <p>ChimpPOS is a point-of-sale system for shops: a desktop app, a web app and a phone app (“the apps”) that work with a ChimpPOS server.
+  This policy explains what information the apps handle, where it goes and what choices you have. It is provided by
+  <span class="fill">[your business name]</span> (“we”), <span class="fill">[address]</span>. Contact: <span class="fill">[email address]</span>.</p>
+
+  <h2>Who the apps are for</h2>
+  <p>The apps are for shop owners and their staff. Each shop’s data is kept on the ChimpPOS server that shop uses: either a server the shop runs itself
+  or one we host for the shop. The shop decides who gets an account. The apps are not meant for children.</p>
+
+  <h2>Information the apps handle</h2>
+  <ul>
+    <li><b>Staff accounts:</b> name, username, email address (optional), password (stored only as a one-way hash), roles, the branches someone works at, and sign-in records (time, device name, network address).</li>
+    <li><b>The shop’s business records:</b> products, prices, stock, sales and receipts, payments, cash register shifts, expenses, suppliers and purchase orders, tax and fiscal (ZIMRA) records.</li>
+    <li><b>Customers of the shop</b>, when the shop records them: name, phone number, email, address, tax numbers, what they bought on account and what they paid.</li>
+    <li><b>The shop’s logo and details</b>: name, address, contact details, tax numbers.</li>
+    <li><b>Device information on the phone:</b> a name for the phone (chosen at set-up) and, if alerts are switched on, a push-notification token.</li>
+  </ul>
+
+  <h2>Phone permissions</h2>
+  <ul>
+    <li><b>Camera</b> — to scan barcodes and the connect code. Pictures are read on the phone and are not stored or sent anywhere.</li>
+    <li><b>Bluetooth</b> — to print receipts on the shop’s receipt printer. The app does not use Bluetooth to find your location.</li>
+    <li><b>Notifications</b> — optional alerts for the shop (for example low stock or a till that came up short).</li>
+    <li><b>Local network</b> — to reach a ChimpPOS server on the shop’s own network.</li>
+  </ul>
+
+  <h2>Where the information goes</h2>
+  <ul>
+    <li>The apps send information only to the shop’s ChimpPOS server.</li>
+    <li>Sales made while offline are kept on the device until they can be sent, then sent to the server.</li>
+    <li>If the shop is set up for fiscalisation, receipts are sent from the server to ZIMRA (the Zimbabwe Revenue Authority), as the law requires.</li>
+    <li>Push notifications are delivered through Expo’s push service and Google’s Firebase Cloud Messaging. They carry the alert text only.</li>
+    <li>We do not sell information, show advertising, or use third-party analytics or tracking in the apps.</li>
+  </ul>
+
+  <h2>Security</h2>
+  <p>Passwords are stored as one-way hashes. Sign-in tokens on the phone are kept in the phone’s secure storage. Each shop’s data is kept separate from every other shop’s.
+  Hosted servers use encrypted connections (HTTPS). A shop that runs its own server on its local network may connect without encryption; we recommend HTTPS wherever possible.</p>
+
+  <h2>How long information is kept</h2>
+  <p>Business records are kept for as long as the shop uses ChimpPOS, because tax law requires shops to keep sales and tax records (in Zimbabwe, generally for at least six years).
+  Sign-in tokens expire, and old sign-in and sync housekeeping records are deleted automatically.</p>
+
+  <h2>Your choices</h2>
+  <ul>
+    <li><b>Staff:</b> ask the shop’s owner or administrator to see, correct or remove your account. Signing out of the phone app removes your session from that phone.</li>
+    <li><b>Customers of a shop:</b> ask the shop that recorded you.</li>
+    <li><b>Shop owners:</b> to close your shop and have its data deleted, contact us at <span class="fill">[email address]</span>. Records the law requires us or you to keep are kept until that duty ends.</li>
+  </ul>
+
+  <h2>Changes</h2>
+  <p>We will update this page when the apps change what they do with information, and change the date at the top.</p>
+</main>
+</body>
+</html>

@@ -166,7 +166,25 @@ await step('rename the shop: the new name shows in the top bar', async () => {
   await page.getByRole('button', { name: 'Save shop details' }).click();
   await page.getByText('Shop details saved').waitFor(T);
   await page.getByRole('banner').getByText(`Chimp Bakery ${sfx}`).waitFor(T);
+  await page.getByTestId('sidebar-brand').getByText(`Chimp Bakery ${sfx}`).waitFor(T);
   await shot('C3-settings');
+});
+
+await step('the sidebar shows the chimp until the shop sets its own logo, then the logo', async () => {
+  const brand = page.getByTestId('sidebar-brand').getByRole('img');
+  if (!(await brand.getAttribute('src'))?.endsWith('/chimppos-mark.svg')) throw new Error('no logo yet: the chimp should show');
+  await page.getByLabel('Logo image file').setInputFiles(new URL('./fixtures/logo.png', import.meta.url).pathname);
+  await page.getByText('Logo saved').waitFor(T);
+  await page.getByTestId('sidebar-brand').getByRole('img', { name: `Chimp Bakery ${sfx} logo` }).waitFor(T);
+  if (!(await brand.getAttribute('src'))?.startsWith('data:image/png;base64,')) throw new Error('the sidebar should show the uploaded logo');
+  await page.getByTestId('logo-preview').and(page.getByRole('img', { name: 'Your logo' })).waitFor(T);
+  await shot('C3b-logo');
+  await page.reload();
+  await page.getByTestId('sidebar-brand').getByRole('img', { name: `Chimp Bakery ${sfx} logo` }).waitFor(T);
+  await nav('Settings');
+  await page.getByRole('button', { name: 'Remove logo' }).click();
+  await page.getByText('Logo removed').waitFor(T);
+  await page.getByTestId('sidebar-brand').getByRole('img', { name: 'ChimpPOS' }).waitFor(T);
 });
 
 section('Sync issues');

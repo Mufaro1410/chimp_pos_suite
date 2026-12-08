@@ -8,8 +8,9 @@ const LIGHT = {
   danger: '#c62828', dangerSoft: '#fdeaea', success: '#1b7f4b', successSoft: '#e4f5ec', warn: '#a15c00', warnSoft: '#fff3dc',
 };
 const DARK: typeof LIGHT = {
-  bg: '#0f1115', surface: '#181b21', surface2: '#20242b', border: '#2c313a', text: '#e8eaed', muted: '#9aa3af',
-  primary: '#4b93f0', primaryText: '#ffffff', primarySoft: '#1a2b45', chartSoft: '#2f4a74',
+  // the desktop app's dark colours (desktop/src/styles.css)
+  bg: '#0f1216', surface: '#171b21', surface2: '#1e242c', border: '#2a313b', text: '#e8ebef', muted: '#98a2b3',
+  primary: '#4c9aff', primaryText: '#0b1220', primarySoft: '#14263d', chartSoft: '#2f4a74',
   danger: '#ff6b6b', dangerSoft: '#3a1b1b', success: '#46c17f', successSoft: '#16301f', warn: '#f0b45a', warnSoft: '#3a2c12',
 };
 

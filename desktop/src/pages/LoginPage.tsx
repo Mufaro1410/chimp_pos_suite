@@ -4,6 +4,7 @@ import { isWebApp } from '../lib/platform';
 import { errorMessage } from '../lib/errors';
 import { useAuth, useClient, useConfig } from '../lib/session';
 import { Alert, Button, TextField } from '../ui';
+import { CHIMP_MARK } from '../layout/Brand';
 
 export function LoginPage({ onChangeServer }: { onChangeServer: () => void }) {
   const { auth } = useClient();
@@ -32,6 +33,7 @@ export function LoginPage({ onChangeServer }: { onChangeServer: () => void }) {
   return (
     <div className="auth-wrap">
       <form noValidate className="card auth-card stack" onSubmit={submit} aria-label="Sign in">
+        <img className="auth-mark" src={CHIMP_MARK} alt="" />
         <div><h1>Sign in</h1><p className="muted mono" style={{ margin: '6px 0 0', fontSize: 12 }}>{config.baseUrl}</p></div>
         {offline && <Alert tone="info">Cannot reach the server right now. Your previous session will resume when it is back.</Alert>}
         {error && <Alert>{error}</Alert>}

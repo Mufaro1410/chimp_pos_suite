@@ -30,6 +30,14 @@ export interface CompanyBasics {
   prices_include_tax?: boolean;
   tin?: string | null;
   vat_number?: string | null;
+  /** 0 = the shop has no logo of its own; changes whenever the logo does. */
+  logo_version?: number;
+}
+
+/** The shop's own logo (GET /shop/logo). */
+export interface ShopLogo {
+  data_url: string | null;
+  version: number;
 }
 
 export interface MeUser {

@@ -200,6 +200,19 @@ taking new money:
 
 When taking a new payment, start from `balance`, not from the total of the unpaid sales.
 
+## The shop's logo
+
+The desktop and web apps show the shop's own logo next to its name at the top of the menu (the ChimpPOS chimp when
+there is none).
+
+* `GET /api/v1/auth/me` → `company.logo_version`: `0` when there is no logo; changes whenever it does, so clients can
+  cache the image by version.
+* `GET /api/v1/shop/logo` (any signed-in user) → `{data_url, version}`; `data_url` is `null` when there is no logo.
+* `PUT /api/v1/shop/logo` `{data_url}` (`settings.manage`): a `data:image/png|jpeg|webp;base64,…` URL of at most
+  256 KB of image. Other types (SVG, GIF), broken data and larger images: `400`. The desktop app scales pictures to fit
+  256 × 256 before sending.
+* `DELETE /api/v1/shop/logo` (`settings.manage`) → `204`.
+
 ## Stock transfers
 
 These move stock between two locations of the shop.

@@ -15,10 +15,15 @@ import { P } from '@chimppos/core';
 import { push, refreshRegistration } from './src/notifications/alerts';
 import { ClientProvider, useApi, useAuth, useConfig } from './src/session';
 import { Loading, s, scheme } from './src/ui';
+import { Splash, holdNativeSplash } from './src/components/Splash';
+
+holdNativeSplash();
 
 export default function App() {
   const [config, setConfigState] = useState<AppConfig | null | undefined>(undefined);
   const [reconnect, setReconnect] = useState(false);
+  const [splash, setSplash] = useState(true);
+  const splashDone = useCallback(() => setSplash(false), []);
 
   useEffect(() => {
     void loadConfig().then(setConfigState);
@@ -45,6 +50,7 @@ export default function App() {
     <SafeAreaProvider>
       <StatusBar style={scheme === 'dark' ? 'light' : 'dark'} />
       {body}
+      {splash && <Splash ready={config !== undefined} onDone={splashDone} />}
     </SafeAreaProvider>
   );
 }

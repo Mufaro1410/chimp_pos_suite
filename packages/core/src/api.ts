@@ -5,7 +5,7 @@ import type {
   PushCheckReport,
   PushDevice,
   PushSendReport,
-  AccountBalance, ApplyPaymentsResult, AdjustmentType, AlertsReport, SyncBootstrap, SyncPullPage, SyncPushOperation, SyncPushResult, StockCount, StockCountLineInput, StockCountSummary, AuditEntry, CashRegister, Category, Company, Customer, DashboardReport,
+  AccountBalance, ShopLogo, ApplyPaymentsResult, AdjustmentType, AlertsReport, SyncBootstrap, SyncPullPage, SyncPushOperation, SyncPushResult, StockCount, StockCountLineInput, StockCountSummary, AuditEntry, CashRegister, Category, Company, Customer, DashboardReport,
   Dec, Expense, Location, Page, Permission, Product, ProductInput, PurchaseOrder, Role, Sale,
   SalesSummaryReport, StatementLine, StockMovement, StockRow, Supplier, Unit, UserRow, Variant, VariantInput,
   OutstandingSale, CustomerInput, SupplierInput, PartyPaymentInput, PostingResult, PaymentDetail, SupplierInvoice,
@@ -269,6 +269,11 @@ export function createApi(http: HttpClient) {
     shop: {
       get: () => http.get<Company>('/shop'),
       update: (b: ShopInput) => http.put<Company>('/shop', b),
+      /** Any signed-in user; `data_url` is null when the shop has no logo. */
+      logo: () => http.get<ShopLogo>('/shop/logo'),
+      /** A PNG, JPEG or WebP data URL of at most 256 KB (settings.manage). */
+      setLogo: (data_url: string) => http.put<ShopLogo>('/shop/logo', { data_url }),
+      removeLogo: () => http.delete<void>('/shop/logo'),
     },
 
     users: {

@@ -79,6 +79,8 @@ fn required_permission(method: &Method, path: &str) -> Option<&'static str> {
         // Shop and administration endpoints
         (&Method::GET, "/api/v1/shop") => Some("settings.view"),
         (&Method::PUT, "/api/v1/shop") => Some("settings.manage"),
+        // GET /api/v1/shop/logo: every signed-in user (the sidebar shows it)
+        (&Method::PUT | &Method::DELETE, "/api/v1/shop/logo") => Some("settings.manage"),
         (&Method::GET, "/api/v1/users") => Some("users.view"),
         (&Method::GET, p) if p.starts_with("/api/v1/users/") && !p.ends_with("/roles") => {
             Some("users.view")

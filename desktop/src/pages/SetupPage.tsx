@@ -4,6 +4,7 @@ import { UUID_RE, defaultDeviceLabel, normalizeBaseUrl, saveConfig, type AppConf
 import { errorMessage } from '../lib/errors';
 import { isWebApp, platformFetch } from '../lib/platform';
 import { Alert, Button, SelectField, TextField } from '../ui';
+import { CHIMP_MARK } from '../layout/Brand';
 
 type Mode = 'join' | 'create';
 
@@ -68,6 +69,7 @@ export function SetupPage({ onDone, initialUrl = '' }: { onDone: (c: AppConfig) 
   return (
     <div className="auth-wrap">
       <div className="card auth-card stack">
+        <img className="auth-mark" src={CHIMP_MARK} alt="" />
         <div><h1>Welcome to ChimpPOS</h1><p className="muted" style={{ margin: '6px 0 0' }}>{web ? 'Which shop is this?' : "Connect this device to your shop's server."}</p></div>
         {error && <Alert>{error}</Alert>}
 

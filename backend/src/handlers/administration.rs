@@ -64,6 +64,36 @@ pub async fn get_shop(
         .map(Json)
         .map_err(error)
 }
+pub async fn get_logo(
+    State(s): State<SharedState>,
+    Extension(a): Extension<AuthUser>,
+) -> Result<Json<serde_json::Value>, (StatusCode, Json<ApiErrorResponse>)> {
+    administration_service::logo(&s.db, a.company_id).await.map(Json).map_err(error)
+}
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct LogoUpload {
+    pub data_url: String,
+}
+pub async fn put_logo(
+    State(s): State<SharedState>,
+    Extension(a): Extension<AuthUser>,
+    Json(q): Json<LogoUpload>,
+) -> Result<Json<serde_json::Value>, (StatusCode, Json<ApiErrorResponse>)> {
+    administration_service::set_logo(&s.db, a.company_id, a.user_id, &q.data_url)
+        .await
+        .map(Json)
+        .map_err(error)
+}
+pub async fn delete_logo(
+    State(s): State<SharedState>,
+    Extension(a): Extension<AuthUser>,
+) -> Result<StatusCode, (StatusCode, Json<ApiErrorResponse>)> {
+    administration_service::remove_logo(&s.db, a.company_id)
+        .await
+        .map(|_| StatusCode::NO_CONTENT)
+        .map_err(error)
+}
 pub async fn update_shop(
     State(s): State<SharedState>,
     Extension(a): Extension<AuthUser>,

@@ -76,7 +76,7 @@ export function SettingsScreen({ onBack, onDisconnect }: { onBack: () => void; o
             onPress={() => void signOut().finally(onDisconnect)} />
           {waiting > 0 && <Text style={s.hint}>Send the sales made offline before connecting elsewhere.</Text>}
         </Card>
-        <Text style={[s.hint, { textAlign: 'center' }]}>ChimpPOS mobile 0.17.3 · {config.deviceLabel}</Text>
+        <Text style={[s.hint, { textAlign: 'center' }]}>ChimpPOS mobile 0.18.0 · {config.deviceLabel}</Text>
       </ScrollView>
     </SafeAreaView>
   );

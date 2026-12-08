@@ -6,6 +6,7 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import { Scanner } from '../components/Scanner';
 import { defaultDeviceLabel, type AppConfig } from '../config';
 import { Banner, Button, Card, Field, s } from '../ui';
+import { ChimpMark } from '../components/ChimpMark';
 
 export function ConnectScreen({ initial, onConnected }: { initial?: AppConfig | null; onConnected: (c: AppConfig) => void }) {
   const [server, setServer] = useState(initial?.baseUrl ?? '');
@@ -87,6 +88,7 @@ export function ConnectScreen({ initial, onConnected }: { initial?: AppConfig | 
     <SafeAreaView style={s.screen}>
       <KeyboardAvoidingView style={{ flex: 1 }} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
         <ScrollView contentContainerStyle={[s.pad, { paddingTop: 32 }]} keyboardShouldPersistTaps="handled">
+          <View style={{ alignItems: 'center' }}><ChimpMark size={64} /></View>
           <Text style={s.h1} accessibilityRole="header">Connect to your shop</Text>
           <Text style={s.muted}>This phone works with the ChimpPOS server your desktop app uses. You only do this once.</Text>
           {error && <Banner tone="danger">{error}</Banner>}

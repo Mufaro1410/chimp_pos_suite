@@ -6,6 +6,7 @@ import { useShopBasics } from '../lib/hooks';
 import { useAuth, useClient } from '../lib/session';
 import { Button } from '../ui';
 import { useToast } from '../ui/toast';
+import { SidebarBrand } from './Brand';
 
 interface NavItem { to: string; label: string; perm: string; end?: boolean }
 const NAV: { title: string; items: NavItem[] }[] = [
@@ -77,7 +78,7 @@ export function Shell() {
     <div className={`shell ${hidden ? 'collapsed' : ''}`}>
       {narrow && open && <div className="backdrop" data-testid="menu-backdrop" onClick={() => setOpen(false)} />}
       <aside className={`sidebar ${open ? 'open' : ''}`} aria-label="Main navigation" onClick={() => setOpen(false)}>
-        <div className="brand">🐒 ChimpPOS</div>
+        <SidebarBrand />
         {NAV.map((g) => {
           const items = g.items.filter((i) => can(i.perm));
           if (!items.length) return null;

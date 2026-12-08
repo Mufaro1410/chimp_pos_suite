@@ -610,3 +610,65 @@ mod tests {
         assert!(clean(" ", 2, 150).is_err());
     }
 }
+
+/// The shop's logo as a data URL (`None` when the shop has not set one).
+pub async fn logo(db: &PgPool, company: Uuid) -> Result<serde_json::Value, AdminError> {
+    let row: Option<(String, Vec<u8>, i32)> =
+        sqlx::query_as("SELECT content_type, image, version FROM company_logos WHERE company_id=$1")
+            .bind(company)
+            .fetch_optional(db)
+            .await?;
+    use base64::Engine;
+    Ok(match row {
+        Some((ct, img, v)) => serde_json::json!({
+            "data_url": format!("data:{ct};base64,{}", base64::engine::general_purpose::STANDARD.encode(img)),
+            "version": v,
+        }),
+        None => serde_json::json!({ "data_url": null, "version": 0 }),
+    })
+}
+
+/// Sets the logo from a `data:image/png|jpeg|webp;base64,...` URL (at most 256 KB of image).
+pub async fn set_logo(db: &PgPool, company: Uuid, actor: Uuid, data_url: &str) -> Result<serde_json::Value, AdminError> {
+    use base64::Engine;
+    let (head, b64) = data_url
+        .split_once(',')
+        .ok_or(AdminError::Invalid("The logo must be a PNG, JPEG or WebP image"))?;
+    let ct = match head {
+        "data:image/png;base64" => "image/png",
+        "data:image/jpeg;base64" => "image/jpeg",
+        "data:image/webp;base64" => "image/webp",
+        _ => return Err(AdminError::Invalid("The logo must be a PNG, JPEG or WebP image")),
+    };
+    let img = base64::engine::general_purpose::STANDARD
+        .decode(b64.trim())
+        .map_err(|_| AdminError::Invalid("The logo image could not be read"))?;
+    if img.is_empty() || img.len() > 262_144 {
+        return Err(AdminError::Invalid("The logo must be smaller than 256 KB"));
+    }
+    let magic_ok = match ct {
+        "image/png" => img.starts_with(&[0x89, b'P', b'N', b'G']),
+        "image/jpeg" => img.starts_with(&[0xFF, 0xD8, 0xFF]),
+        _ => img.len() > 12 && &img[0..4] == b"RIFF" && &img[8..12] == b"WEBP",
+    };
+    if !magic_ok {
+        return Err(AdminError::Invalid("The logo image could not be read"));
+    }
+    sqlx::query(
+        "INSERT INTO company_logos(company_id, content_type, image, updated_by) VALUES($1,$2,$3,$4) \
+         ON CONFLICT (company_id) DO UPDATE SET content_type=EXCLUDED.content_type, image=EXCLUDED.image, \
+         version=company_logos.version+1, updated_by=EXCLUDED.updated_by, updated_at=NOW()",
+    )
+    .bind(company)
+    .bind(ct)
+    .bind(&img)
+    .bind(actor)
+    .execute(db)
+    .await?;
+    logo(db, company).await
+}
+
+pub async fn remove_logo(db: &PgPool, company: Uuid) -> Result<(), AdminError> {
+    sqlx::query("DELETE FROM company_logos WHERE company_id=$1").bind(company).execute(db).await?;
+    Ok(())
+}
