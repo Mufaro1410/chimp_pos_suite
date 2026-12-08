@@ -1,4 +1,4 @@
-import { P, type CashRegister, type Location } from '@chimppos/core';
+import { P, TIMING, type CashRegister, type Location } from '@chimppos/core';
 import { useQuery } from '@tanstack/react-query';
 import { useEffect } from 'react';
 import { useApi, useAuth, useConfig, useOffline } from '../session';
@@ -8,7 +8,7 @@ import { useApi, useAuth, useConfig, useOffline } from '../session';
  * connection the phone's own copy answers: the registers and locations it last saw, and whether the
  * register's shift was open then.
  */
-export function useTill() {
+export function useTill(opts: { watchShift?: boolean } = {}) {
   const api = useApi();
   const { can } = useAuth();
   const [config] = useConfig();
@@ -23,7 +23,8 @@ export function useTill() {
     queryKey: ['open-session', register?.id],
     enabled: !!register,
     queryFn: () => api.cash.openSession(register!.id),
-    refetchInterval: 60_000,
+    // re-checked only while the Sell tab is showing (the till passes watchShift)
+    refetchInterval: opts.watchShift ? TIMING.shiftCheck : false,
   });
   // remember the shift for when the connection drops
   useEffect(() => {

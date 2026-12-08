@@ -323,6 +323,9 @@ export function createApi(http: HttpClient) {
     sync: {
       bootstrap: () => http.get<SyncBootstrap>('/sync/bootstrap'),
       /** One page of an entity's change feed; pass the saved cursor (none = from the start). */
+      /** Several feeds in one request: each feed's cursor (null: from the start); feeds with has_more are asked again. */
+      pullMany: (feeds: Record<string, string | null>, opts: { limit?: number; taxRates?: boolean } = {}) =>
+        http.post<{ feeds: Record<string, SyncPullPage<Record<string, unknown>>>; tax_rates?: TaxRate[]; server_time: string }>('/sync/pull', { feeds, limit: opts.limit ?? 1000, tax_rates: opts.taxRates ?? false }),
       pull: <T = Record<string, unknown>>(entity: string, cursor?: string | null, limit = 1000) =>
         http.get<SyncPullPage<T>>(`/sync/pull/${entity}`, { cursor: cursor ?? undefined, limit }),
       /** Up to max_operations_per_push operations, in the order they happened. Safe to resend unchanged. */

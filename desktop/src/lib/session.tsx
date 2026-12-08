@@ -1,5 +1,5 @@
 import { MutationCache, QueryCache, QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { ApiError, NetworkError, OfflineEngine, createClient, type Api, type AuthState, type ChimpClient, type KeyValueStore, type OfflineState } from '@chimppos/core';
+import { TIMING, ApiError, NetworkError, OfflineEngine, createClient, type Api, type AuthState, type ChimpClient, type KeyValueStore, type OfflineState } from '@chimppos/core';
 import { createContext, useContext, useEffect, useMemo, useRef, useSyncExternalStore, type ReactNode } from 'react';
 import type { AppConfig } from './config';
 import { isWebApp, platformFetch, platformSecretStore } from './platform';
@@ -45,7 +45,7 @@ function makeQueryClient(engine: OfflineEngine) {
       mutations: { networkMode: 'always' },
       queries: {
         networkMode: 'always',
-        staleTime: 15_000,
+        staleTime: TIMING.pageDataFresh,
         refetchOnWindowFocus: false,
         // A 4xx will not fix itself: only retry network blips and 5xx.
         retry: (count, err) => !(err instanceof ApiError && err.status < 500) && count < 2,

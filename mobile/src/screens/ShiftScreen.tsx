@@ -2,7 +2,7 @@
  * The shift on this phone's register: what should be in the drawer (each currency), money put in or
  * taken out, expenses paid from the drawer, and closing with a count.
  */
-import { P, d, errorMessage, formatDateTime, isDecimalString, uuid, type CashMovementType, type CashSession } from '@chimppos/core';
+import { TIMING, P, d, errorMessage, formatDateTime, isDecimalString, uuid, type CashMovementType, type CashSession } from '@chimppos/core';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useState } from 'react';
 import { KeyboardAvoidingView, Platform, ScrollView, Text, TextInput, View } from 'react-native';
@@ -31,7 +31,7 @@ export function ShiftScreen({ onBack }: { onBack: () => void }) {
   const [closed, setClosed] = useState<CashSession | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const session = till.session.data;
-  const summary = useQuery({ queryKey: ['session-summary', session?.id], enabled: !!session, queryFn: () => api.cash.summary(session!.id), refetchInterval: 30_000 });
+  const summary = useQuery({ queryKey: ['session-summary', session?.id], enabled: !!session, queryFn: () => api.cash.summary(session!.id), refetchInterval: TIMING.shiftTotals });
 
   const back = (message?: string) => { setNotice(message ?? null); setView('shift'); };
   if (session && view === 'move') return <MoveMoney session={session} onBack={() => back()} onDone={back} />;

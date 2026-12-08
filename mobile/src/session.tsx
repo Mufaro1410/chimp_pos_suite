@@ -1,5 +1,6 @@
-import { MutationCache, QueryCache, QueryClient, QueryClientProvider, useQuery } from '@tanstack/react-query';
-import { ApiError, NetworkError, createClient, formatMoney, type Api, type AuthState, type ChimpClient, type Numeric, OfflineEngine, type OfflineState } from '@chimppos/core';
+import { MutationCache, QueryCache, QueryClient, QueryClientProvider, focusManager, useQuery } from '@tanstack/react-query';
+import { AppState } from 'react-native';
+import { ApiError, NetworkError, TIMING, createClient, formatMoney, type Api, type AuthState, type ChimpClient, type Numeric, OfflineEngine, type OfflineState } from '@chimppos/core';
 import { createContext, useContext, useEffect, useMemo, useRef, useSyncExternalStore, type ReactNode } from 'react';
 import type { AppConfig } from './config';
 import { secretStore, settings } from './platform';
@@ -11,6 +12,12 @@ interface Ctx {
   setConfig: (c: AppConfig) => void;
 }
 const ClientContext = createContext<Ctx | null>(null);
+
+// Screens refresh only while the app is in front.
+focusManager.setEventListener((setFocused) => {
+  const sub = AppState.addEventListener('change', (s) => setFocused(s === 'active'));
+  return () => sub.remove();
+});
 
 function makeQueryClient(engine: OfflineEngine) {
   // every request tells the offline engine whether the server can be reached
@@ -25,7 +32,7 @@ function makeQueryClient(engine: OfflineEngine) {
       mutations: { networkMode: 'always' },
       queries: {
         networkMode: 'always',
-        staleTime: 15_000,
+        staleTime: TIMING.pageDataFresh,
         retry: (count, err) => !(err instanceof ApiError && err.status < 500) && count < 2,
       },
     },
@@ -64,8 +71,17 @@ export function ClientProvider({ config, setConfig, children }: { config: AppCon
       sync();
       unsub = client.auth.subscribe(sync);
     });
+    // In the background (another app, screen off, phone in a pocket) the phone stays quiet: the
+    // engine pauses, and the screens' timed refreshes stop (React Query follows `focusManager`).
+    // Back in front, waiting sales are sent and anything due is refreshed straight away.
+    const appState = AppState.addEventListener('change', (s) => {
+      if (!started) return;
+      if (s === 'active') offline.resume();
+      else if (s === 'background') offline.pause();
+    });
     return () => {
       unsub();
+      appState.remove();
       offline.stop();
     };
   }, [client, offline]);
@@ -136,7 +152,7 @@ export function useMoneyIn() {
 export function useCurrencies() {
   const api = useApi();
   const shop = useShop();
-  const q = useQuery({ queryKey: ['currencies'], queryFn: () => api.currencies.get(), staleTime: 60_000, refetchInterval: 5 * 60_000 });
+  const q = useQuery({ queryKey: ['currencies'], queryFn: () => api.currencies.get(), staleTime: 60_000, refetchInterval: TIMING.currencies });
   const base = q.data?.base_currency ?? shop?.default_currency ?? 'USD';
   const sellable = (q.data?.currencies ?? []).filter((c) => !c.is_base && c.is_active && c.rate !== null);
   return { ...q, base, sellable, rateOf: (code: string | null | undefined): string | null => (!code || code === base ? '1' : sellable.find((c) => c.currency_code === code)?.rate ?? null) };

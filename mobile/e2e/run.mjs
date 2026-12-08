@@ -165,6 +165,8 @@ async function phone(video, preset) {
     args: ['--no-sandbox', '--use-fake-ui-for-media-stream', '--use-fake-device-for-media-stream', `--use-file-for-fake-video-capture=${video}`],
   });
   const context = await browser.newContext({ viewport: { width: 390, height: 844 }, deviceScaleFactor: 2, isMobile: true, hasTouch: true });
+  // the suites run at the old, faster pace so a dropped connection shows within seconds (see core timing.ts)
+  await context.addInitScript(() => { window.__CHIMPPOS_TIMING__ = { engineTick: 15_000, catalogRefresh: 60_000, serverCheckWhenIdle: 0 }; });
   await context.grantPermissions(['camera'], { origin: APP });
   // The web barcode reader fetches its decoder from a CDN; serve the installed copy instead.
   await context.route(/zxing_reader\.wasm/, (route) => route.fulfill({ path: WASM, contentType: 'application/wasm' }));

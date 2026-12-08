@@ -1,4 +1,4 @@
-import { P, d } from '@chimppos/core';
+import { TIMING, P, d } from '@chimppos/core';
 import { keepPreviousData, useQuery } from '@tanstack/react-query';
 import { fmtDateTime, useMoney } from '../lib/hooks';
 import { useMoneyIn } from '../lib/currency';
@@ -19,7 +19,7 @@ export function DashboardPage() {
   const { can } = useAuth();
   const money = useMoney();
   const moneyIn = useMoneyIn();
-  const dash = useQuery({ queryKey: ['dashboard'], queryFn: () => api.reports.dashboard(), refetchInterval: 60_000 });
+  const dash = useQuery({ queryKey: ['dashboard'], queryFn: () => api.reports.dashboard(), refetchInterval: TIMING.dashboard });
   const trend = useQuery({
     queryKey: ['sales-trend'],
     enabled: can(P.reportsView),

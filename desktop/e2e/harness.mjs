@@ -61,6 +61,8 @@ export async function startBrowser() {
 export async function openAs(companyId, username, password = PW) {
   if (ctx.page) await ctx.page.context().close();
   const context = await ctx.browser.newContext({ viewport: { width: 1366, height: 860 } });
+  // the suites run at the old, faster pace so a dropped connection shows within seconds (see core timing.ts)
+  await context.addInitScript(() => { window.__CHIMPPOS_TIMING__ = { engineTick: 15_000, catalogRefresh: 60_000, serverCheckWhenIdle: 0 }; });
   await context.addInitScript(([cfg]) => {
     if (!localStorage.getItem('chimppos.config.v1')) localStorage.setItem('chimppos.config.v1', cfg);
   }, [JSON.stringify({ baseUrl: API, companyId, deviceLabel: 'e2e' })]);

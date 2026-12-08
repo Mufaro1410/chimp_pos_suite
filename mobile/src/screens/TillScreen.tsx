@@ -27,7 +27,7 @@ interface Draft { id: number; version: number }
 /** Everything the till refreshes after a sale, so other screens show it straight away. */
 export const AFTER_SALE = ['sales', 'stock', 'movements', 'dashboard', 'sales-trend', 'till-products', 'session-summary', 'report', 'alerts'];
 
-export function TillScreen({ onSettings, tabs }: { onSettings: () => void; tabs?: ReactNode }) {
+export function TillScreen({ onSettings, tabs, active = true }: { onSettings: () => void; tabs?: ReactNode; active?: boolean }) {
   const api = useApi();
   const qc = useQueryClient();
   const { can } = useAuth();
@@ -35,7 +35,7 @@ export function TillScreen({ onSettings, tabs }: { onSettings: () => void; tabs?
   const tax = useTaxSetup();
   const moneyIn = useMoneyIn();
   const cur = useCurrencies();
-  const till = useTill();
+  const till = useTill({ watchShift: active });
   const allowsDecimal = useUnits();
   const off = useOffline();
   const { user } = useAuth();

@@ -30,6 +30,24 @@ pub async fn pull(
     ))
 }
 
+/// Several feeds in one request, so a till's catch-up is one round trip instead of one per feed.
+pub async fn pull_many(
+    State(s): State<SharedState>,
+    Extension(a): Extension<AuthUser>,
+    Json(q): Json<PullManyRequest>,
+) -> ApiResult<Json<PullManyResponse>> {
+    if q.feeds.is_empty() || q.feeds.len() > 10 {
+        return Err(crate::errors::api_error::ApiError::bad_request("INVALID_QUERY", "Ask for 1-10 feeds"));
+    }
+    let mut feeds = std::collections::BTreeMap::new();
+    for (name, cursor) in q.feeds {
+        let page = svc::pull(&s.db, a.company_id, a.user_id, a.branch_filter(), &name, PullQuery { cursor, limit: q.limit }).await?;
+        feeds.insert(name, page);
+    }
+    let tax_rates = if q.tax_rates { Some(crate::services::tax_service::list_rates(&s.db, a.company_id).await?) } else { None };
+    Ok(Json(PullManyResponse { feeds, tax_rates, server_time: chrono::Utc::now() }))
+}
+
 pub async fn push(
     State(s): State<SharedState>,
     Extension(a): Extension<AuthUser>,

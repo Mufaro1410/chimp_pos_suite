@@ -1,4 +1,4 @@
-import { P, d, type FiscalBranch, type FiscalCounter, type FiscalDayReport, type FiscalDeviceStatus } from '@chimppos/core';
+import { TIMING, P, d, type FiscalBranch, type FiscalCounter, type FiscalDayReport, type FiscalDeviceStatus } from '@chimppos/core';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useState } from 'react';
 import { Link } from 'react-router-dom';
@@ -18,7 +18,7 @@ const MODE: Record<string, { label: string; tone: 'warn' | 'info' | 'success' }>
 
 function useFiscalStatus() {
   const api = useApi();
-  return useQuery({ queryKey: ['fiscal-status'], queryFn: () => api.fiscal.status(), refetchInterval: 15_000 });
+  return useQuery({ queryKey: ['fiscal-status'], queryFn: () => api.fiscal.status(), refetchInterval: TIMING.fiscalStatus });
 }
 
 function useFiscalAction<T>(fn: (x: T) => Promise<unknown>, done: string) {

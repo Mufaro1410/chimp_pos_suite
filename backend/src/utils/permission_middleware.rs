@@ -48,6 +48,7 @@ fn required_permission(method: &Method, path: &str) -> Option<&'static str> {
         (&Method::GET, "/api/v1/sync/bootstrap") => Some("sync.use"),
         (&Method::GET, p) if p.starts_with("/api/v1/sync/pull/") => Some("sync.use"),
         (&Method::POST, "/api/v1/sync/push") => Some("sync.use"),
+        (&Method::POST, "/api/v1/sync/pull") => Some("sync.use"),
         (&Method::GET, "/api/v1/sync/operations") => Some("sync.use"),
         (&Method::POST, p) if p.starts_with("/api/v1/sync/operations/") => Some("sync.manage"),
         // ---- audit

@@ -98,7 +98,7 @@ function Workspace({ onDisconnect }: { onDisconnect: () => void }) {
         </View>
       )}
       <View style={[s.screen, !shown('sell') && { display: 'none' }]}>
-        <TillScreen tabs={tabs} onSettings={() => setSettings(true)} />
+        <TillScreen tabs={tabs} active={shown('sell')} onSettings={() => setSettings(true)} />
       </View>
       {can(P.salesView) && (
         <View style={[s.screen, !shown('sales') && { display: 'none' }]}>

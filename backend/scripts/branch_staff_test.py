@@ -9,7 +9,7 @@ locations, tills, sales, stock, transfers, counts and offline operations, and th
 
 Usage: python3 scripts/branch_staff_test.py [BASE_URL]
 """
-import json, sys, uuid, urllib.request, urllib.error
+import json, sys, uuid, urllib.parse, urllib.request, urllib.error
 
 BASE = (sys.argv[1] if len(sys.argv) > 1 else "http://127.0.0.1:3000").rstrip("/")
 API = BASE + "/api/v1"
@@ -149,6 +149,15 @@ pulled = call("GET", "/sync/pull/locations", token=C, expect=200)[1]["items"]
 check([x["id"] for x in pulled] == [hre["id"]], "Chipo's offline copy has only Harare")
 regs = call("GET", "/sync/pull/registers", token=C, expect=200)[1]["items"]
 check([x["id"] for x in regs] == [till_h["id"]], "…and only Harare's till")
+s, many = call("POST", "/sync/pull", {"feeds": {"locations": None, "registers": None, "products": None}, "tax_rates": True}, token=C, expect=200, label="the whole catalogue in one request (POST /sync/pull)")
+check([x["id"] for x in many["feeds"]["locations"]["items"]] == [hre["id"]] and [x["id"] for x in many["feeds"]["registers"]["items"]] == [till_h["id"]], "…limited to Chipo's branch")
+check(len(many["feeds"]["products"]["items"]) >= 1 and isinstance(many.get("tax_rates"), list), "…with products and VAT rates")
+again = call("POST", "/sync/pull", {"feeds": {"products": many["feeds"]["products"]["next_cursor"]}}, token=C, expect=200, quiet=True)[1]
+single = call("GET", "/sync/pull/products?cursor=" + urllib.parse.quote(many["feeds"]["products"]["next_cursor"]), token=C, quiet=True)[1]
+# (a caught-up cursor stays a minute behind, so very recent rows come again: same as the single-feed pull)
+check(len(again["feeds"]["products"]["items"]) == len(single["items"]) and "tax_rates" not in again, "with its cursor it answers like the single-feed pull, without VAT rates")
+call("POST", "/sync/pull", {"feeds": {"nonsense": None}}, token=C, expect=404, label="an unknown feed is refused")
+call("POST", "/sync/pull", {"feeds": {}}, token=C, expect=400, label="no feeds is refused")
 op = str(uuid.uuid4())
 s, res = call("POST", "/sync/push", {"device_id": "chipo-phone", "operations": [{"client_op_id": op, "op_type": "sale.checkout",
     "payload": {"location_id": byo["id"], "items": [{"variant_id": vid, "quantity": "1", "unit_price": "1.20"}],

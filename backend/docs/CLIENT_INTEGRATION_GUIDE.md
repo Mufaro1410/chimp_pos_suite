@@ -279,3 +279,24 @@ lists they already use are limited for them, and a till without a register picks
 `GET /api/v1/sales?today=true` returns only sales completed today in the shop's time zone. The phone app
 uses it for people who can't see reports (cashiers): their Sales tab shows today's sales only.
 
+## Pulling several feeds at once
+
+`POST /api/v1/sync/pull` (`sync.use`) returns several feeds in one request, so a till's catch-up is one
+round trip:
+
+```json
+{ "feeds": { "locations": null, "products": "2026-12-08T10:00:00Z_42_0", "stock": null }, "limit": 1000, "tax_rates": true }
+```
+
+The answer has `feeds.<name>` exactly as `GET /sync/pull/{name}` would return it, plus `tax_rates` when
+asked. Ask again, with their new cursors, only for the feeds that came back with `has_more`. Up to 10
+feeds per request; each needs its own permission, as with the single-feed pull.
+
+## How often the apps talk to the server
+
+The intervals live in one file, `packages/core/src/timing.ts` (`TIMING`): the offline round (1 min), the
+catalogue refresh (5 min, one request), the server check (only after 2 min without other contact), how long
+page data stays fresh (45 s), the phone's shift check (5 min, Sell tab only), exchange rates (30 min), the
+Overview (5 min), the Dashboard (1 min), the Fiscalisation page (2 min) and shift totals (3 min). The phone
+makes no requests while it is in the background. An idle phone on the till makes about 40–50 requests an hour.
+

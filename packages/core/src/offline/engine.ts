@@ -1,9 +1,10 @@
 /**
  * Keeps a till (the phone app, the desktop app) working without a connection:
  *  - a local copy of products, prices, stock, locations and registers, refreshed from the server's
- *    change feeds every minute while online;
- *  - an outbox of sales made offline, sent (in order, safe to resend) as soon as the server answers;
- *  - an "online" flag the screens follow, set from real requests and a health check while offline.
+ *    change feeds (all in one request) every TIMING.catalogRefresh while online;
+ *  - an outbox of sales made offline, sent (in order, safe to resend) every TIMING.engineTick;
+ *  - an "online" flag the screens follow, set from real requests, a server check every round while
+ *    offline, and online only after TIMING.serverCheckWhenIdle without any other contact.
  * Everything is saved on the device, so closing the app or a flat battery loses nothing.
  */
 import type { Api } from '../api';
@@ -11,12 +12,11 @@ import type { AuthManager } from '../auth';
 import { checkHealth } from '../client';
 import { ApiError, NetworkError } from '../http';
 import { d } from '../money';
+import { TIMING } from '../timing';
 import type { Product } from '../types';
 import { FEEDS, applyPage, emptyCatalog, toProducts, type Catalog, type Feed } from './catalog';
 import { applyResults, localNumber, nextBatch, type OutboxOp } from './outbox';
 
-const PULL_EVERY_MS = 60_000;
-const TICK_MS = 15_000;
 
 /** Which permission each feed needs; a role without it simply does not keep that copy. */
 const FEED_PERMISSION: Record<Feed, string> = {
@@ -47,6 +47,8 @@ export class OfflineEngine {
   private listeners = new Set<() => void>();
   private timer: ReturnType<typeof setInterval> | null = null;
   private lastPull = 0;
+  /** when a request last reached the server (any request: the screens report theirs) */
+  private lastContact = 0;
   private busy: Promise<void> | null = null;
   private deviceTag = '';
   /** called after the server accepted operations, so screens can refresh their figures */
@@ -122,12 +124,20 @@ export class OfflineEngine {
   start() {
     if (this.timer) return;
     if (this.auth.getState().offline) this.markOffline();
-    this.timer = setInterval(() => void this.tick(), TICK_MS);
+    this.timer = setInterval(() => void this.tick(), TIMING.engineTick);
     void this.tick();
   }
   stop() {
     if (this.timer) clearInterval(this.timer);
     this.timer = null;
+  }
+  /** The app went to the background (phone in a pocket): no rounds until `resume`. */
+  pause() {
+    this.stop();
+  }
+  /** Back in front: a round now (send what waited, catch up if due), then the usual rhythm. */
+  resume() {
+    if (this.auth.getState().status === 'signed_in') this.start();
   }
 
   /** A request failed because the server could not be reached. */
@@ -136,6 +146,7 @@ export class OfflineEngine {
   }
   /** A request just worked. */
   markOnline() {
+    this.lastContact = Date.now();
     if (!this.state.online) {
       this.set({ online: true, lastError: null });
       void this.tick();
@@ -178,14 +189,18 @@ export class OfflineEngine {
     this.set({ syncing: true });
     try {
       const sent = await this.push();
-      if (force || Date.now() - this.lastPull > PULL_EVERY_MS || !this.catalog.syncedAt) await this.pull();
-      else if (!sent) {
-        // nothing else reached the server this round: a light check, so a dropped connection shows quickly
+      if (sent) this.lastContact = Date.now();
+      if (force || Date.now() - this.lastPull > TIMING.catalogRefresh || !this.catalog.syncedAt) {
+        await this.pull();
+        this.lastContact = Date.now();
+      } else if (!sent && Date.now() - this.lastContact >= TIMING.serverCheckWhenIdle) {
+        // nothing has reached the server for a while: a light check, so a dropped connection shows
         const h = await checkHealth(this.baseUrl).catch(() => ({ ok: false }));
         if (!h.ok) {
           this.markOffline();
           return;
         }
+        this.lastContact = Date.now();
       }
       this.set({ lastError: null });
     } catch (e) {
@@ -204,28 +219,37 @@ export class OfflineEngine {
       const b = await this.api.sync.bootstrap();
       c = { ...c, units: b.units, currency: b.company.default_currency };
     }
-    for (const feed of FEEDS) {
-      if (!can(FEED_PERMISSION[feed])) continue;
-      let cursor = c.cursors[feed] ?? null;
-      for (;;) {
-        let page;
-        try {
-          page = await this.api.sync.pull(feed, cursor, 1000);
-        } catch (e) {
-          if (e instanceof ApiError && e.code === 'INVALID_CURSOR') {
-            cursor = null;
-            continue;
-          }
-          throw e;
+    // All feeds (and the VAT rates) in one request; feeds with more pages are asked again.
+    const vat = !!this.auth.getState().user?.company.vat_registered;
+    let wanted: Feed[] = FEEDS.filter((f) => can(FEED_PERMISSION[f]));
+    let first = true;
+    let retried = false;
+    while (wanted.length || (first && vat)) {
+      const cursors = Object.fromEntries(wanted.map((f) => [f, c.cursors[f] ?? null]));
+      let res;
+      try {
+        res = await this.api.sync.pullMany(cursors, { taxRates: first && vat });
+      } catch (e) {
+        if (e instanceof ApiError && e.code === 'INVALID_CURSOR') {
+          // a stale cursor: start those feeds again from the beginning
+          if (retried) throw e;
+          retried = true;
+          c = { ...c, cursors: Object.fromEntries(Object.entries(c.cursors).filter(([k]) => !wanted.includes(k as Feed))) };
+          continue;
         }
-        c = applyPage(c, feed, page.items);
-        cursor = page.next_cursor;
-        c = { ...c, cursors: { ...c.cursors, [feed]: cursor } };
-        if (!page.has_more) break;
+        throw e;
       }
-    }
-    if (this.auth.getState().user?.company.vat_registered) {
-      c = { ...c, taxRates: await this.api.tax.rates() };
+      if (res.tax_rates) c = { ...c, taxRates: res.tax_rates };
+      const more: Feed[] = [];
+      for (const feed of wanted) {
+        const page = res.feeds[feed];
+        if (!page) continue;
+        c = applyPage(c, feed, page.items);
+        c = { ...c, cursors: { ...c.cursors, [feed]: page.next_cursor } };
+        if (page.has_more) more.push(feed);
+      }
+      wanted = more;
+      first = false;
     }
     c = { ...c, syncedAt: new Date().toISOString() };
     this.catalog = c;

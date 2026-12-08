@@ -1,4 +1,4 @@
-import { formatMoney, type AcceptedCurrency, type Numeric } from '@chimppos/core';
+import { TIMING, formatMoney, type AcceptedCurrency, type Numeric } from '@chimppos/core';
 
 export { convertPrice, rateText } from '@chimppos/core';
 import { useQuery } from '@tanstack/react-query';
@@ -9,7 +9,7 @@ import { useApi } from './session';
 export function useCurrencies() {
   const api = useApi();
   const shop = useShopBasics();
-  const q = useQuery({ queryKey: ['currencies'], queryFn: () => api.currencies.get(), staleTime: 60_000, refetchInterval: 5 * 60_000 });
+  const q = useQuery({ queryKey: ['currencies'], queryFn: () => api.currencies.get(), staleTime: 60_000, refetchInterval: TIMING.currencies });
   const base = q.data?.base_currency ?? shop?.default_currency ?? 'USD';
   const others: AcceptedCurrency[] = (q.data?.currencies ?? []).filter((c) => !c.is_base && c.is_active);
   /** other currencies a sale can be made in right now (active, with a rate) */

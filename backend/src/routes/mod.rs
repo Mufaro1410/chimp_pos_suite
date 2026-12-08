@@ -496,6 +496,7 @@ pub fn create_routes(state: SharedState) -> Router {
                 get(crate::handlers::sync::pull),
             )
             .route("/api/v1/sync/push", post(crate::handlers::sync::push))
+            .route("/api/v1/sync/pull", post(crate::handlers::sync::pull_many))
             .route(
                 "/api/v1/sync/operations",
                 get(crate::handlers::sync::list_operations),

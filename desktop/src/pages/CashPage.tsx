@@ -1,4 +1,4 @@
-import { P, d, isDecimalString, uuid, type CashMovementType, type CashRegister, type CashSession } from '@chimppos/core';
+import { TIMING, P, d, isDecimalString, uuid, type CashMovementType, type CashRegister, type CashSession } from '@chimppos/core';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useState, type FormEvent } from 'react';
 import { errorMessage } from '../lib/errors';
@@ -107,7 +107,7 @@ function OpenSessionView({ session, actions }: { session: CashSession; actions: 
   const money = useMoney();
   const moneyIn = useMoneyIn();
   const cur = useCurrencies();
-  const summary = useQuery({ queryKey: ['session-summary', session.id], queryFn: () => api.cash.summary(session.id), refetchInterval: 30_000 });
+  const summary = useQuery({ queryKey: ['session-summary', session.id], queryFn: () => api.cash.summary(session.id), refetchInterval: TIMING.shiftTotals });
   const moves = useQuery({ queryKey: ['session-moves', session.id], queryFn: () => api.cash.movements(session.id) });
   const s = summary.data;
   const rows: [string, string | undefined, 1 | -1][] = s ? [

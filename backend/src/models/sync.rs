@@ -12,6 +12,26 @@ pub struct PullQuery {
     pub limit: Option<i64>,
 }
 
+/// Several feeds in one request (`POST /sync/pull`): each feed's cursor (null: from the start).
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct PullManyRequest {
+    pub feeds: std::collections::BTreeMap<String, Option<String>>,
+    /// Rows per feed (1-1000, default 500). A feed with `has_more` is asked again with its cursor.
+    pub limit: Option<i64>,
+    /// Also return the shop's VAT rates.
+    #[serde(default)]
+    pub tax_rates: bool,
+}
+
+#[derive(Debug, Serialize)]
+pub struct PullManyResponse {
+    pub feeds: std::collections::BTreeMap<String, PullResponse>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub tax_rates: Option<Vec<crate::models::tax::TaxRate>>,
+    pub server_time: DateTime<Utc>,
+}
+
 #[derive(Debug, Serialize)]
 pub struct PullResponse {
     pub entity: String,
