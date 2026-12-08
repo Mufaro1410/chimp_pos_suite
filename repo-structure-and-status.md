@@ -1,19 +1,19 @@
-# ChimpPOS: repo structure and status (updated 8 Dec 2026)
+# ChimpPOS: repo structure and status (updated 8 Dec 2026, v0.19.0)
 
 One git repo with separate apps. The backend's history (from its first commit to "fixed password token warning") is kept under backend/.
 
 ```
 chimppos/
 ├── backend/        Rust · Axum · SQLx · PostgreSQL (standalone Cargo project)
-├── desktop/        React 18 · TypeScript · Tauri (npm workspace member, package @chimppos/desktop, v0.18.0)
-├── mobile/         Expo SDK 58 · React Native 0.88 · React 19 (separate npm project, @chimppos/mobile 0.16.0)
+├── desktop/        React 18 · TypeScript · Tauri (npm workspace member, package @chimppos/desktop, v0.19.0)
+├── mobile/         Expo SDK 58 · React Native 0.88 · React 19 (separate npm project, @chimppos/mobile 0.17.0)
 ├── packages/core/  shared TS: API client, sessions/refresh tokens (optional offline resume), typed endpoints
 │                   (incl. sync bootstrap/pull/push), money maths, VAT maths, receipt descriptions (sale,
 │                   offline, credit note, Z), ESC/POS encoder (escpos namespace, moved from desktop in v0.12.0),
 │                   payment labels, error messages, connect codes
 ├── scripts/setup_local_db.sh   creates role shop_backend_user / db chimp_pos_dev
 ├── scripts/seed-demo.mjs       demo shop with a month of trading in USD and ZiG (npm run seed:demo)
-├── web/            the web app (v0.18.0): desktop/src built for the browser (web/vite.config.ts merges desktop's config, root ../desktop, VITE_TARGET=web), served by the backend from WEB_DIR
+├── web/            the web app (v0.19.0): desktop/src built for the browser (web/vite.config.ts merges desktop's config, root ../desktop, VITE_TARGET=web), served by the backend from WEB_DIR
 └── Dockerfile      server + web app in one image (context = repo root; .dockerignore excludes .env, mobile, src-tauri)
 ```
 
@@ -43,8 +43,19 @@ chimppos/
   - many shops + AWS console guide (v0.17.0, patch chimppos-many-shops-aws). The user applied it with `git apply --exclude=.gitignore` + their own .gitignore lines because the .gitignore base differed.
   - Fiscal device per branch (v0.18.0, patch chimppos-fiscal-per-branch), asked for on 8 Dec after asking whether a multi-branch business should be one company (answer: one company, branches = locations).
 - To-do list doc (Claude Docs): https://claude.ai/artifact/3GRkgvnrYJ5LrW4auBaXz1 — keep it updated as items finish.
-- Next (user agreed 8 Dec): staff per branch (users assigned to locations; a Harare cashier sees only Harare's registers and stock; owners see all). Then two-step sign-in (TOTP; explained to the user: owners/admins required on hosted, managers suggested, cashiers optional; backup codes; operator CLI to switch off). Later AWS Terraform; billing for shops.
+  - Staff per branch (v0.19.0, patch chimppos-staff-per-branch; phone 0.17.0), 8 Dec.
+- Next: two-step sign-in (TOTP; explained to the user: owners/admins required on hosted, managers suggested, cashiers optional; backup codes; operator CLI to switch off). Later AWS Terraform; billing for shops.
 - Discussed, not scheduled: moving pure calculations (money, VAT, receipts, ESC/POS) into a shared Rust crate (WASM for desktop/web, uniffi for phone; costs Expo Go). Cheaper first step offered: backend-generated test vectors checked by core tests.
+
+## Staff per branch (v0.19.0)
+- Migration 20261208120000_staff_per_branch.sql: users.all_locations (default true) + user_locations(company_id, user_id, location_id, assigned_by). PUT /users/{id}/locations {all_locations, location_ids} (users.manage via the generic PUT /users/ rule); not for yourself; ≥1 active branch; ManagedUser has all_locations + location_ids.
+- AuthUser.locations: Option<Vec<i64>> loaded in auth_middleware (one query with ARRAY(...)); may_use(), branch_filter().
+- utils/branch.rs: check_path (called in permission_middleware after the permission check; parses /sales/{id}…, /sales/returns/{id}…, /cash-registers/{id}…, /cash-sessions/{id}…, /inventory/transfers/{id}[/receive|/cancel], /inventory/counts/{id}; no queries for unrestricted users; missing record → let handler 404); require / require_tuple for bodies (create/update sale, adjustments, transfer create (from; receive_now also to), counts, PO receive, create register); of_user for sync.
+- Lists filtered: /locations (?all=true = every location, for transfer destinations), /cash-registers, /inventory/stock, /inventory/movements, /sales, /inventory/transfers (from or to), /inventory/counts; query structs have #[serde(skip)] branches. Sync pull filters locations/registers/stock; push execute rejects sale.checkout/stock.adjust/cash.movement at other branches (LOCATION_NOT_ALLOWED, non-retryable; manager retry works if they work there).
+- NOT limited: reports, dashboard, purchase orders list, fiscal pages (documented; backlog item "Reports and the dashboard per branch").
+- Desktop: UsersPage BranchesCard ("Works at" Every branch / Only these branches + checkboxes; hidden for yourself) and Branches column (when >1 location); PosPage uses only listed registers online (copy only when the list can't load) and falls back to default-or-first listed location; TransfersTab and phone TransfersScreen destinations from api.locations.listAll().
+- Also fixed: fiscal device/day POSTs accept an empty body with a JSON content type (v0.18.0 used Option<Json> and broke the phone e2e helper); close_day retries up to 10×300 ms while the worker holds the device lock (was flaky).
+- Tests: scripts/branch_staff_test.py in run_all_tests.sh; desktop admin.mjs 19 checks (A7-user-branches screenshot).
 
 ## Fiscal device per branch (v0.18.0)
 - Migration 20261208090000_fiscal_device_per_branch.sql: fiscal_devices.location_id NOT NULL + FK (location_id, company_id) → inventory_locations; backfill = branch with most of the device's receipts, else default location; uq_fiscal_devices_active is now (company_id, location_id) WHERE active. Checked on the sandbox DB (80 active devices backfilled, none mismatched).
@@ -93,7 +104,7 @@ chimppos/
 - Dev sandbox: /home/claude/up.sh restart (Postgres + backend; set EXPO_PUSH_URL for the push suite; WEB_DIR for the web suite). Chromium at /opt/pw-browsers/chromium-1243/chrome-linux64/chrome.
 - How the user gets changes: `git am -3` patches; repo folder chimp-pos-ultra. Keep package-lock.json and mobile/app.json out of patches (version bumps in package-lock are left for their npm install).
 
-## Verified on PostgreSQL 16 (v0.18.0)
-- Backend: cargo test; all API suites incl. fiscal_branch_test (run_all_tests.sh: ALL SUITES PASSED).
-- Desktop: typecheck; 43 core and 29 desktop tests; 129 browser checks in 8 suites. Web: 12 browser checks.
-- Mobile: typecheck and 56 unit tests (browser suite last run at v0.16.0: 68 checks).
+## Verified on PostgreSQL 16 (v0.19.0)
+- Backend: cargo test; all API suites incl. fiscal_branch_test and branch_staff_test (run_all_tests.sh: ALL SUITES PASSED).
+- Desktop: typecheck; 43 core and 29 desktop tests; 131 browser checks in 8 suites. Web: 12 browser checks.
+- Mobile: typecheck, 56 unit tests, 68 browser checks.
