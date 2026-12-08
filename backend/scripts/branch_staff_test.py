@@ -156,6 +156,18 @@ s, res = call("POST", "/sync/push", {"device_id": "chipo-phone", "operations": [
 r0 = res["results"][0]
 check(r0["status"] == "rejected" and r0.get("error", {}).get("code") == "LOCATION_NOT_ALLOWED", f"…is rejected for a manager to look at ({r0['status']})")
 
+print("\n== Today's sales only (?today=true)")
+import datetime
+old = (datetime.datetime.now(datetime.timezone.utc) - datetime.timedelta(days=2)).isoformat()
+s, res = call("POST", "/sync/push", {"device_id": "owner-laptop", "operations": [{"client_op_id": str(uuid.uuid4()), "op_type": "sale.checkout", "client_created_at": old,
+    "payload": {"location_id": hre["id"], "items": [{"variant_id": vid, "quantity": "1", "unit_price": "1.20"}],
+                "payments": [{"payment_method": "card", "amount": "1.20", "tendered_amount": "1.20"}]}}]}, token=O, expect=200, label="a sale made offline two days ago syncs")
+old_id = res["results"][0]["result"]["sale_id"]
+check(res["results"][0]["status"] == "applied", "…applied")
+all_ids = {x["id"] for x in call("GET", "/sales?status=completed", token=O)[1]}
+today_ids = {x["id"] for x in call("GET", "/sales?status=completed&today=true", token=O)[1]}
+check(old_id in all_ids and old_id not in today_ids and hs["id"] in today_ids, "today=true leaves out the sale from two days ago")
+
 print("\n== Back to every branch")
 call("PUT", f"/users/{chipo['id']}/locations", {"all_locations": True}, token=O, expect=200, label="Chipo: every branch again")
 check(len(call("GET", "/locations", token=C)[1]) == 2, "Chipo now sees both branches, straight away")

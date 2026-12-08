@@ -795,6 +795,9 @@ pub async fn list_sales(
           AND ($2::VARCHAR IS NULL OR status = $2)
           AND ($3::BIGINT IS NULL OR location_id = $3)
           AND ($6::BIGINT[] IS NULL OR location_id = ANY($6))
+          AND (NOT $7 OR timezone(
+                (SELECT COALESCE(NULLIF(c.timezone, ''), 'UTC') FROM companies c WHERE c.id = $1), completed_at)::date
+              = timezone((SELECT COALESCE(NULLIF(c.timezone, ''), 'UTC') FROM companies c WHERE c.id = $1), now())::date)
         ORDER BY created_at DESC, id DESC
         LIMIT $4 OFFSET $5
         "#,
@@ -805,6 +808,7 @@ pub async fn list_sales(
     .bind(limit)
     .bind(offset)
     .bind(query.branches)
+    .bind(query.today)
     .fetch_all(db)
     .await
     .map_err(SalesError::Database)?;

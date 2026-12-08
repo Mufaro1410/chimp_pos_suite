@@ -178,8 +178,9 @@ export function createApi(http: HttpClient) {
     },
 
     sales: {
-      page: (a: PageArgs & { status?: string; locationId?: number }) =>
-        fetchPage<Sale>(http, '/sales', { status: a.status, location_id: a.locationId }, ...pg(a)),
+      /** `today`: only sales completed today, in the shop's time zone. */
+      page: (a: PageArgs & { status?: string; locationId?: number; today?: boolean }) =>
+        fetchPage<Sale>(http, '/sales', { status: a.status, location_id: a.locationId, today: a.today || undefined }, ...pg(a)),
       get: (id: number) => http.get<Sale>(`/sales/${id}`),
       create: (b: { location_id: number; customer_id?: number | null; currency_code?: string | null; exchange_rate?: Dec | null; notes?: string | null; items: SaleLineInput[] }) =>
         http.post<Sale>('/sales', b),

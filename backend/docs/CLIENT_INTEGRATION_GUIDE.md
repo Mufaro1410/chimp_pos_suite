@@ -274,3 +274,8 @@ What a user limited to some branches gets:
 A refused request answers `403` with code `LOCATION_NOT_ALLOWED`. Apps keep working without changes: the
 lists they already use are limited for them, and a till without a register picks the person's first branch.
 
+### Today's sales
+
+`GET /api/v1/sales?today=true` returns only sales completed today in the shop's time zone. The phone app
+uses it for people who can't see reports (cashiers): their Sales tab shows today's sales only.
+

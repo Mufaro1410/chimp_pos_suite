@@ -1,10 +1,13 @@
-/** The Sales tab: completed sales, newest first (voided ones drop off the list); tap one for its receipt, returns and voids. */
-import { errorMessage, formatDateTime, payLabel, type Sale } from '@chimppos/core';
+/**
+ * The Sales tab: completed sales, newest first (voided ones drop off the list); tap one for its receipt,
+ * returns and voids. People who can't see reports (cashiers) see only today's sales.
+ */
+import { P, errorMessage, formatDateTime, payLabel, type Sale } from '@chimppos/core';
 import { useInfiniteQuery } from '@tanstack/react-query';
 import { useEffect, useState, type ReactNode } from 'react';
 import { FlatList, Pressable, RefreshControl, Text, TextInput, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import { useApi, useMoneyIn, useOffline } from '../../session';
+import { useApi, useAuth, useMoneyIn, useOffline } from '../../session';
 import { Banner, Button, C, Header, s } from '../../ui';
 import { SaleDetail } from './SaleDetail';
 
@@ -16,10 +19,12 @@ export function SalesScreen({ tabs, onSettings, active }: { tabs: ReactNode; onS
   const off = useOffline();
   const [open, setOpen] = useState<number | null>(null);
   const [find, setFind] = useState('');
+  const { can } = useAuth();
+  const todayOnly = !can(P.reportsView);
   const q = useInfiniteQuery({
-    queryKey: ['sales', 'history'],
+    queryKey: ['sales', 'history', todayOnly ? 'today' : 'all'],
     initialPageParam: 0,
-    queryFn: ({ pageParam, signal }) => api.sales.page({ status: 'completed', page: pageParam, pageSize: PAGE, signal }),
+    queryFn: ({ pageParam, signal }) => api.sales.page({ status: 'completed', today: todayOnly, page: pageParam, pageSize: PAGE, signal }),
     getNextPageParam: (last, all) => (last.hasMore ? all.length : undefined),
   });
   useEffect(() => {
@@ -35,7 +40,7 @@ export function SalesScreen({ tabs, onSettings, active }: { tabs: ReactNode; onS
 
   return (
     <SafeAreaView style={s.screen} edges={['top', 'bottom']}>
-      <Header title="Sales" left={<Button small variant="ghost" title="Settings" onPress={onSettings} />} />
+      <Header title={todayOnly ? 'Today’s sales' : 'Sales'} left={<Button small variant="ghost" title="Settings" onPress={onSettings} />} />
       <View style={{ padding: 12, gap: 8, backgroundColor: C.surface, borderBottomWidth: 1, borderBottomColor: C.border }}>
         <TextInput style={s.input} placeholder="Sale number" placeholderTextColor={C.muted} accessibilityLabel="Find a sale" value={find} onChangeText={setFind} keyboardType="number-pad" />
         {!off.online && <Banner tone="warn">Offline: sales history needs a connection.</Banner>}
@@ -47,7 +52,7 @@ export function SalesScreen({ tabs, onSettings, active }: { tabs: ReactNode; onS
         refreshControl={<RefreshControl refreshing={q.isRefetching && !q.isFetchingNextPage} onRefresh={() => void q.refetch()} />}
         onEndReached={() => { if (q.hasNextPage && !q.isFetchingNextPage) void q.fetchNextPage(); }}
         onEndReachedThreshold={0.4}
-        ListEmptyComponent={<Text style={[s.muted, { padding: 16 }]}>{q.isPending ? 'Loading…' : q.isError ? errorMessage(q.error) : term ? `No sale #${term} among the recent sales.` : 'No sales yet.'}</Text>}
+        ListEmptyComponent={<Text style={[s.muted, { padding: 16 }]}>{q.isPending ? 'Loading…' : q.isError ? errorMessage(q.error) : term ? `No sale #${term} among ${todayOnly ? 'today’s' : 'the recent'} sales.` : todayOnly ? 'No sales yet today.' : 'No sales yet.'}</Text>}
         ListFooterComponent={q.hasNextPage ? <Button variant="ghost" title={q.isFetchingNextPage ? 'Loading…' : 'Show more'} onPress={() => void q.fetchNextPage()} /> : undefined}
         renderItem={({ item: x }) => {
           return (
