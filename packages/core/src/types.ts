@@ -302,6 +302,17 @@ export interface AccountBalance {
   party_id: number;
   currency_code: string;
   balance: Dec;
+  /** Customers only: money received on account that is not applied to any sale yet. */
+  unapplied_amount?: Dec;
+  /** Customers only: credit notes given on the account rather than against a sale. */
+  credit_not_on_sales?: Dec;
+}
+
+/** Result of applying money already received from a customer to their unpaid sales. */
+export interface ApplyPaymentsResult {
+  applied_amount: Dec;
+  unapplied_amount: Dec;
+  allocations: { payment_id: number; payment_number: number; sale_id: number; amount: Dec }[];
 }
 
 export interface StatementLine {

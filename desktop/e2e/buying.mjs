@@ -176,6 +176,25 @@ await step('credit note against a sale, then reverse it', async () => {
   await shot('B3-customer-account');
   await page.getByRole('button', { name: 'Close' }).click();
 });
+await step('money received but not applied: balance is right, the payment starts there, and it can be applied to sales', async () => {
+  await api(`/customers/${customerId}/payments`, { method: 'POST', token, body: { amount: '10.00', payment_method: 'other', reference: 'EFT 42', idempotency_key: crypto.randomUUID(), allocations: [] } });
+  await page.getByRole('cell', { name: 'Rudo Chikwanha' }).click();
+  await page.getByTestId('party-balance').getByText('$15.00').waitFor(T);
+  await page.getByTestId('party-unapplied').getByText('$10.00').waitFor(T);
+  await page.getByText(/is not applied to any sale yet, so the unpaid sales below add up to more/).waitFor(T);
+  await page.getByRole('button', { name: 'Receive payment' }).click();
+  if ((await page.getByLabel('Amount').inputValue()) !== '15') throw new Error('payment should start at what they owe ($15), not the unpaid sales ($25)');
+  await page.getByLabel('Payment', { exact: true }).getByRole('button', { name: 'Apply to sales' }).click();
+  await page.getByRole('heading', { name: 'Apply money received from Rudo Chikwanha' }).waitFor(T);
+  if ((await page.getByLabel('Apply to 2').inputValue()) !== '10') throw new Error('the $10 should go to the unpaid sale');
+  await page.getByRole('button', { name: /^Apply .*10\.00$/ }).click();
+  await page.getByText('$10.00 applied to Rudo Chikwanha’s sales').waitFor(T);
+  await page.getByTestId('party-balance').getByText('$15.00').waitFor(T);
+  await page.getByTestId('party-unapplied').waitFor({ state: 'detached', ...T });
+  await page.getByRole('cell', { name: '$15.00' }).first().waitFor(T);
+  await shot('B3b-applied');
+  await page.getByRole('button', { name: 'Close' }).click();
+});
 
 section('Manager');
 await step('a manager can order and receive but cannot change customer credit terms', async () => {

@@ -981,6 +981,14 @@ pub async fn customer_balance(
         party_id: customer,
         currency_code: row.try_get::<String, _>("currency")?.trim().to_owned(),
         balance: row.try_get("balance")?,
+        unapplied_amount: Some(unapplied_payments(db, company, customer).await?),
+        credit_not_on_sales: Some(
+            sqlx::query_scalar(CREDIT_NOT_ON_SALES)
+                .bind(company)
+                .bind(customer)
+                .fetch_one(db)
+                .await?,
+        ),
     })
 }
 pub async fn supplier_balance(
@@ -1006,6 +1014,8 @@ pub async fn supplier_balance(
         party_id: supplier,
         currency_code: currency.trim().to_owned(),
         balance,
+        unapplied_amount: None,
+        credit_not_on_sales: None,
     })
 }
 
@@ -1174,4 +1184,157 @@ mod tests {
         assert!(validate_method("cash", None).is_err());
         assert!(validate_method("card", Some(1)).is_err());
     }
+}
+
+/// Per payment of one customer: what is left after reversals and allocations (net of allocation reversals).
+const UNAPPLIED_BY_PAYMENT: &str = r#"SELECT p.id, p.payment_number,
+      p.amount
+      - COALESCE((SELECT SUM(r.amount) FROM customer_payment_reversals r WHERE r.company_id=p.company_id AND r.payment_id=p.id),0)
+      - COALESCE((SELECT SUM(a.amount) FROM customer_payment_allocations a WHERE a.company_id=p.company_id AND a.payment_id=p.id),0)
+      + COALESCE((SELECT SUM(x.amount) FROM customer_allocation_reversals x WHERE x.company_id=p.company_id AND x.payment_id=p.id),0) AS unapplied
+    FROM customer_payments p WHERE p.company_id=$1 AND p.customer_id=$2"#;
+
+const CREDIT_NOT_ON_SALES: &str = r#"SELECT COALESCE(SUM(n.amount
+      - COALESCE((SELECT SUM(r.amount) FROM customer_credit_note_reversals r WHERE r.company_id=n.company_id AND r.credit_note_id=n.id),0)),0)
+    FROM customer_credit_notes n WHERE n.company_id=$1 AND n.customer_id=$2 AND n.sale_id IS NULL"#;
+
+async fn unapplied_payments(
+    db: &PgPool,
+    company: Uuid,
+    customer: i64,
+) -> Result<Decimal, FinanceError> {
+    let sql =
+        format!("SELECT COALESCE(SUM(GREATEST(unapplied,0)),0) FROM ({UNAPPLIED_BY_PAYMENT}) u");
+    Ok(sqlx::query_scalar(sqlx::AssertSqlSafe(sql))
+        .bind(company)
+        .bind(customer)
+        .fetch_one(db)
+        .await?)
+}
+
+/// Applies money the customer already paid (receipts not yet applied to a sale) to unpaid sales.
+/// Each sale's amount is taken from the oldest receipts first. A receipt can be applied to a given
+/// sale only once (unique payment/sale), so a receipt already applied to that sale is skipped.
+pub async fn apply_customer_payments(
+    db: &PgPool,
+    company: Uuid,
+    actor: Uuid,
+    customer_id: i64,
+    q: ApplyPaymentsRequest,
+) -> Result<ApplyPaymentsResult, FinanceError> {
+    if q.allocations.is_empty() {
+        return Err(FinanceError::Invalid(
+            "Choose at least one sale to apply the money to",
+        ));
+    }
+    let requested: Decimal = q.allocations.iter().map(|a| a.amount).sum();
+    check_allocations(requested, &q.allocations)?;
+    let mut tx = db.begin().await?;
+    require_permission(&mut tx, company, actor, "customers.payment").await?;
+    if sqlx::query_scalar::<_, i64>(
+        "SELECT id FROM customers WHERE id=$1 AND company_id=$2 FOR UPDATE",
+    )
+    .bind(customer_id)
+    .bind(company)
+    .fetch_optional(&mut *tx)
+    .await?
+    .is_none()
+    {
+        return Err(FinanceError::NotFound);
+    }
+    sqlx::query("SELECT id FROM customer_payments WHERE company_id=$1 AND customer_id=$2 ORDER BY id FOR UPDATE").bind(company).bind(customer_id).execute(&mut *tx).await?;
+    let sql = format!(
+        "SELECT u.id, u.payment_number, u.unapplied FROM ({UNAPPLIED_BY_PAYMENT}) u JOIN customer_payments p ON p.id=u.id AND p.company_id=$1 WHERE u.unapplied>0 ORDER BY p.received_at, p.id"
+    );
+    let mut payments: Vec<(i64, i64, Decimal)> = sqlx::query_as(sqlx::AssertSqlSafe(sql))
+        .bind(company)
+        .bind(customer_id)
+        .fetch_all(&mut *tx)
+        .await?;
+    let available: Decimal = payments.iter().map(|p| p.2).sum();
+    if available != q.unapplied_amount {
+        return Err(FinanceError::Conflict(
+            "The money not yet applied for this customer has changed. Reload the account and try again.",
+        ));
+    }
+    if requested > available {
+        return Err(FinanceError::Invalid(
+            "That is more than the money not yet applied",
+        ));
+    }
+    let currency = company_currency(&mut tx, company).await?;
+    let mut sales = q
+        .allocations
+        .iter()
+        .map(|a| (a.document_id, a.amount))
+        .collect::<Vec<_>>();
+    sales.sort_by_key(|x| x.0);
+    for (sale_id, amount) in &sales {
+        let row = sqlx::query(
+            "SELECT customer_id,status FROM sales WHERE id=$1 AND company_id=$2 FOR UPDATE",
+        )
+        .bind(sale_id)
+        .bind(company)
+        .fetch_optional(&mut *tx)
+        .await?
+        .ok_or(FinanceError::NotFound)?;
+        let owner: Option<i64> = row.try_get("customer_id")?;
+        let status: String = row.try_get("status")?;
+        if owner != Some(customer_id) || status != "completed" {
+            return Err(FinanceError::Invalid(
+                "Allocation target is not a completed sale for this customer",
+            ));
+        }
+        let owed: Decimal = sqlx::query_scalar("SELECT outstanding_amount FROM customer_sale_balances WHERE company_id=$1 AND sale_id=$2")
+            .bind(company).bind(sale_id).fetch_one(&mut *tx).await?;
+        if *amount > owed {
+            return Err(FinanceError::Conflict(
+                "Allocation exceeds outstanding sale amount",
+            ));
+        }
+    }
+    let mut done = Vec::new();
+    for (sale_id, amount) in &sales {
+        let used: Vec<i64> = sqlx::query_scalar("SELECT payment_id FROM customer_payment_allocations WHERE company_id=$1 AND sale_id=$2")
+            .bind(company).bind(sale_id).fetch_all(&mut *tx).await?;
+        let mut left = *amount;
+        for p in payments.iter_mut() {
+            if left.is_zero() {
+                break;
+            }
+            if p.2 <= Decimal::ZERO || used.contains(&p.0) {
+                continue;
+            }
+            let take = left.min(p.2);
+            insert_allocations(
+                &mut tx,
+                "customer_payment_allocations",
+                company,
+                customer_id,
+                p.0,
+                &[(*sale_id, take)],
+                &currency,
+            )
+            .await?;
+            p.2 -= take;
+            left -= take;
+            done.push(AppliedAllocation {
+                payment_id: p.0,
+                payment_number: p.1,
+                sale_id: *sale_id,
+                amount: take,
+            });
+        }
+        if !left.is_zero() {
+            return Err(FinanceError::Conflict(
+                "The remaining money is from a receipt already applied to this sale once. Reverse that allocation first, or record it as a new payment.",
+            ));
+        }
+    }
+    tx.commit().await?;
+    Ok(ApplyPaymentsResult {
+        applied_amount: requested,
+        unapplied_amount: available - requested,
+        allocations: done,
+    })
 }

@@ -171,6 +171,35 @@ off what the customer still owes on that sale. Cash goes back only for the part 
 * Customer balances, the unpaid-sales list and allocation and credit-note limits all count returns.
   Existing balances are recalculated when the migration runs.
 
+## Money received but not applied to a sale
+
+A customer payment recorded without allocations (or with money left over) lowers the balance but is not
+applied to any sale, so the unpaid-sales list adds up to more than the balance. `GET /customers/{id}/account`
+returns, for customers:
+
+| Field | Meaning |
+|---|---|
+| `balance` | what the customer really owes (negative: in credit) |
+| `unapplied_amount` | payments received but not applied to a sale (after reversals) |
+| `credit_not_on_sales` | credit notes given on the account rather than against a sale |
+
+`POST /api/v1/customers/{id}/apply-payments` (`customers.payment`) applies that money later, without
+taking new money:
+
+```json
+{ "unapplied_amount": "101.10", "allocations": [{ "document_id": 812, "amount": "60.00" }, { "document_id": 815, "amount": "41.10" }] }
+```
+
+* `unapplied_amount` must be the value the client showed; if it changed meanwhile, `409 FINANCIAL_CONFLICT`
+  (reload and try again). This also stops a double click from applying twice.
+* Each sale's amount comes from the oldest payments first. A payment already applied to a sale once cannot be
+  applied to that sale again (409); use another payment or reverse that allocation first.
+* Limits: at most what each sale still owes (409) and at most `unapplied_amount` (400).
+* Answer: `{applied_amount, unapplied_amount, allocations:[{payment_id, payment_number, sale_id, amount}]}`.
+* The balance does not change; only the unpaid-sales list does.
+
+When taking a new payment, start from `balance`, not from the total of the unpaid sales.
+
 ## Stock transfers
 
 These move stock between two locations of the shop.

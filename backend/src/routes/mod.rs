@@ -22,7 +22,7 @@ use crate::{
         expenses::{create_expense, expense_summary, get_expense, list_expenses, void_expense},
         financial_operations::{
             create_supplier_invoice, customer_balance, customer_outstanding, customer_statement,
-            get_supplier_invoice, post_customer_credit_note, post_customer_payment,
+            get_supplier_invoice, post_customer_credit_note, post_customer_payment, apply_customer_payments,
             post_supplier_credit_note, post_supplier_payment, supplier_balance, supplier_invoices,
             supplier_outstanding, supplier_statement,
         },
@@ -186,6 +186,10 @@ pub fn create_routes(state: SharedState) -> Router {
         .route(
             "/api/v1/customers/{id}/payments",
             post(post_customer_payment),
+        )
+        .route(
+            "/api/v1/customers/{id}/apply-payments",
+            post(apply_customer_payments),
         )
         .route(
             "/api/v1/customers/{id}/credit-notes",

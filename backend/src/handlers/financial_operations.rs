@@ -98,6 +98,17 @@ pub async fn post_customer_payment(
         .map(|v| (StatusCode::CREATED, Json(v)))
         .map_err(error)
 }
+pub async fn apply_customer_payments(
+    State(s): State<SharedState>,
+    Extension(a): Extension<AuthUser>,
+    Path(id): Path<i64>,
+    Json(q): Json<ApplyPaymentsRequest>,
+) -> Result<Json<ApplyPaymentsResult>, (StatusCode, Json<ApiErrorResponse>)> {
+    financial_operations_service::apply_customer_payments(&s.db, a.company_id, a.user_id, id, q)
+        .await
+        .map(Json)
+        .map_err(error)
+}
 pub async fn post_customer_credit_note(
     State(s): State<SharedState>,
     Extension(a): Extension<AuthUser>,

@@ -245,7 +245,10 @@ fn required_permission(method: &Method, path: &str) -> Option<&'static str> {
         {
             Some("customers.view")
         }
-        (&Method::POST, p) if p.starts_with("/api/v1/customers/") && p.ends_with("/payments") => {
+        (&Method::POST, p)
+            if p.starts_with("/api/v1/customers/")
+                && (p.ends_with("/payments") || p.ends_with("/apply-payments")) =>
+        {
             Some("customers.payment")
         }
         (&Method::POST, p)
@@ -461,6 +464,10 @@ mod tests {
         );
         assert_eq!(
             required_permission(&Method::POST, "/api/v1/customers/4/payments"),
+            Some("customers.payment")
+        );
+        assert_eq!(
+            required_permission(&Method::POST, "/api/v1/customers/4/apply-payments"),
             Some("customers.payment")
         );
         assert_eq!(

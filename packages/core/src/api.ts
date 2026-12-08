@@ -5,7 +5,7 @@ import type {
   PushCheckReport,
   PushDevice,
   PushSendReport,
-  AccountBalance, AdjustmentType, AlertsReport, SyncBootstrap, SyncPullPage, SyncPushOperation, SyncPushResult, StockCount, StockCountLineInput, StockCountSummary, AuditEntry, CashRegister, Category, Company, Customer, DashboardReport,
+  AccountBalance, ApplyPaymentsResult, AdjustmentType, AlertsReport, SyncBootstrap, SyncPullPage, SyncPushOperation, SyncPushResult, StockCount, StockCountLineInput, StockCountSummary, AuditEntry, CashRegister, Category, Company, Customer, DashboardReport,
   Dec, Expense, Location, Page, Permission, Product, ProductInput, PurchaseOrder, Role, Sale,
   SalesSummaryReport, StatementLine, StockMovement, StockRow, Supplier, Unit, UserRow, Variant, VariantInput,
   OutstandingSale, CustomerInput, SupplierInput, PartyPaymentInput, PostingResult, PaymentDetail, SupplierInvoice,
@@ -130,6 +130,9 @@ export function createApi(http: HttpClient) {
         fetchPage<OutstandingSale>(http, `/customers/${id}/outstanding-sales`, {}, ...pg(a)),
       pay: (id: number, b: PartyPaymentInput) =>
         http.post<PostingResult>(`/customers/${id}/payments`, { ...b, idempotency_key: b.idempotency_key ?? uuid() }),
+      /** Apply money already received (`unapplied_amount` from `account`) to unpaid sales. */
+      applyPayments: (id: number, b: { unapplied_amount: Dec; allocations: { document_id: number; amount: Dec }[] }) =>
+        http.post<ApplyPaymentsResult>(`/customers/${id}/apply-payments`, b),
       creditNote: (id: number, b: { idempotency_key?: string; document_id?: number | null; amount: Dec; reason: string }) =>
         http.post<PostingResult>(`/customers/${id}/credit-notes`, { ...b, idempotency_key: b.idempotency_key ?? uuid() }),
       payment: (paymentId: number) => http.get<PaymentDetail>(`/customer-payments/${paymentId}`),

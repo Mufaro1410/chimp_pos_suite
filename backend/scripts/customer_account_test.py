@@ -148,6 +148,26 @@ check(code(js) == "SALE_HAS_CREDIT_NOTES", "…reverse the credit note first")
 walk_in = call("POST", "/sales", {"location_id": loc, "items": [{"variant_id": vid, "quantity": "1", "unit_price": "10.00"}]}, token=T, expect=201, quiet=True)[1]
 check(call("GET", f"/sales/{walk_in['id']}/account", token=T, quiet=True)[1] == {"on_account": False}, "a sale without a customer has no account")
 
+print("Money received but not applied to a sale")
+c4 = customer(f"Canteen {SUFFIX}")
+a1, a2, a3 = sale(c4, 3), sale(c4, 2), sale(c4, 4)          # $30, $20, $40 on account
+call("POST", f"/customers/{c4['id']}/payments", {"amount": "25.00", "payment_method": "other", "reference": "EFT 1", "idempotency_key": key(), "allocations": []}, token=T, expect=201, label="$25 EFT recorded without applying it")
+call("POST", f"/customers/{c4['id']}/payments", {"amount": "30.00", "payment_method": "other", "idempotency_key": key(), "allocations": [{"document_id": a1["id"], "amount": "10.00"}]}, token=T, expect=201, label="$30 with only $10 applied to the first sale")
+accnt = call("GET", f"/customers/{c4['id']}/account", token=T, quiet=True)[1]
+check(D(accnt["balance"]) == D("35") and D(accnt["unapplied_amount"]) == D("45") and D(accnt["credit_not_on_sales"]) == 0, f"owes $35, $45 not applied ({accnt})")
+check(unpaid(c4) == D("80"), "…so the unpaid sales still add up to $80")
+st, js = call("POST", f"/customers/{c4['id']}/apply-payments", {"unapplied_amount": "40.00", "allocations": [{"document_id": a2["id"], "amount": "20.00"}]}, token=T, expect=409, label="refused when the money not applied has changed since the screen loaded")
+call("POST", f"/customers/{c4['id']}/apply-payments", {"unapplied_amount": "45.00", "allocations": [{"document_id": a2["id"], "amount": "25.00"}]}, token=T, expect=409, label="refused: more than the sale still owes")
+call("POST", f"/customers/{c4['id']}/apply-payments", {"unapplied_amount": "45.00", "allocations": [{"document_id": a2["id"], "amount": "30.00"}, {"document_id": a3["id"], "amount": "20.00"}]}, token=T, expect=[400, 409], label="refused: more than the money not applied")
+st, res = call("POST", f"/customers/{c4['id']}/apply-payments", {"unapplied_amount": "45.00", "allocations": [{"document_id": a1["id"], "amount": "20.00"}, {"document_id": a2["id"], "amount": "20.00"}, {"document_id": a3["id"], "amount": "5.00"}]}, token=T, expect=200, label="apply $45 to the three sales")
+check(res and D(res["applied_amount"]) == D("45") and D(res["unapplied_amount"]) == 0, "…all of it applied")
+# sale 1: the second receipt already has a row for it, so its $20 comes from the oldest receipt (EFT 1)
+first = [x for x in (res or {}).get("allocations", []) if x["sale_id"] == a1["id"]]
+check(len(first) == 1 and D(first[0]["amount"]) == D("20"), f"…the first sale's $20 came from one receipt ({first})")
+accnt = call("GET", f"/customers/{c4['id']}/account", token=T, quiet=True)[1]
+check(D(accnt["balance"]) == D("35") and D(accnt["unapplied_amount"]) == 0 and unpaid(c4) == D("35"), "balance unchanged at $35, and now the unpaid sales add up to $35 too")
+call("POST", f"/customers/{c4['id']}/apply-payments", {"unapplied_amount": "0", "allocations": [{"document_id": a3["id"], "amount": "1.00"}]}, token=T, expect=[400, 409], label="nothing left to apply")
+
 print()
 if failures:
     print(f"FAILED ({len(failures)}):", *failures, sep="\n  - ")

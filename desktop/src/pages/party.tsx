@@ -36,9 +36,11 @@ export function PartyAccount({ kind, id, name }: { kind: PartyKind; id: number; 
   const p = perms(kind);
   const account = useQuery({ queryKey: ['party-account', kind, id], queryFn: () => party.account(id), staleTime: 0 });
   const outstanding = useQuery({ queryKey: ['party-outstanding', kind, id], queryFn: () => party.outstanding(id, { pageSize: 100 }), staleTime: 0 });
-  const [dialog, setDialog] = useState<'pay' | 'credit' | { reversePayment: number } | { reverseCredit: number; amount: string } | null>(null);
+  const [dialog, setDialog] = useState<'pay' | 'apply' | 'credit' | { reversePayment: number } | { reverseCredit: number; amount: string } | null>(null);
   const bal = account.data ? d(account.data.balance) : null;
   const owing = kind === 'customer' ? 'Owes you' : 'You owe';
+  const unapplied = d(account.data?.unapplied_amount ?? 0);
+  const looseCredit = d(account.data?.credit_not_on_sales ?? 0);
 
   return (
     <div className="stack">
@@ -46,7 +48,17 @@ export function PartyAccount({ kind, id, name }: { kind: PartyKind; id: number; 
         <div className="grid stats">
           <Stat label={bal && bal.isNegative() ? 'In credit' : owing} value={<span data-testid="party-balance">{bal ? money(bal.abs().toFixed()) : '…'}</span>} tone={bal && bal.gt(0) ? 'warn' : undefined} />
           <Stat label={`Unpaid ${docWord(kind)}s`} value={outstanding.data?.items.length ?? '…'} />
+          {unapplied.gt(0) && <Stat label="Received, not applied" value={<span data-testid="party-unapplied">{money(unapplied.toFixed())}</span>} />}
         </div>
+      )}
+      {unapplied.gt(0) && (
+        <Alert tone="info">
+          {money(unapplied.toFixed())} received from {name} is not applied to any sale yet, so the unpaid sales below add up to more than they owe.
+          {can(p.pay) && (outstanding.data?.items.length ?? 0) > 0 && <> <Button small onClick={() => setDialog('apply')}>Apply to sales</Button></>}
+        </Alert>
+      )}
+      {looseCredit.gt(0) && (
+        <Alert tone="info">{money(looseCredit.toFixed())} of credit notes were given on the account rather than against a sale. They reduce what {name} owes but are not shown against the sales below.</Alert>
       )}
       <div className="row wrap">
         {can(p.pay) && <Button variant="primary" onClick={() => setDialog('pay')}>{kind === 'customer' ? 'Receive payment' : 'Pay supplier'}</Button>}
@@ -66,7 +78,8 @@ export function PartyAccount({ kind, id, name }: { kind: PartyKind; id: number; 
       </div>
       <Statement kind={kind} id={id} onReversePayment={can(p.pay) ? (pid) => setDialog({ reversePayment: pid }) : undefined}
         onReverseCredit={can(p.credit) ? (cid, amt) => setDialog({ reverseCredit: cid, amount: amt }) : undefined} />
-      {dialog === 'pay' && <PaymentDialog kind={kind} id={id} name={name} outstanding={outstanding.data?.items ?? []} onClose={() => setDialog(null)} />}
+      {dialog === 'pay' && <PaymentDialog kind={kind} id={id} name={name} owes={account.data?.balance} unapplied={unapplied.toFixed()} outstanding={outstanding.data?.items ?? []} onClose={() => setDialog(null)} onApply={() => setDialog('apply')} />}
+      {dialog === 'apply' && <ApplyDialog id={id} name={name} unapplied={unapplied.toFixed()} outstanding={outstanding.data?.items ?? []} onClose={() => setDialog(null)} />}
       {dialog === 'credit' && <CreditNoteDialog kind={kind} id={id} name={name} outstanding={outstanding.data?.items ?? []} onClose={() => setDialog(null)} />}
       {dialog && typeof dialog === 'object' && 'reversePayment' in dialog && <ReversePaymentDialog kind={kind} paymentId={dialog.reversePayment} onClose={() => setDialog(null)} />}
       {dialog && typeof dialog === 'object' && 'reverseCredit' in dialog && <ReverseCreditDialog kind={kind} noteId={dialog.reverseCredit} initial={dialog.amount} onClose={() => setDialog(null)} />}
@@ -132,13 +145,62 @@ function autoAllocate(amount: string, docs: OutstandingSale[]): Record<number, s
   return out;
 }
 
-function PaymentDialog({ kind, id, name, outstanding, onClose }: { kind: PartyKind; id: number; name: string; outstanding: OutstandingSale[]; onClose: () => void }) {
+/** Money already received from a customer, applied to their unpaid sales (oldest first by default). */
+function ApplyDialog({ id, name, unapplied, outstanding, onClose }: { id: number; name: string; unapplied: string; outstanding: OutstandingSale[]; onClose: () => void }) {
+  const api = useApi();
+  const toast = useToast();
+  const money = useMoney();
+  const invalidate = usePartyInvalidate();
+  const owed = outstanding.reduce((a, o) => a.plus(d(o.outstanding_amount)), d(0));
+  const start = d(unapplied).lt(owed) ? d(unapplied) : owed;
+  const [alloc, setAlloc] = useState<Record<number, string>>(() => autoAllocate(start.toFixed(), outstanding));
+  const [error, setError] = useState<string | null>(null);
+  const allocated = Object.values(alloc).reduce((a, v) => a.plus(isDecimalString(v) ? d(v) : 0), d(0));
+  const m = useMutation({
+    mutationFn: () => api.customers.applyPayments(id, {
+      unapplied_amount: unapplied,
+      allocations: Object.entries(alloc).filter(([, v]) => v && d(v).gt(0)).map(([doc, v]) => ({ document_id: Number(doc), amount: d(v).toFixed() })),
+    }),
+    onSuccess: (r) => { toast.success(`${money(r.applied_amount)} applied to ${name}’s sales`); invalidate(); onClose(); },
+    onError: (e) => { setError(errorMessage(e)); invalidate(); },
+  });
+  function submit() {
+    setError(null);
+    for (const o of outstanding) {
+      const v = alloc[o.id];
+      if (v && (!isDecimalString(v) || d(v).gt(d(o.outstanding_amount)))) return setError(`At most ${money(o.outstanding_amount)} can go to sale ${o.document_number}.`);
+    }
+    if (allocated.lte(0)) return setError('Enter how much goes to each sale.');
+    if (allocated.gt(d(unapplied))) return setError(`Only ${money(unapplied)} is not applied yet.`);
+    m.mutate();
+  }
+  return (
+    <Modal title={`Apply money received from ${name}`} onClose={onClose} wide
+      footer={<><Button onClick={onClose}>Cancel</Button><Button variant="primary" loading={m.isPending} onClick={submit}>Apply {money(allocated.toFixed())}</Button></>}>
+      <div className="stack" aria-label="Apply payments">
+        {error && <Alert>{error}</Alert>}
+        <div className="muted">{money(unapplied)} was received earlier but not applied to a sale. No new money is taken: this only records which sales it paid. The oldest sales come first; change the amounts if the customer said otherwise.</div>
+        <DataTable caption="Apply to" rows={outstanding} rowKey={(o) => o.id} columns={[
+          { key: 'n', header: 'Sale', render: (o) => o.document_number },
+          { key: 'd', header: 'Date', render: (o) => fmtDate(o.document_date) },
+          { key: 'o', header: 'Outstanding', align: 'right', render: (o) => money(o.outstanding_amount) },
+          { key: 'a', header: 'Apply', render: (o) => <input className="input money-input" aria-label={`Apply to ${o.document_number}`} inputMode="decimal" value={alloc[o.id] ?? ''} onChange={(e) => setAlloc({ ...alloc, [o.id]: e.target.value })} /> },
+        ]} />
+        <div className="muted">Applying {money(allocated.toFixed())}{d(unapplied).gt(allocated) ? `; ${money(d(unapplied).minus(allocated).toFixed())} stays on the account as credit` : ''}.</div>
+      </div>
+    </Modal>
+  );
+}
+
+function PaymentDialog({ kind, id, name, owes, unapplied, outstanding, onClose, onApply }: { kind: PartyKind; id: number; name: string; owes?: string; unapplied: string; outstanding: OutstandingSale[]; onClose: () => void; onApply: () => void }) {
   const party = useParty(kind);
   const toast = useToast();
   const money = useMoney();
   const invalidate = usePartyInvalidate();
   const session = useCashSession();
-  const total = outstanding.reduce((a, o) => a.plus(d(o.outstanding_amount)), d(0));
+  const unpaidTotal = outstanding.reduce((a, o) => a.plus(d(o.outstanding_amount)), d(0));
+  // Start at what they really owe: the unpaid sales can add up to more when earlier money is not applied.
+  const total = owes !== undefined && d(owes).lt(unpaidTotal) ? (d(owes).gt(0) ? d(owes) : d(0)) : unpaidTotal;
   const [amount, setAmount] = useState(total.gt(0) ? total.toFixed() : '');
   const [picked, setMethod] = useState<PaymentMethod | null>(null);
   const method: PaymentMethod = picked ?? (session ? 'cash' : 'other');
@@ -173,6 +235,12 @@ function PaymentDialog({ kind, id, name, outstanding, onClose }: { kind: PartyKi
       footer={<><Button onClick={onClose}>Cancel</Button><Button variant="primary" loading={m.isPending} onClick={submit}>Record payment</Button></>}>
       <div className="stack" aria-label="Payment">
         {error && <Alert>{error}</Alert>}
+        {d(unapplied).gt(0) && (
+          <Alert tone="info">
+            {money(unapplied)} received from {name} earlier is not applied to any sale yet. If that money was for these sales, apply it instead of taking a new payment.
+            {' '}<Button small onClick={onApply}>Apply to sales</Button>
+          </Alert>
+        )}
         <div className="form-grid">
           <TextField label="Amount" inputMode="decimal" value={amount} onChange={(e) => { setAmount(e.target.value); setAlloc(autoAllocate(e.target.value, outstanding)); }} />
           <SelectField label="Method" value={method} onChange={(e) => setMethod(e.target.value as PaymentMethod)}>

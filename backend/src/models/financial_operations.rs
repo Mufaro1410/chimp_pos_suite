@@ -90,6 +90,36 @@ pub struct AccountBalance {
     pub party_id: i64,
     pub currency_code: String,
     pub balance: Decimal,
+    /// Customers only: money received on account that is not applied to any sale.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub unapplied_amount: Option<Decimal>,
+    /// Customers only: credit notes given on the account rather than against a sale.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub credit_not_on_sales: Option<Decimal>,
+}
+
+/// Apply money already received from a customer to their unpaid sales.
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ApplyPaymentsRequest {
+    /// The `unapplied_amount` the client showed; if it has changed meanwhile the request is refused.
+    pub unapplied_amount: Decimal,
+    pub allocations: Vec<AllocationInput>,
+}
+
+#[derive(Debug, Serialize)]
+pub struct AppliedAllocation {
+    pub payment_id: i64,
+    pub payment_number: i64,
+    pub sale_id: i64,
+    pub amount: Decimal,
+}
+
+#[derive(Debug, Serialize)]
+pub struct ApplyPaymentsResult {
+    pub applied_amount: Decimal,
+    pub unapplied_amount: Decimal,
+    pub allocations: Vec<AppliedAllocation>,
 }
 
 #[derive(Debug, Serialize, sqlx::FromRow)]
