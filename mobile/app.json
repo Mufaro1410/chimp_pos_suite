@@ -3,7 +3,7 @@
     "name": "Chimp-POS-Ultra",
     "slug": "chimp-pos-ultra",
     "owner": "mufaro1410",
-    "version": "0.16.0",
+    "version": "0.17.1",
     "scheme": "chimppos",
     "orientation": "default",
     "icon": "./assets/icon.png",

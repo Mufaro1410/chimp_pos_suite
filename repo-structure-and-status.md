@@ -5,15 +5,15 @@ One git repo with separate apps. The backend's history (from its first commit to
 ```
 chimppos/
 ├── backend/        Rust · Axum · SQLx · PostgreSQL (standalone Cargo project)
-├── desktop/        React 18 · TypeScript · Tauri (npm workspace member, package @chimppos/desktop, v0.19.0)
-├── mobile/         Expo SDK 58 · React Native 0.88 · React 19 (separate npm project, @chimppos/mobile 0.17.0)
+├── desktop/        React 18 · TypeScript · Tauri (npm workspace member, package @chimppos/desktop, v0.19.1)
+├── mobile/         Expo SDK 58 · React Native 0.88 · React 19 (separate npm project, @chimppos/mobile 0.17.2)
 ├── packages/core/  shared TS: API client, sessions/refresh tokens (optional offline resume), typed endpoints
 │                   (incl. sync bootstrap/pull/push), money maths, VAT maths, receipt descriptions (sale,
 │                   offline, credit note, Z), ESC/POS encoder (escpos namespace, moved from desktop in v0.12.0),
 │                   payment labels, error messages, connect codes
 ├── scripts/setup_local_db.sh   creates role shop_backend_user / db chimp_pos_dev
 ├── scripts/seed-demo.mjs       demo shop with a month of trading in USD and ZiG (npm run seed:demo)
-├── web/            the web app (v0.19.0): desktop/src built for the browser (web/vite.config.ts merges desktop's config, root ../desktop, VITE_TARGET=web), served by the backend from WEB_DIR
+├── web/            the web app (v0.19.1): desktop/src built for the browser (web/vite.config.ts merges desktop's config, root ../desktop, VITE_TARGET=web), served by the backend from WEB_DIR
 └── Dockerfile      server + web app in one image (context = repo root; .dockerignore excludes .env, mobile, src-tauri)
 ```
 
@@ -44,6 +44,10 @@ chimppos/
   - Fiscal device per branch (v0.18.0, patch chimppos-fiscal-per-branch), asked for on 8 Dec after asking whether a multi-branch business should be one company (answer: one company, branches = locations).
 - To-do list doc (Claude Docs): https://claude.ai/artifact/3GRkgvnrYJ5LrW4auBaXz1 — keep it updated as items finish.
   - Staff per branch (v0.19.0, patch chimppos-staff-per-branch; phone 0.17.0), 8 Dec.
+  - Phone: cashiers (no reports.view) see only today's sales; GET /sales?today=true (shop time zone) — patch chimppos-cashier-today, phone 0.17.1, 8 Dec.
+  - 8 Dec: user reported the desktop/web sidebar no longer scrolls on its own and the menu button pushes the page aside (the pre-v0.14 symptoms). styles.css and layout/Shell.tsx have not changed since v0.15.0 here and the run.mjs layout checks pass, so their copy likely lacks v0.14's layout changes (the v0.14 patch got tangled with the app.json stash). Sent them the two current files to copy in.
+  - 8 Dec: user asked what the apps poll; listed (engine 15 s tick: pull 5 feeds + tax rates every 60 s, /health otherwise; phone till open-shift 60 s; currencies 5 min; Overview 9 queries every 5 min while shown; shift summary 30 s; desktop dashboard 60 s, fiscal 15 s, cash summary 30 s; token refresh ~48 min). User chose (8 Dec 12:52): catalogue 5 min, health 1 min, offline sales 1 min, idle phone ≤ ~50 req/h, fiscal page 2 min, cash shift totals 3 min, page data 45 s, plus pause in background and shift check only on Sell. Done in v0.19.1 / phone 0.17.2 (patch chimppos-fewer-requests): packages/core/src/timing.ts TIMING (overridable via globalThis.__CHIMPPOS_TIMING__, which the desktop harness and mobile e2e set to the old fast pace); POST /sync/pull (several feeds + tax_rates in one request; engine uses api.sync.pullMany); engine health only after serverCheckWhenIdle (2 min) without contact (every round while offline), lastContact updated by markOnline and real engine requests; engine.pause()/resume(); phone AppState → engine pause/resume and React Query focusManager; useTill({watchShift}) only from TillScreen when the Sell tab shows. core tests/engine-timing.test.ts.
+  - Layout report: the user's repo HAS the v0.14 commit (64556fe) and the CSS line, so it's not a missing patch. Asked what they run (Tauri on Linux = WebKitGTK, which I can't test here: Playwright WebKit download is blocked) and window width; the wide-window button intentionally pushes the page.
 - Next: two-step sign-in (TOTP; explained to the user: owners/admins required on hosted, managers suggested, cashiers optional; backup codes; operator CLI to switch off). Later AWS Terraform; billing for shops.
 - Discussed, not scheduled: moving pure calculations (money, VAT, receipts, ESC/POS) into a shared Rust crate (WASM for desktop/web, uniffi for phone; costs Expo Go). Cheaper first step offered: backend-generated test vectors checked by core tests.
 
