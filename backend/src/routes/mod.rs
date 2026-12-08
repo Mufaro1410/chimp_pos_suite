@@ -318,6 +318,7 @@ pub fn create_routes(state: SharedState) -> Router {
             post(refund_return),
         )
         .route("/api/v1/sales/{id}/refunds", get(list_refunds))
+        .route("/api/v1/sales/{id}/account", get(crate::handlers::sales_returns::sale_account))
         .route("/api/v1/sales/{id}/void", get(get_void).post(void_sale))
         .route_layer(axum::middleware::from_fn_with_state(
             state.clone(),

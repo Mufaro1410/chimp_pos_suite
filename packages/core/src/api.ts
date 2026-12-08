@@ -11,7 +11,7 @@ import type {
   OutstandingSale, CustomerInput, SupplierInput, PartyPaymentInput, PostingResult, PaymentDetail, SupplierInvoice,
   SupplierInvoiceInput, PurchaseOrderInput, GoodsReceipt, SaleLineInput, SalePaymentInput, ItemCondition,
   SaleReturn, SaleRefund, SaleVoid, PaymentMethod, ExpenseInput, ExpenseSummary, CashSession, CashSessionSummary, CurrencyAmount, CurrencySettings, ExchangeRate, StockTransfer, StockTransferSummary, TransferStatus,
-  CashMovement, CashMovementType, ReportData, ReportQuery, ShopInput, SyncOperation, TaxSettings, TaxRate,
+  CashMovement, CashMovementType, ReportData, ReportQuery, ShopInput, SyncOperation, TaxSettings, TaxRate, SaleAccount,
   FiscalStatus, FiscalDaySummary, FiscalDayReport, FiscalReceiptRow, FiscalDocument,
 } from './types';
 
@@ -197,6 +197,8 @@ export function createApi(http: HttpClient) {
       refundReturn: (returnId: number, b: { idempotency_key: string; payment_method: PaymentMethod; amount: Dec; register_id?: number | null; reference?: string | null; notes?: string | null }) =>
         http.post<SaleRefund>(`/sales/returns/${returnId}/refunds`, b),
       refunds: (id: number) => http.get<SaleRefund[]>(`/sales/${id}/refunds`),
+      /** For a sale with a customer: what it still owes and how much money may be refunded now. */
+      account: (id: number) => http.get<SaleAccount>(`/sales/${id}/account`),
       getVoid: (id: number) => http.get<SaleVoid>(`/sales/${id}/void`),
       void: (id: number, b: { idempotency_key: string; reason: string; notes?: string | null; register_id?: number | null; refunds: { payment_method: PaymentMethod; amount: Dec; reference?: string | null }[] }) =>
         http.post<SaleVoid>(`/sales/${id}/void`, b),

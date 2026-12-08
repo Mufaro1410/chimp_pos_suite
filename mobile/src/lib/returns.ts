@@ -1,5 +1,5 @@
 /** Returns, refunds and voids on the phone, as plain functions (tested apart from the screens). */
-import { d, formatQty, isDecimalString, type ItemCondition, type Sale, type SaleRefund, type SaleReturn } from '@chimppos/core';
+import { d, formatQty, isDecimalString, type ItemCondition, type Sale, type SaleAccount, type SaleRefund, type SaleReturn } from '@chimppos/core';
 
 export const CONDITIONS: { id: ItemCondition; title: string }[] = [
   { id: 'resellable', title: 'Back on the shelf' },
@@ -35,19 +35,21 @@ export function returnProblem(sale: Sale, returned: Record<number, string>, qty:
   return null;
 }
 
-/** What is still owed back for a return, after refunds already paid. */
-export function refundDue(ret: SaleReturn, refunds: SaleRefund[]): string {
+/**
+ * What is still owed back for a return, after refunds already paid. For a sale on a customer's
+ * account the return first comes off what they owe, so at most `account.money_due` is paid back.
+ */
+export function refundDue(ret: SaleReturn, refunds: SaleRefund[], account?: SaleAccount | null): string {
   const value = ret.items.reduce((a, i) => a.plus(d(i.refundable_amount)), d(0));
   const paid = refunds.filter((r) => r.return_id === ret.id).reduce((a, r) => a.plus(d(r.amount)), d(0));
-  const due = value.minus(paid);
+  let due = value.minus(paid);
+  if (account?.on_account && due.gt(d(account.money_due))) due = d(account.money_due);
   return (due.gt(0) ? due : d(0)).toDecimalPlaces(2).toFixed(2);
 }
 
-/** A sale can be voided whole while nothing came back, and when it was paid in full (not on account). */
+/** A sale can be voided whole while nothing came back. Money goes back for what was paid at the till; any part on the customer's account is cancelled. */
 export function canVoid(sale: Sale, hasReturns: boolean, voided: boolean): { ok: boolean; why?: string } {
   if (sale.status !== 'completed' || voided) return { ok: false, why: 'Only completed sales can be voided.' };
   if (hasReturns) return { ok: false, why: 'Items from this sale were already returned: use Return items for the rest.' };
-  const paid = sale.payments.reduce((a, p) => a.plus(d(p.amount)), d(0));
-  if (paid.lt(d(sale.total_amount))) return { ok: false, why: 'Part of this sale is on the customer’s account: void it on the desktop app.' };
   return { ok: true };
 }

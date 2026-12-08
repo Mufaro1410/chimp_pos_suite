@@ -145,6 +145,32 @@ See `CURRENCIES.md`. In short:
 
 Payments and refunds are in the sale's currency. Sales on account are only in the shop's own currency.
 
+## Returns on sales with a customer (on account)
+
+From migration `20261208150000_returns_on_customer_accounts`, a return on a sale with a customer first comes
+off what the customer still owes on that sale. Cash goes back only for the part that was actually paid.
+
+`GET /api/v1/sales/{id}/account` (`sales.view`) tells a client what to do after a return:
+
+| Field | Meaning |
+|---|---|
+| `on_account` | `false` for walk-in sales (no other fields); refund as before |
+| `total_amount` | the sale total |
+| `returned_amount` | value of goods returned so far |
+| `paid_amount` | paid at the till, less refunds, plus customer payments allocated to this sale |
+| `credited_amount` | credit notes applied to this sale |
+| `outstanding_amount` | still owed on the sale (negative when the shop owes the customer) |
+| `money_due` | the most that may be refunded now: `max(0, −outstanding_amount)` |
+
+* `POST /sales/returns/{return_id}/refunds` refuses more than `money_due` with `409 REFUND_NOT_DUE`. When
+  `money_due` is 0, record the return and show "taken off the customer's account" instead of a refund screen.
+* Voiding a sale with a customer refunds only what was paid at the till; the account part is cancelled.
+  A sale with no till payments is voided with an empty `refunds` list. A sale with credit notes cannot be voided
+  (`409 SALE_HAS_CREDIT_NOTES`): reverse the credit notes first.
+* The customer statement shows `sale_return` (minus) and `sale_refund` (plus) lines.
+* Customer balances, the unpaid-sales list and allocation and credit-note limits all count returns.
+  Existing balances are recalculated when the migration runs.
+
 ## Stock transfers
 
 These move stock between two locations of the shop.

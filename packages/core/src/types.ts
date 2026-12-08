@@ -1026,6 +1026,14 @@ export interface FiscalDayInfo {
 }
 
 /** One branch's fiscal device. */
+/**
+ * A sale with a customer: what it still owes, and how much money a refund may pay back. A return on
+ * such a sale first comes off what is owed; money goes back only for what was paid beyond that.
+ */
+export type SaleAccount =
+  | { on_account: false }
+  | { on_account: true; total_amount: Dec; returned_amount: Dec; paid_amount: Dec; credited_amount: Dec; outstanding_amount: Dec; money_due: Dec };
+
 export interface FiscalDeviceStatus {
   location_id: number;
   simulation: boolean;

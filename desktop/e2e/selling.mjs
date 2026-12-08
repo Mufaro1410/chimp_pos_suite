@@ -174,11 +174,19 @@ await step('void a card sale: status becomes voided', async () => {
   await page.getByRole('dialog').getByText('Voided', { exact: true }).waitFor(T);
   await page.getByRole('button', { name: 'Close' }).last().click();
 });
-await step('a sale partly on account cannot be voided', async () => {
+await step('a return on a sale partly on account comes off what the customer owes, not out of the till', async () => {
+  // sale #3: 2 × $4.50 = $9.00, $4.00 paid in cash, $5.00 on Tendai's account
   await page.getByRole('cell', { name: '#3', exact: true }).click();
-  await page.getByRole('button', { name: 'Void sale' }).click();
-  await page.getByText(/went on the customer’s account/).waitFor(T);
-  await page.getByRole('button', { name: 'Keep the sale' }).click();
+  await page.getByRole('button', { name: 'Return items' }).click();
+  await page.getByLabel('Return quantity of Mazoe Orange').first().fill('1');
+  await page.getByLabel('Reason').fill('Too sweet');
+  await page.getByRole('button', { name: 'Record return' }).click();
+  await page.getByText(/Return recorded: US\$4\.50 came off .*account/).waitFor(T);
+  await page.getByRole('dialog').getByText('Still owed on this sale').waitFor(T);
+  await page.getByRole('dialog').getByText('Off the account').waitFor(T);
+  if (await page.getByRole('heading', { name: 'Refund the customer' }).count()) throw new Error('offered a money refund');
+  const acct = await api(`/customers/${customer.id}/account`, { token });
+  if (acct.balance !== '0.5000') throw new Error(`customer balance ${acct.balance}`);
   await page.getByRole('button', { name: 'Close' }).last().click();
 });
 

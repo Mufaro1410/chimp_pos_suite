@@ -32,10 +32,16 @@ describe('returns', () => {
     expect(refundDue(ret, [{ return_id: 3, amount: '0.60' } as SaleRefund])).toBe('0.50');
     expect(refundDue(ret, [{ return_id: 3, amount: '1.10' } as SaleRefund, { return_id: 9, amount: '5' } as SaleRefund])).toBe('0.00');
   });
-  it('voids only whole, fully paid sales with nothing returned', () => {
+  it('on a customer account, the return comes off what is owed before any money goes back', () => {
+    const owes = { on_account: true, total_amount: '10', returned_amount: '1.10', paid_amount: '0', credited_amount: '0', outstanding_amount: '8.90', money_due: '0' } as const;
+    expect(refundDue(ret, [], owes)).toBe('0.00');
+    expect(refundDue(ret, [], { ...owes, outstanding_amount: '0', money_due: '0.40' })).toBe('0.40');
+    expect(refundDue(ret, [], { on_account: false })).toBe('1.10');
+  });
+  it('voids only whole sales with nothing returned (also when part was on account)', () => {
     expect(canVoid(sale, false, false).ok).toBe(true);
     expect(canVoid(sale, true, false).why).toMatch(/already returned/);
     expect(canVoid(sale, false, true).ok).toBe(false);
-    expect(canVoid({ ...sale, payments: [] } as unknown as Sale, false, false).why).toMatch(/account/);
+    expect(canVoid({ ...sale, payments: [] } as unknown as Sale, false, false).ok).toBe(true);
   });
 });

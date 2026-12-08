@@ -18,7 +18,7 @@ import { useSaleReceipt } from '../../lib/useReceipt';
 import { useApi, useAuth, useMoneyIn } from '../../session';
 import { Banner, Button, Card, Field, Header, Loading, s } from '../../ui';
 
-const AFTER = ['sales', 'sale-returns', 'sale-refunds', 'sale-void', 'sale-fiscal', 'stock', 'movements', 'dashboard', 'session-summary', 'report', 'alerts', 'customer-account'];
+const AFTER = ['sales', 'sale-returns', 'sale-refunds', 'sale-account', 'sale-void', 'sale-fiscal', 'stock', 'movements', 'dashboard', 'session-summary', 'report', 'alerts', 'customer-account'];
 
 export function SaleDetail({ id, onBack }: { id: number; onBack: () => void }) {
   const api = useApi();
@@ -32,6 +32,8 @@ export function SaleDetail({ id, onBack }: { id: number; onBack: () => void }) {
   const done = !!x && x.status !== 'draft';
   const returns = useQuery({ queryKey: ['sale-returns', id], enabled: done, queryFn: () => api.sales.returns(id) });
   const refunds = useQuery({ queryKey: ['sale-refunds', id], enabled: done, queryFn: () => api.sales.refunds(id) });
+  // a sale with a customer: a return comes off what they owe before any money goes back
+  const account = useQuery({ queryKey: ['sale-account', id], enabled: done && !!x?.customer_id, queryFn: () => api.sales.account(id) });
   const voided = useQuery({
     queryKey: ['sale-void', id], enabled: done,
     queryFn: async () => { try { return await api.sales.getVoid(id); } catch { return null; } },
@@ -47,10 +49,19 @@ export function SaleDetail({ id, onBack }: { id: number; onBack: () => void }) {
   const hasReturns = (returns.data?.length ?? 0) > 0 || (refunds.data?.length ?? 0) > 0;
   const voidable = canVoid(x, hasReturns, !!voided.data);
 
-  if (view === 'return') return <ReturnItems sale={x} returned={returned} onBack={() => setView('sale')} onReturned={(r) => setView({ refund: r })} />;
+  if (view === 'return') {
+    return <ReturnItems sale={x} returned={returned} onBack={() => setView('sale')} onReturned={(r) => {
+      if (!x.customer_id) return setView({ refund: r });
+      // on a customer's account: see whether any money is due back at all
+      void api.sales.account(x.id).then((acc) => {
+        if (d(refundDue(r, [], acc)).gt(0)) setView({ refund: r });
+        else { setNotice('Return recorded: the value came off the customer’s account, so no money is due back.'); setView('sale'); }
+      }).catch(() => setView({ refund: r }));
+    }} />;
+  }
   if (view === 'void') return <VoidSale sale={x} onBack={() => setView('sale')} onVoided={() => { setNotice(`Sale #${x.sale_number} voided: the items are back in stock.`); setView('sale'); }} />;
   if (typeof view === 'object') {
-    return <Refund sale={x} ret={view.refund} due={refundDue(view.refund, refunds.data ?? [])} onBack={() => setView('sale')} onDone={(m) => { setNotice(m); setView('sale'); }} />;
+    return <Refund sale={x} ret={view.refund} due={refundDue(view.refund, refunds.data ?? [], account.data)} onBack={() => setView('sale')} onDone={(m) => { setNotice(m); setView('sale'); }} />;
   }
 
   return (
@@ -74,13 +85,13 @@ export function SaleDetail({ id, onBack }: { id: number; onBack: () => void }) {
           <Card>
             <Text style={s.h2}>Returned</Text>
             {(returns.data ?? []).map((r) => {
-              const due = refundDue(r, refunds.data ?? []);
+              const due = refundDue(r, refunds.data ?? [], account.data);
               return (
                 <View key={r.id} style={{ gap: 4 }} testID="sale-return">
                   <Text style={s.text}>{r.items.map((i) => `${formatQty(i.quantity)} × ${i.product_name}`).join(', ')}</Text>
                   <Text style={s.muted}>{formatDateTime(r.created_at)} · {r.reason}</Text>
                   {d(due).gt(0) ? (can(P.salesRefund) && <Button small title={`Refund ${money(due)}`} onPress={() => setView({ refund: r })} />)
-                    : <Text style={[s.muted]}>Refunded</Text>}
+                    : <Text style={[s.muted]}>{account.data?.on_account && d(account.data.money_due).lte(0) ? 'Taken off the customer’s account' : 'Refunded'}</Text>}
                 </View>
               );
             })}
@@ -207,6 +218,7 @@ function VoidSale({ sale, onBack, onVoided }: { sale: Sale; onBack: () => void; 
   const [error, setError] = useState<string | null>(null);
   const [key] = useState(uuid);
   const hasCash = sale.payments.some((p) => p.payment_method === 'cash');
+  const onAccount = d(sale.total_amount).minus(sale.payments.reduce((a, p) => a.plus(d(p.amount)), d(0)));
   const m = useMutation({
     mutationFn: () => api.sales.void(sale.id, {
       idempotency_key: key, reason: reason.trim(), register_id: hasCash ? till.register?.id ?? null : null,
@@ -219,12 +231,13 @@ function VoidSale({ sale, onBack, onVoided }: { sale: Sale; onBack: () => void; 
     <SafeAreaView style={s.screen} edges={['top', 'bottom']}>
       <Header title={`Void sale #${sale.sale_number}`} left={<Button small variant="ghost" title="Back" disabled={m.isPending} onPress={onBack} />} />
       <ScrollView contentContainerStyle={s.pad} keyboardShouldPersistTaps="handled">
-        <Text style={s.text}>Voiding cancels the whole sale, puts the items back into stock, and refunds:</Text>
+        <Text style={s.text}>Voiding cancels the whole sale and puts the items back into stock.{sale.payments.length ? ' It refunds:' : ''}</Text>
         {sale.payments.map((p) => <Text key={p.id} style={s.text}>• {payLabel(p.payment_method)} {money(p.amount)}</Text>)}
+        {onAccount.gt(0) && <Text style={s.text}>• {money(onAccount.toFixed())} on the customer’s account is cancelled</Text>}
         {error && <Banner tone="danger">{error}</Banner>}
         {hasCash && !till.cashOpen && <Banner tone="warn">The cash goes back from this phone’s register, and its shift is not open.</Banner>}
         <Field label="Reason" value={reason} onChangeText={setReason} placeholder="e.g. Rung up twice by mistake" />
-        <Button variant="danger" title="Void and refund" loading={m.isPending} onPress={() => {
+        <Button variant="danger" title={sale.payments.length ? 'Void and refund' : 'Void'} loading={m.isPending} onPress={() => {
           if (!reason.trim()) return setError('Give a reason for voiding.');
           if (hasCash && !till.cashOpen) return setError('Open the shift on this phone’s register to give the cash back.');
           setError(null);

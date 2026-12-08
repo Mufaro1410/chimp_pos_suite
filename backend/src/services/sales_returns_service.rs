@@ -19,6 +19,11 @@ pub enum SalesReturnsError {
     SaleHasReturns,
     ReturnQuantityExceeded,
     RefundExceedsEligibleAmount,
+    /// The sale was (partly) on the customer's account: the return reduced what they owe, and no
+    /// more than this much money is due back.
+    RefundNotDue(Decimal),
+    /// Credit notes were posted against the sale; they must be reversed before it can be voided.
+    SaleHasCreditNotes,
     DecimalQuantityNotAllowed,
     IdempotencyConflict,
     PermissionDenied,
@@ -785,6 +790,23 @@ pub async fn refund_return(
         return Err(SalesReturnsError::RefundExceedsEligibleAmount);
     }
 
+    // A sale with a customer: the return first comes off what they still owe on it; money goes back
+    // only for what they paid beyond the goods they kept (outstanding below zero).
+    let owed: Option<Decimal> = sqlx::query_scalar(
+        "SELECT outstanding_amount FROM customer_sale_balances WHERE company_id=$1 AND sale_id=$2",
+    )
+    .bind(company_id)
+    .bind(sale_id)
+    .fetch_optional(&mut *tx)
+    .await
+    .map_err(SalesReturnsError::Database)?;
+    if let Some(owed) = owed {
+        let money_due = (-owed).max(Decimal::ZERO);
+        if request.amount > money_due {
+            return Err(SalesReturnsError::RefundNotDue(money_due));
+        }
+    }
+
     let id: i64 = sqlx::query_scalar(
         r#"
         INSERT INTO sale_refunds (
@@ -837,7 +859,8 @@ pub async fn void_sale(
     request: VoidSaleRequest,
 ) -> Result<IdempotentOutcome<SaleVoid>, SalesReturnsError> {
     let reason = request.reason.trim().to_string();
-    if reason.is_empty() || reason.len() > 1000 || request.refunds.is_empty() {
+    // (no refunds at all is fine for a sale made entirely on a customer's account)
+    if reason.is_empty() || reason.len() > 1000 {
         return Err(SalesReturnsError::InvalidRequest);
     }
 
@@ -926,7 +949,22 @@ pub async fn void_sale(
         return Err(SalesReturnsError::SaleNotCompleted);
     }
 
-    if total_refunds != sale_total {
+    // Money goes back only for what was paid at the till; the part on the customer's account is
+    // simply cancelled (account receipts already allocated to it stay on the account as credit).
+    let on_account: Option<(Decimal, Decimal)> = sqlx::query_as(
+        "SELECT paid_at_sale, credited_amount FROM customer_sale_balances WHERE company_id=$1 AND sale_id=$2",
+    )
+    .bind(company_id)
+    .bind(sale_id)
+    .fetch_optional(&mut *tx)
+    .await
+    .map_err(SalesReturnsError::Database)?;
+    let due = match on_account {
+        Some((_, credited)) if credited > Decimal::ZERO => return Err(SalesReturnsError::SaleHasCreditNotes),
+        Some((paid, _)) => paid,
+        None => sale_total,
+    };
+    if total_refunds != due {
         return Err(SalesReturnsError::InvalidPayment);
     }
 

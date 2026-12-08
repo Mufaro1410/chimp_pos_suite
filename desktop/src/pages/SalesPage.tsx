@@ -57,7 +57,7 @@ export function SalesPage() {
 
 function useSaleInvalidate() {
   const qc = useQueryClient();
-  return () => { for (const k of ['sales', 'sale', 'sale-returns', 'sale-refunds', 'sale-void', 'sale-fiscal', 'fiscal-status', 'stock', 'movements', 'dashboard', 'session-summary', 'report', 'customer-account', 'party-account', 'party-outstanding', 'party-statement']) void qc.invalidateQueries({ queryKey: [k] }); };
+  return () => { for (const k of ['sales', 'sale', 'sale-returns', 'sale-refunds', 'sale-account', 'sale-void', 'sale-fiscal', 'fiscal-status', 'stock', 'movements', 'dashboard', 'session-summary', 'report', 'customer-account', 'party-account', 'party-outstanding', 'party-statement']) void qc.invalidateQueries({ queryKey: [k] }); };
 }
 
 function SaleDetail({ id, onClose }: { id: number; onClose: () => void }) {
@@ -79,6 +79,9 @@ function SaleDetail({ id, onClose }: { id: number; onClose: () => void }) {
     queryFn: async () => { try { return await api.sales.getVoid(id); } catch { return null; } },
   });
   const customer = useCustomer(s?.customer_id);
+  // a sale with a customer: a return comes off what they owe before any money goes back
+  const account = useQuery({ queryKey: ['sale-account', id], enabled: !!s?.customer_id && s.status !== 'draft', queryFn: () => api.sales.account(id) });
+  const moneyDue = account.data?.on_account ? d(account.data.money_due) : null;
   const fiscal = useSaleInvoice(s && s.status !== 'draft' ? id : null);
   const users = useUserNames(can(P.usersView));
   const [dialog, setDialog] = useState<'return' | 'void' | { refund: SaleReturn } | null>(null);
@@ -91,6 +94,11 @@ function SaleDetail({ id, onClose }: { id: number; onClose: () => void }) {
   const returnedBy: Record<number, ReturnType<typeof d>> = {};
   for (const r of returns.data ?? []) for (const i of r.items) returnedBy[i.sale_item_id] = (returnedBy[i.sale_item_id] ?? d(0)).plus(d(i.quantity));
   const refundedFor = (returnId: number) => (refunds.data ?? []).filter((r) => r.return_id === returnId).reduce((a, r) => a.plus(d(r.amount)), d(0));
+  /** money still to pay back for a return (on account: never more than the sale's money due) */
+  const refundLeft = (r: SaleReturn) => {
+    const left = r.items.reduce((a, i) => a.plus(d(i.refundable_amount)), d(0)).minus(refundedFor(r.id));
+    return moneyDue && left.gt(moneyDue) ? moneyDue : left;
+  };
   const paid = (s?.payments ?? []).reduce((a, p) => a.plus(d(p.amount)), d(0));
   const anyReturnable = !!s && s.items.some((i) => d(i.quantity).gt(returnedBy[i.id] ?? 0));
   const hasReturns = (returns.data?.length ?? 0) > 0 || (refunds.data?.length ?? 0) > 0;
@@ -124,6 +132,9 @@ function SaleDetail({ id, onClose }: { id: number; onClose: () => void }) {
               <span className="grand">Total</span><span className="grand right">{money(s.total_amount)}</span>
               {s.currency_code !== shop?.default_currency && s.exchange_rate && <><span className="muted">Exchange rate</span><span className="right muted" data-testid="sale-rate">1 {shop?.default_currency} = {d(s.exchange_rate).toFixed()} {s.currency_code}</span></>}
               {completed && paid.lt(d(s.total_amount)) && <><span>On account</span><span className="right" style={{ color: 'var(--warn)' }}>{money(d(s.total_amount).minus(paid).toFixed())}</span></>}
+              {completed && account.data?.on_account && (d(account.data.returned_amount).gt(0) || d(account.data.paid_amount).gt(paid) || d(account.data.credited_amount).gt(0)) && (
+                <><span>Still owed on this sale</span><span className="right">{money(account.data.outstanding_amount)}</span></>
+              )}
             </div>
           </div>
           {voided.data && <Alert tone="info">Voided {fmtDateTime(voided.data.created_at)}: {voided.data.reason}</Alert>}
@@ -159,11 +170,10 @@ function SaleDetail({ id, onClose }: { id: number; onClose: () => void }) {
                 { key: 'w', header: 'Reason', render: (r) => r.reason },
                 { key: 'v', header: 'Value', align: 'right', render: (r) => money(r.items.reduce((a, i) => a.plus(d(i.refundable_amount)), d(0)).toFixed()) },
                 { key: 'f', header: 'Refunded', align: 'right', render: (r) => {
-                  const due = r.items.reduce((a, i) => a.plus(d(i.refundable_amount)), d(0));
                   const done = refundedFor(r.id);
-                  return done.gte(due) ? <Badge tone="success">{money(done.toFixed())}</Badge>
-                    : can(P.salesRefund) ? <Button small onClick={() => setDialog({ refund: r })}>Refund {money(due.minus(done).toFixed())}</Button>
-                    : money(done.toFixed());
+                  const left = refundLeft(r);
+                  if (left.lte(0)) return done.gt(0) ? <Badge tone="success">{money(done.toFixed())}</Badge> : <Badge tone="info">Off the account</Badge>;
+                  return can(P.salesRefund) ? <Button small onClick={() => setDialog({ refund: r })}>Refund {money(left.toFixed())}</Button> : money(done.toFixed());
                 } },
               ]} />
             </div>
@@ -196,9 +206,19 @@ function SaleDetail({ id, onClose }: { id: number; onClose: () => void }) {
           )}
         </div>
       )}
-      {dialog === 'return' && s && <ReturnDialog sale={s} returned={returnedBy} onClose={() => setDialog(null)} onReturned={(r) => setDialog({ refund: r })} />}
+      {dialog === 'return' && s && <ReturnDialog sale={s} returned={returnedBy} onClose={() => setDialog(null)} onReturned={(r) => {
+        if (!s.customer_id) return setDialog({ refund: r });
+        // on a customer's account: money goes back only if they had paid more than the goods they kept
+        void api.sales.account(s.id).then((acc) => {
+          const left = r.items.reduce((a, i) => a.plus(d(i.refundable_amount)), d(0));
+          if (acc.on_account && d(acc.money_due).lte(0)) {
+            toast.success(`Return recorded: ${money(left.toFixed())} came off ${customer.data?.name ?? 'the customer'}’s account`);
+            setDialog(null);
+          } else setDialog({ refund: r });
+        }).catch(() => setDialog({ refund: r }));
+      }} />}
       {dialog === 'void' && s && <VoidDialog sale={s} onClose={() => setDialog(null)} />}
-      {dialog && typeof dialog === 'object' && s && <RefundDialog sale={s} ret={dialog.refund} already={refundedFor(dialog.refund.id).toFixed()} onClose={() => setDialog(null)} />}
+      {dialog && typeof dialog === 'object' && s && <RefundDialog sale={s} ret={dialog.refund} maxDue={moneyDue?.toFixed() ?? null} already={refundedFor(dialog.refund.id).toFixed()} onClose={() => setDialog(null)} />}
     </Modal>
   );
 }
@@ -270,13 +290,15 @@ function useRefundRegister() {
   return { registerId: session.data ? registerId : null, pending: session.isPending && !!registerId };
 }
 
-function RefundDialog({ sale, ret, already, onClose }: { sale: Sale; ret: SaleReturn; already: string; onClose: () => void }) {
+function RefundDialog({ sale, ret, already, maxDue, onClose }: { sale: Sale; ret: SaleReturn; already: string; maxDue: string | null; onClose: () => void }) {
   const api = useApi();
   const toast = useToast();
   const moneyIn = useMoneyIn();
   const money = (v: string | number | null | undefined) => moneyIn(v, sale.currency_code);
   const invalidate = useSaleInvalidate();
-  const due = ret.items.reduce((a, i) => a.plus(d(i.refundable_amount)), d(0)).minus(d(already));
+  const value = ret.items.reduce((a, i) => a.plus(d(i.refundable_amount)), d(0)).minus(d(already));
+  // on a customer's account the return first comes off what they owe
+  const due = maxDue !== null && value.gt(d(maxDue)) ? d(maxDue) : value;
   const [method, setMethod] = useState<PaymentMethod>((sale.payments[0]?.payment_method as PaymentMethod) ?? 'cash');
   const [amount, setAmount] = useState(due.toDecimalPlaces(2).toFixed(2));
   const [reference, setReference] = useState('');
@@ -300,6 +322,7 @@ function RefundDialog({ sale, ret, already, onClose }: { sale: Sale; ret: SaleRe
       footer={<><Button onClick={onClose}>Not now</Button><Button variant="primary" loading={m.isPending} onClick={submit}>Pay refund</Button></>}>
       <div className="stack" aria-label="Refund">
         {error && <Alert>{error}</Alert>}
+        {due.lt(value) && <Alert tone="info">This sale was partly on the customer’s account: {money(value.minus(due).toFixed())} of the return came off what they owe.</Alert>}
         <div>Refund due: <strong>{money(due.toFixed())}</strong></div>
         <SelectField label="Refund by" value={method} onChange={(e) => setMethod(e.target.value as PaymentMethod)}>
           {(['cash', 'card', 'mobile_money', 'other'] as PaymentMethod[]).map((m2) => <option key={m2} value={m2}>{payLabel(m2)}</option>)}
@@ -342,18 +365,13 @@ function VoidDialog({ sale, onClose }: { sale: Sale; onClose: () => void }) {
   }
   return (
     <Modal title={`Void sale #${sale.sale_number}`} onClose={onClose}
-      footer={<><Button onClick={onClose}>Keep the sale</Button><Button variant="danger" loading={m.isPending} disabled={onAccount.gt(0)} onClick={submit}>Void and refund</Button></>}>
+      footer={<><Button onClick={onClose}>Keep the sale</Button><Button variant="danger" loading={m.isPending} onClick={submit}>{sale.payments.length ? 'Void and refund' : 'Void'}</Button></>}>
       <div className="stack" aria-label="Void sale">
         {error && <Alert>{error}</Alert>}
-        {onAccount.gt(0) ? (
-          <Alert>Part of this sale ({money(onAccount.toFixed())}) went on the customer’s account, so it cannot be voided. Use “Return items” and a credit note instead.</Alert>
-        ) : (
-          <>
-            <div>Voiding cancels the whole sale, puts the items back into stock, and refunds every payment:</div>
-            <ul style={{ margin: 0 }}>{sale.payments.map((p) => <li key={p.id}>{payLabel(p.payment_method)}: {money(p.amount)}</li>)}</ul>
-            <TextAreaField label="Reason" value={reason} onChange={(e) => setReason(e.target.value)} />
-          </>
-        )}
+        <div>Voiding cancels the whole sale and puts the items back into stock.{sale.payments.length ? ' It refunds what was paid at the till:' : ''}</div>
+        {sale.payments.length > 0 && <ul style={{ margin: 0 }}>{sale.payments.map((p) => <li key={p.id}>{payLabel(p.payment_method)}: {money(p.amount)}</li>)}</ul>}
+        {onAccount.gt(0) && <Alert tone="info">{money(onAccount.toFixed())} went on the customer’s account: that is cancelled, so they no longer owe it. Anything they already paid towards it stays on their account as credit.</Alert>}
+        <TextAreaField label="Reason" value={reason} onChange={(e) => setReason(e.target.value)} />
       </div>
     </Modal>
   );

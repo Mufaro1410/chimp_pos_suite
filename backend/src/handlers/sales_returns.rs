@@ -21,6 +21,14 @@ fn map_error(error: SalesReturnsError) -> (StatusCode, Json<ApiErrorResponse>) {
             Json(ApiErrorResponse { error: ApiErrorDetail { code: "FISCALISATION".into(), message: m.clone() } }),
         );
     }
+    if let SalesReturnsError::RefundNotDue(due) = &error {
+        let message = if due.is_zero() {
+            "This sale is on the customer's account: the return has been taken off what they owe, so no money is due back.".to_string()
+        } else {
+            format!("This sale was partly on the customer's account: the return came off what they owe first. At most {} can be paid back.", due.round_dp(2))
+        };
+        return (StatusCode::CONFLICT, Json(ApiErrorResponse { error: ApiErrorDetail { code: "REFUND_NOT_DUE".into(), message } }));
+    }
     let (status, code, message) = match error {
         SalesReturnsError::NotFound => (
             StatusCode::NOT_FOUND,
@@ -47,6 +55,12 @@ fn map_error(error: SalesReturnsError) -> (StatusCode, Json<ApiErrorResponse>) {
             "RETURN_QUANTITY_EXCEEDED",
             "The requested return exceeds the quantity originally sold.",
         ),
+        SalesReturnsError::SaleHasCreditNotes => (
+            StatusCode::CONFLICT,
+            "SALE_HAS_CREDIT_NOTES",
+            "Credit notes were posted against this sale. Reverse them first (Customers → the customer), then void it.",
+        ),
+        SalesReturnsError::RefundNotDue(_) => unreachable!("handled above"),
         SalesReturnsError::RefundExceedsEligibleAmount => (
             StatusCode::CONFLICT,
             "REFUND_EXCEEDS_ELIGIBLE_AMOUNT",
@@ -169,6 +183,36 @@ pub async fn list_returns(
         .map_err(map_error)?;
 
     Ok(Json(result))
+}
+
+/// What a sale with a customer still owes, and how much money a refund may pay back now.
+/// `{ "on_account": false }` for a sale without a customer.
+pub async fn sale_account(
+    State(state): State<SharedState>,
+    Extension(user): Extension<AuthUser>,
+    Path(sale_id): Path<i64>,
+) -> Result<Json<serde_json::Value>, (StatusCode, Json<ApiErrorResponse>)> {
+    let row: Option<(rust_decimal::Decimal, rust_decimal::Decimal, rust_decimal::Decimal, rust_decimal::Decimal, rust_decimal::Decimal)> = sqlx::query_as(
+        "SELECT total_amount, returned_amount, paid_at_sale - refunded_amount + allocated_amount, credited_amount, outstanding_amount \
+         FROM customer_sale_balances WHERE company_id=$1 AND sale_id=$2",
+    )
+    .bind(user.company_id)
+    .bind(sale_id)
+    .fetch_optional(&state.db)
+    .await
+    .map_err(|e| map_error(SalesReturnsError::Database(e)))?;
+    Ok(Json(match row {
+        None => serde_json::json!({ "on_account": false }),
+        Some((total, returned, paid, credited, outstanding)) => serde_json::json!({
+            "on_account": true,
+            "total_amount": total,
+            "returned_amount": returned,
+            "paid_amount": paid,
+            "credited_amount": credited,
+            "outstanding_amount": outstanding.max(rust_decimal::Decimal::ZERO),
+            "money_due": (-outstanding).max(rust_decimal::Decimal::ZERO),
+        }),
+    }))
 }
 
 pub async fn refund_return(

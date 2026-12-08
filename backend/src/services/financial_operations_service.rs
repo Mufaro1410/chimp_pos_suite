@@ -297,7 +297,8 @@ pub async fn post_customer_payment(
             ));
         }
         let total: Decimal = sale.try_get("total_amount")?;
-        let applied:Decimal=sqlx::query_scalar("SELECT COALESCE((SELECT SUM(p.amount) FROM sale_payments p WHERE p.company_id=$1 AND p.sale_id=$2),0)+COALESCE((SELECT SUM(a.amount) FROM customer_payment_allocations a WHERE a.company_id=$1 AND a.sale_id=$2),0)+COALESCE((SELECT SUM(n.amount) FROM customer_credit_notes n WHERE n.company_id=$1 AND n.sale_id=$2),0)").bind(company).bind(sale_id).fetch_one(&mut *tx).await?;
+        // everything that already settled the sale (payments, returns, receipts, credit notes): see customer_sale_balances
+        let applied:Decimal=sqlx::query_scalar("SELECT total_amount-outstanding_amount FROM customer_sale_balances WHERE company_id=$1 AND sale_id=$2").bind(company).bind(sale_id).fetch_one(&mut *tx).await?;
         let requested = allocations
             .iter()
             .find(|(id, _)| id == sale_id)
@@ -817,7 +818,8 @@ pub async fn post_customer_credit_note(
             ));
         }
         let total: Decimal = sale.try_get("total_amount")?;
-        let applied:Decimal=sqlx::query_scalar("SELECT COALESCE((SELECT SUM(p.amount) FROM sale_payments p WHERE p.company_id=$1 AND p.sale_id=$2),0)+COALESCE((SELECT SUM(a.amount) FROM customer_payment_allocations a WHERE a.company_id=$1 AND a.sale_id=$2),0)+COALESCE((SELECT SUM(n.amount) FROM customer_credit_notes n WHERE n.company_id=$1 AND n.sale_id=$2),0)").bind(company).bind(sale_id).fetch_one(&mut *tx).await?;
+        // everything that already settled the sale (payments, returns, receipts, credit notes): see customer_sale_balances
+        let applied:Decimal=sqlx::query_scalar("SELECT total_amount-outstanding_amount FROM customer_sale_balances WHERE company_id=$1 AND sale_id=$2").bind(company).bind(sale_id).fetch_one(&mut *tx).await?;
         if q.amount > total - applied {
             return Err(FinanceError::Conflict(
                 "Credit note exceeds the outstanding sale amount",
@@ -1028,6 +1030,8 @@ pub async fn customer_statement(
     let items=sqlx::query_as::<_,StatementLine>(r#"WITH events AS (
       SELECT 'sale'::text event_type,s.id document_id,s.created_at event_at,s.sale_number::text reference,s.total_amount balance_delta FROM sales s WHERE s.company_id=$1 AND s.customer_id=$2 AND s.status='completed'
       UNION ALL SELECT 'sale_payment',p.id,p.created_at,COALESCE(p.reference,'Sale payment'),-p.amount FROM sale_payments p JOIN sales s ON s.id=p.sale_id AND s.company_id=p.company_id WHERE s.company_id=$1 AND s.customer_id=$2 AND s.status='completed'
+      UNION ALL SELECT 'sale_return',r.id,r.created_at,'Return on sale '||s.sale_number::text,-(SELECT SUM(ri.refundable_amount) FROM sale_return_items ri WHERE ri.return_id=r.id AND ri.company_id=r.company_id) FROM sale_returns r JOIN sales s ON s.id=r.sale_id AND s.company_id=r.company_id WHERE r.company_id=$1 AND s.customer_id=$2 AND s.status='completed'
+      UNION ALL SELECT 'sale_refund',f.id,f.created_at,'Refund on sale '||s.sale_number::text,f.amount FROM sale_refunds f JOIN sales s ON s.id=f.sale_id AND s.company_id=f.company_id WHERE f.company_id=$1 AND s.customer_id=$2 AND s.status='completed' AND f.void_id IS NULL
       UNION ALL SELECT 'account_receipt',p.id,p.received_at,COALESCE(p.reference,'Receipt '||p.payment_number::text),-p.amount FROM customer_payments p WHERE p.company_id=$1 AND p.customer_id=$2
       UNION ALL SELECT 'credit_note',n.id,n.created_at,'Credit note '||n.credit_number::text,-n.amount FROM customer_credit_notes n WHERE n.company_id=$1 AND n.customer_id=$2
       UNION ALL SELECT 'payment_reversal',r.id,r.created_at,'Reversal of receipt '||p.payment_number::text||': '||r.reason,r.amount FROM customer_payment_reversals r JOIN customer_payments p ON p.id=r.payment_id AND p.company_id=r.company_id WHERE r.company_id=$1 AND r.customer_id=$2
@@ -1073,12 +1077,13 @@ pub async fn customer_outstanding(
 ) -> Result<Page<OutstandingDocument>, FinanceError> {
     let limit = limit.clamp(1, 100);
     let offset = offset.max(0);
+    // allocated_amount: paid at the till or by account receipts; credited_amount: returns and credit notes
     let rows=sqlx::query_as::<_,OutstandingDocument>(r#"SELECT s.id,s.sale_number::text document_number,s.created_at::date document_date,s.total_amount,
-      COALESCE((SELECT SUM(p.amount) FROM sale_payments p WHERE p.company_id=s.company_id AND p.sale_id=s.id),0)+COALESCE((SELECT SUM(a.amount) FROM customer_payment_allocations a WHERE a.company_id=s.company_id AND a.sale_id=s.id),0) allocated_amount,
-      COALESCE((SELECT SUM(n.amount) FROM customer_credit_notes n WHERE n.company_id=s.company_id AND n.sale_id=s.id),0) credited_amount,
-      s.total_amount-COALESCE((SELECT SUM(p.amount) FROM sale_payments p WHERE p.company_id=s.company_id AND p.sale_id=s.id),0)-COALESCE((SELECT SUM(a.amount) FROM customer_payment_allocations a WHERE a.company_id=s.company_id AND a.sale_id=s.id),0)-COALESCE((SELECT SUM(n.amount) FROM customer_credit_notes n WHERE n.company_id=s.company_id AND n.sale_id=s.id),0) outstanding_amount
-      FROM sales s WHERE s.company_id=$1 AND s.customer_id=$2 AND s.status='completed'
-      AND s.total_amount-COALESCE((SELECT SUM(p.amount) FROM sale_payments p WHERE p.company_id=s.company_id AND p.sale_id=s.id),0)-COALESCE((SELECT SUM(a.amount) FROM customer_payment_allocations a WHERE a.company_id=s.company_id AND a.sale_id=s.id),0)-COALESCE((SELECT SUM(n.amount) FROM customer_credit_notes n WHERE n.company_id=s.company_id AND n.sale_id=s.id),0)>0
+      b.paid_at_sale-b.refunded_amount+b.allocated_amount allocated_amount,
+      b.returned_amount+b.credited_amount credited_amount,
+      b.outstanding_amount
+      FROM sales s JOIN customer_sale_balances b ON b.sale_id=s.id AND b.company_id=s.company_id
+      WHERE s.company_id=$1 AND s.customer_id=$2 AND s.status='completed' AND b.outstanding_amount>0
       ORDER BY s.created_at,s.id LIMIT $3 OFFSET $4"#).bind(company).bind(customer).bind(limit).bind(offset).fetch_all(db).await?;
     if sqlx::query_scalar::<_, i64>("SELECT id FROM customers WHERE id=$1 AND company_id=$2")
         .bind(customer)

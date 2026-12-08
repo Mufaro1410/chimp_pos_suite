@@ -54,10 +54,10 @@ describe('offline engine traffic', () => {
     await engine.load();
     await engine.pull();
     expect(pullMany).toHaveBeenCalledTimes(2);
-    expect(Object.keys(pullMany.mock.calls[0][0]).sort()).toEqual(['locations', 'products', 'registers', 'stock', 'variants']);
-    expect(pullMany.mock.calls[0][1]).toEqual({ taxRates: true });
-    expect(pullMany.mock.calls[1][0]).toEqual({ products: 'p1' });
-    expect(pullMany.mock.calls[1][1]).toEqual({ taxRates: false });
+    expect(Object.keys(pullMany.mock.calls[0]![0]).sort()).toEqual(['locations', 'products', 'registers', 'stock', 'variants']);
+    expect(pullMany.mock.calls[0]![1]).toEqual({ taxRates: true });
+    expect(pullMany.mock.calls[1]![0]).toEqual({ products: 'p1' });
+    expect(pullMany.mock.calls[1]![1]).toEqual({ taxRates: false });
   });
 
   it('checks the server only after two minutes without other contact, and stays quiet while paused', async () => {
