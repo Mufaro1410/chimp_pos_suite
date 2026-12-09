@@ -1,19 +1,19 @@
-# ChimpPOS: repo structure and status (updated 8 Dec 2026, v0.19.0)
+# ChimpPOS: repo structure and status (updated 8 Dec 2026, v0.20.0)
 
 One git repo with separate apps. The backend's history (from its first commit to "fixed password token warning") is kept under backend/.
 
 ```
 chimppos/
 ├── backend/        Rust · Axum · SQLx · PostgreSQL (standalone Cargo project)
-├── desktop/        React 18 · TypeScript · Tauri (npm workspace member, package @chimppos/desktop, v0.19.1)
-├── mobile/         Expo SDK 58 · React Native 0.88 · React 19 (separate npm project, @chimppos/mobile 0.17.2)
+├── desktop/        React 18 · TypeScript · Tauri (npm workspace member, package @chimppos/desktop, v0.20.0)
+├── mobile/         Expo SDK 58 · React Native 0.88 · React 19 (separate npm project, @chimppos/mobile 0.18.0)
 ├── packages/core/  shared TS: API client, sessions/refresh tokens (optional offline resume), typed endpoints
 │                   (incl. sync bootstrap/pull/push), money maths, VAT maths, receipt descriptions (sale,
 │                   offline, credit note, Z), ESC/POS encoder (escpos namespace, moved from desktop in v0.12.0),
 │                   payment labels, error messages, connect codes
 ├── scripts/setup_local_db.sh   creates role shop_backend_user / db chimp_pos_dev
 ├── scripts/seed-demo.mjs       demo shop with a month of trading in USD and ZiG (npm run seed:demo)
-├── web/            the web app (v0.19.1): desktop/src built for the browser (web/vite.config.ts merges desktop's config, root ../desktop, VITE_TARGET=web), served by the backend from WEB_DIR
+├── web/            the web app (v0.20.0): desktop/src built for the browser (web/vite.config.ts merges desktop's config, root ../desktop, VITE_TARGET=web), served by the backend from WEB_DIR
 └── Dockerfile      server + web app in one image (context = repo root; .dockerignore excludes .env, mobile, src-tauri)
 ```
 
@@ -47,6 +47,9 @@ chimppos/
   - Phone: cashiers (no reports.view) see only today's sales; GET /sales?today=true (shop time zone) — patch chimppos-cashier-today, phone 0.17.1, 8 Dec.
   - 8 Dec: user reported the desktop/web sidebar no longer scrolls on its own and the menu button pushes the page aside (the pre-v0.14 symptoms). styles.css and layout/Shell.tsx have not changed since v0.15.0 here and the run.mjs layout checks pass, so their copy likely lacks v0.14's layout changes (the v0.14 patch got tangled with the app.json stash). Sent them the two current files to copy in.
   - 8 Dec: user asked what the apps poll; listed (engine 15 s tick: pull 5 feeds + tax rates every 60 s, /health otherwise; phone till open-shift 60 s; currencies 5 min; Overview 9 queries every 5 min while shown; shift summary 30 s; desktop dashboard 60 s, fiscal 15 s, cash summary 30 s; token refresh ~48 min). User chose (8 Dec 12:52): catalogue 5 min, health 1 min, offline sales 1 min, idle phone ≤ ~50 req/h, fiscal page 2 min, cash shift totals 3 min, page data 45 s, plus pause in background and shift check only on Sell. Done in v0.19.1 / phone 0.17.2 (patch chimppos-fewer-requests): packages/core/src/timing.ts TIMING (overridable via globalThis.__CHIMPPOS_TIMING__, which the desktop harness and mobile e2e set to the old fast pace); POST /sync/pull (several feeds + tax_rates in one request; engine uses api.sync.pullMany); engine health only after serverCheckWhenIdle (2 min) without contact (every round while offline), lastContact updated by markOnline and real engine requests; engine.pause()/resume(); phone AppState → engine pause/resume and React Query focusManager; useTill({watchShift}) only from TillScreen when the Sell tab shows. core tests/engine-timing.test.ts.
+  - 8 Dec: user reported desktop 'amount owed' wrong. Cause: returns on customer sales never reduced the balance; refund dialog offered cash for unpaid account goods; voids of account sales demanded a full refund. Fixed in v0.19.2 / phone 0.17.3 (patch chimppos-customer-returns, commit 7282d6e): migration 20261208150000 view customer_sale_balances (owed = total − returned − paid_at_sale + refunded − allocated − credited) used by customer_account_balances, unpaid list, allocation/credit-note triggers; refund capped (409 REFUND_NOT_DUE); void refunds only till payments, credit notes block void (409 SALE_HAS_CREDIT_NOTES); GET /sales/{id}/account {on_account, …, outstanding_amount, money_due}; statement sale_return/sale_refund lines; desktop SalesPage + phone SaleDetail follow money_due. Test: backend/scripts/customer_account_test.py.
+  - 8 Dec: user's 'Owes you $62.00' vs Receive payment '163.1' (Mbare Clinic Canteen (demo)): an EFT of $101.10 (payment #4) had been recorded without allocations. Balance was right; the dialog defaulted to the unpaid-sales total. v0.19.3 (patch chimppos-apply-payments, commit 9af44e8): account adds unapplied_amount + credit_not_on_sales; POST /customers/{id}/apply-payments {unapplied_amount (must match), allocations} applies oldest payments first (unique payment/sale skipped); desktop party.tsx 'Received, not applied' stat + notice + ApplyDialog, PaymentDialog starts at the balance. Phone has no customer account screens (not changed). Diagnostic query sent: check-customer-balance.sql. Note: cargo fmt reformats the whole backend — don't run it.
+  - 8 Dec evening: brand (v0.20.0 / phone 0.18.0, patch chimppos-brand, commit 909f860, binary patch). Chimp face mark (brand/mark.svg) — 9 Dec replaced by the owner's chimp (brand/source/chimp.png traced with brand/trace.py, potracer; fur #a04a12, face #f3a224, glints #fde3a7; commit 79dad45, patch chimppos-brand-chimp) on brand blue #1d6fdc (gradient #2b80ec→#1a62c6); brand/make.py builds every icon (rsvg-convert + Pillow; `npx tauri icon app-icon.png` in desktop/ for the Tauri set) and Play Store screenshots from mobile/e2e/screens. Desktop: index.html inline animated splash (pop, nod, blink, dots) faded by src/splash.ts (min 1.3 s; skipped when navigator.webdriver or reduced motion); favicon.svg, manifest, privacy.html in desktop/public (served by the web app at /privacy.html); layout/Brand.tsx SidebarBrand (shop logo or chimp + shop name) and Settings → Logo card. Backend: company_logos table (migration 20261209090000), GET /shop/logo on the identity router (any signed-in user), PUT/DELETE settings.manage, /me company.logo_version; shop_logo_test.py. Phone: assets replaced (Expo template icons were still in use), app.config.js sets name ChimpPOS, icon, adaptive icon (bg #1d6fdc), expo-splash-screen plugin (added dependency ~58.0.15); src/components/ChimpMark.tsx (react-native-svg) + Splash.tsx (animated hand-over); dark palette = desktop's; eas.json appVersionSource remote, production app-bundle autoIncrement, submit to internal track. Play listing checklist brand/play-store/README.md.
   - Layout report: the user's repo HAS the v0.14 commit (64556fe) and the CSS line, so it's not a missing patch. Asked what they run (Tauri on Linux = WebKitGTK, which I can't test here: Playwright WebKit download is blocked) and window width; the wide-window button intentionally pushes the page.
 - Next: two-step sign-in (TOTP; explained to the user: owners/admins required on hosted, managers suggested, cashiers optional; backup codes; operator CLI to switch off). Later AWS Terraform; billing for shops.
 - Discussed, not scheduled: moving pure calculations (money, VAT, receipts, ESC/POS) into a shared Rust crate (WASM for desktop/web, uniffi for phone; costs Expo Go). Cheaper first step offered: backend-generated test vectors checked by core tests.
@@ -103,12 +106,13 @@ chimppos/
 - Demo data: `npm run seed:demo`; password ChimpDemo-2026! for owner, manager, chipo, tinashe. Development databases only.
 
 ## Backend notes and gotchas
-- checkout returns the Sale; register_id only with cash; a void refunds the full total; minimum password 15; opening a shift is POST /cash-registers/{id}/sessions.
+- checkout returns the Sale; register_id only with cash; a void refunds what was paid at the till (customer sales: only that; the account part is cancelled); minimum password 15; opening a shift is POST /cash-registers/{id}/sessions.
 - axum's own JSON body rejections are plain text (not the {error} shape); test helpers must tolerate that.
 - Dev sandbox: /home/claude/up.sh restart (Postgres + backend; set EXPO_PUSH_URL for the push suite; WEB_DIR for the web suite). Chromium at /opt/pw-browsers/chromium-1243/chrome-linux64/chrome.
 - How the user gets changes: `git am -3` patches; repo folder chimp-pos-ultra. Keep package-lock.json and mobile/app.json out of patches (version bumps in package-lock are left for their npm install).
 
-## Verified on PostgreSQL 16 (v0.19.0)
+## Verified on PostgreSQL 16 (v0.19.2)
+- v0.19.2: run_all_tests.sh ALL SUITES PASSED (incl. customer_account_test); 46 core + 29 desktop unit tests; desktop browser suites run 27, buying 13, admin 19, fiscal 20, currency 11, transfers 8, offline 12, selling 21; web 12; phone 57 unit + 68 browser.
 - Backend: cargo test; all API suites incl. fiscal_branch_test and branch_staff_test (run_all_tests.sh: ALL SUITES PASSED).
 - Desktop: typecheck; 43 core and 29 desktop tests; 131 browser checks in 8 suites. Web: 12 browser checks.
 - Mobile: typecheck, 56 unit tests, 68 browser checks.
