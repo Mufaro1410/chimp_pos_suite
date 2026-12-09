@@ -1,7 +1,8 @@
 # ChimpPOS brand
 
-- `mark.svg` — the chimp (the one drawing everything else is made from). Colours: fur `#4a2c1d`, face `#f2cfa5`,
-  ears `#e3b487`, brow `#dca777`, eyes and mouth `#2b1a10`. Brand blue `#1d6fdc` (gradient `#2b80ec` → `#1a62c6`).
+- `mark.svg` — the chimp (the one drawing everything else is made from), traced from `source/chimp.png` by
+  `trace.py` (needs `pip install potracer scipy`). Colours: fur `#a04a12`, face `#f3a224`, eye glints `#fde3a7`.
+  Brand blue `#1d6fdc` (gradient `#2b80ec` → `#1a62c6`). `source/chimp-bw.png` is the one-colour version.
 - `chimppos-mark.svg`, `chimppos-icon.svg` (rounded, desktop and web), `chimppos-icon-square.svg` (phone and stores).
 - `make.py` regenerates every icon: `python3 brand/make.py .` from the repo root (needs `rsvg-convert` and Pillow), then
   `cd desktop && npx tauri icon app-icon.png` for the desktop app's icon set. Add `mobile/e2e/screens` as a second

@@ -15,8 +15,7 @@ INNER = re.search(r'<g id="chimp">(.*)</g>\s*</svg>', mark_src, re.S).group(1)
 def mark(cx, cy, size, inner=INNER):
     """The chimp centred on (cx, cy), `size` = width of its 512 box."""
     s = size / 512
-    # the face sits a little below the box centre (tuft on top); centre on the visible face
-    return f'<g transform="translate({cx - 256 * s:.2f} {cy - 255 * s:.2f}) scale({s:.5f})">{inner}</g>'
+    return f'<g transform="translate({cx - 256 * s:.2f} {cy - 256 * s:.2f}) scale({s:.5f})">{inner}</g>'
 
 
 def svg(w, h, body, defs=''):
@@ -49,15 +48,15 @@ def png(svg_text, out, w, h=None, flatten=None, palette=False):
 
 # masters
 mark_only = svg(512, 512, mark(256, 256, 512))
-rounded = svg(1024, 1024, f'<rect width="1024" height="1024" rx="224" fill="url(#bg)"/>' + mark(512, 520, 760))
-square = svg(1024, 1024, '<rect width="1024" height="1024" fill="url(#bg)"/>' + mark(512, 520, 760))
+rounded = svg(1024, 1024, f'<rect width="1024" height="1024" rx="224" fill="url(#bg)"/>' + mark(512, 516, 720))
+square = svg(1024, 1024, '<rect width="1024" height="1024" fill="url(#bg)"/>' + mark(512, 516, 720))
 write('brand/chimppos-mark.svg', mark_only)
 write('brand/chimppos-icon.svg', rounded)
 write('brand/chimppos-icon-square.svg', square)
 
 # desktop (tauri icon reads this) and the web app (desktop/public is the web app's public folder too)
 png(rounded, 'desktop/app-icon.png', 1024)
-write('desktop/public/favicon.svg', svg(64, 64, '<rect width="64" height="64" rx="14" fill="url(#bg)"/>' + mark(32, 33, 50)))
+write('desktop/public/favicon.svg', svg(64, 64, '<rect width="64" height="64" rx="14" fill="url(#bg)"/>' + mark(32, 32, 54)))
 write('desktop/public/chimppos-mark.svg', mark_only)
 png(square, 'desktop/public/apple-touch-icon.png', 180, flatten=BLUE)
 png(rounded, 'desktop/public/icon-192.png', 192)
@@ -66,22 +65,21 @@ png(square, 'desktop/public/icon-maskable-512.png', 512, flatten=BLUE)
 
 # phone (Expo): file names the app.json already points at
 png(square, 'mobile/assets/icon.png', 1024, flatten=BLUE)
-png(svg(1024, 1024, mark(512, 512, 600)), 'mobile/assets/android-icon-foreground.png', 1024)
+png(svg(1024, 1024, mark(512, 512, 500)), 'mobile/assets/android-icon-foreground.png', 1024)
 png(svg(1024, 1024, '<rect width="1024" height="1024" fill="url(#bg)"/>'), 'mobile/assets/android-icon-background.png', 1024)
 # monochrome (Android 13 themed icons): one colour, alpha only; the face details are cut out
+# monochrome (Android 13 themed icons): one colour, alpha only: the fur shows, the face and eye glints are cut out
+HEAD, FACE, GLINT = re.findall(r' d="([^"]+)"', INNER)
+GROUP = re.search(r'<g transform="[^"]+">', INNER).group(0)
 mono_inner = (
-    '<mask id="cut"><rect x="-200" y="-200" width="912" height="912" fill="#fff"/>'
-    '<g fill="#000"><circle cx="210" cy="246" r="19"/><circle cx="302" cy="246" r="19"/>'
-    '<ellipse cx="240" cy="312" rx="9" ry="7"/><ellipse cx="272" cy="312" rx="9" ry="7"/></g>'
-    '<path d="M196 352 q60 48 120 0" fill="none" stroke="#000" stroke-width="13" stroke-linecap="round"/>'
-    '<path d="M156 214 q48 -40 100 -4 q52 -36 100 4" fill="none" stroke="#000" stroke-width="12" stroke-linecap="round"/>'
-    '<g fill="none" stroke="#000" stroke-width="10"><circle cx="108" cy="264" r="32"/><circle cx="404" cy="264" r="32"/></g></mask>'
-    '<g mask="url(#cut)" fill="#000"><circle cx="100" cy="262" r="64"/><circle cx="412" cy="262" r="64"/>'
-    '<ellipse cx="256" cy="262" rx="160" ry="168"/><path d="M226 104 q30 -34 60 0 q-14 -8 -30 4 q-14 -12 -30 -4z"/></g>'
+    f'<mask id="cut" maskUnits="userSpaceOnUse" x="-2000" y="-2000" width="6000" height="6000">{GROUP}'
+    f'<path fill="#fff" fill-rule="evenodd" d="{HEAD}"/><path fill="#000" fill-rule="evenodd" d="{FACE}"/>'
+    f'<path fill="#000" fill-rule="evenodd" d="{GLINT}"/></g></mask>'
+    '<rect x="0" y="0" width="512" height="512" fill="#000" mask="url(#cut)"/>'
 )
-png(svg(1024, 1024, mark(512, 512, 600, mono_inner)), 'mobile/assets/android-icon-monochrome.png', 1024)
+png(svg(1024, 1024, mark(512, 512, 500, mono_inner)), 'mobile/assets/android-icon-monochrome.png', 1024)
 # Android 12+ shows the splash image inside a circle: keep the chimp within its middle 60%
-png(svg(1024, 1024, mark(512, 512, 600)), 'mobile/assets/splash-icon.png', 1024)
+png(svg(1024, 1024, mark(512, 512, 500)), 'mobile/assets/splash-icon.png', 1024)
 png(square, 'mobile/assets/favicon.png', 48, flatten=BLUE)
 
 # Play Store
@@ -89,7 +87,7 @@ png(square, 'brand/play-store/icon-512.png', 512, flatten=BLUE)
 feature = svg(1024, 500,
     '<rect width="1024" height="500" fill="url(#bg)"/>'
     '<circle cx="250" cy="250" r="190" fill="#ffffff" opacity="0.10"/>'
-    + mark(250, 252, 330) +
+    + mark(250, 250, 340) +
     '<text x="470" y="240" font-family="DM Sans" font-weight="700" font-size="96" fill="#fff">ChimpPOS</text>'
     '<text x="474" y="306" font-family="DM Sans" font-weight="500" font-size="34" fill="#dbe8fb">Sell, count stock and see the day</text>'
     '<text x="474" y="350" font-family="DM Sans" font-weight="500" font-size="34" fill="#dbe8fb">from your phone.</text>')

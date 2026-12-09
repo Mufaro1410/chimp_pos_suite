@@ -9,8 +9,8 @@ import { AccessibilityInfo, Animated, Easing, Platform, StyleSheet, Text, View }
 import { ChimpMark } from './ChimpMark';
 
 export const BRAND_BLUE = '#1d6fdc';
-// splash-icon.png draws the chimp 600 wide in 1024, shown 200 wide by the native splash
-const MARK = Math.round((200 * 600) / 1024) + 2;
+// splash-icon.png draws the chimp 500 wide in 1024, shown 200 wide by the native splash
+const MARK = Math.round((200 * 500) / 1024);
 
 let held = false;
 /** Call once at start-up so the native splash stays until this one is on screen. */
@@ -49,7 +49,7 @@ export function Splash({ ready, onDone }: { ready: boolean; onDone: () => void }
         ]),
       ]),
     ]).start(() => setPlayed(true));
-    const blink = setTimeout(() => { setEyes(0.1); setTimeout(() => setEyes(1), 140); }, 900);
+    const blink = setTimeout(() => { setEyes(0); setTimeout(() => setEyes(1), 140); }, 900);
     if (reduce) setPlayed(true);
     return () => clearTimeout(blink);
   }, [pop, nod, word, quick]);
