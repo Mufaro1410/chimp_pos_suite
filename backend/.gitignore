@@ -3,3 +3,5 @@
 
 .venv-openapi*.orig
 *.rej
+.env.*
+!.env.example

@@ -1,5 +1,10 @@
 # ChimpPOS on AWS, step by step (console)
 
+> **Database on Supabase instead of RDS?** Follow [SUPABASE.md](SUPABASE.md) for the database, then use this
+> guide with two changes: choose **Europe (Frankfurt), `eu-central-1`** everywhere instead of Cape Town (the
+> server must be next to the database), and skip step 3 (RDS). `DATABASE_URL` in `.env.aws` is the Supabase
+> *Session pooler* string. Without RDS the monthly cost is the EC2 server plus the Supabase plan.
+
 This guide sets up ChimpPOS for many shops on Amazon Web Services by clicking through the AWS
 console, so you see every part. Later the same setup will be written as Terraform files, so it can be
 created and changed with one command.

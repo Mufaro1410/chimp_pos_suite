@@ -36,6 +36,24 @@ function databaseUrl() {
   return null;
 }
 const DB = DAYS > 0 ? databaseUrl() : null;
+// The demo shop is for development databases. A hosted one (Supabase staging, say) needs --allow-hosted,
+// and the API must then be that same server.
+function isLocal(url) {
+  try {
+    const h = new URL(url).hostname.replace(/^\[|\]$/g, '');
+    return h === '' || h === 'localhost' || h === '127.0.0.1' || h === '::1';
+  } catch {
+    return false;
+  }
+}
+const apiHost = new URL(API).hostname;
+if ((DB && !isLocal(DB)) || !['localhost', '127.0.0.1', '::1', '[::1]'].includes(apiHost)) {
+  if (!process.argv.includes('--allow-hosted')) {
+    console.error('This database or server is not on this computer. The demo shop is meant for development databases;');
+    console.error('for a staging copy run again with --allow-hosted. Never run it against the database real shops use.');
+    process.exit(1);
+  }
+}
 if (DAYS > 0 && !DB) {
   console.error('History needs database access: set DATABASE_URL, pass --db, or run with --no-history.');
   process.exit(1);

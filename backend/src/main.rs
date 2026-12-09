@@ -45,6 +45,14 @@ fn init_logging() {
 
 async fn connect(max_connections: u32, with_timeouts: bool) -> PgPool {
     let database_url = std::env::var("DATABASE_URL").expect("DATABASE_URL must be set");
+    let (connect_options, target) = match chimpPOS_backend::utils::database_url::connect_options(&database_url) {
+        Ok(v) => v,
+        Err(message) => {
+            eprintln!("{message}");
+            std::process::exit(2);
+        }
+    };
+    tracing::info!("Database: {}", target.describe());
     let mut options = PgPoolOptions::new()
         .max_connections(max_connections)
         .acquire_timeout(Duration::from_secs(10));
@@ -63,7 +71,7 @@ async fn connect(max_connections: u32, with_timeouts: bool) -> PgPool {
         });
     }
     options
-        .connect(&database_url)
+        .connect_with(connect_options)
         .await
         .expect("Failed to connect to PostgreSQL")
 }
@@ -84,7 +92,18 @@ async fn run_migrations() {
 
 #[tokio::main]
 async fn main() {
-    dotenvy::dotenv().ok();
+    // ENV_FILE=.env.supabase-staging picks another settings file (default: .env)
+    match std::env::var("ENV_FILE") {
+        Ok(file) => {
+            if let Err(e) = dotenvy::from_filename(&file) {
+                eprintln!("Cannot read ENV_FILE {file}: {e}");
+                std::process::exit(2);
+            }
+        }
+        Err(_) => {
+            dotenvy::dotenv().ok();
+        }
+    }
     init_logging();
 
     let args: Vec<String> = std::env::args().skip(1).collect();
