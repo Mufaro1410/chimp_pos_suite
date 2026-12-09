@@ -518,7 +518,7 @@ dependencies = [
 
 [[package]]
 name = "chimppos-desktop"
-version = "0.19.3"
+version = "0.20.0"
 dependencies = [
  "keyring",
  "serde",
