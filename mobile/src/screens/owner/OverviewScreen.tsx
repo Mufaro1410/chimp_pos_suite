@@ -9,6 +9,7 @@ import { Pressable, RefreshControl, ScrollView, StyleSheet, Text, View } from 'r
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { TrendChart } from '../../components/TrendChart';
 import { PERIODS, alertList, bars, change, previousRange, range, type Alert, type Period } from '../../lib/owner';
+import { useTill } from '../../lib/till';
 import { useApi, useMoneyIn, useOffline, useShop } from '../../session';
 import { Banner, Button, C, Card, Header, Loading, s } from '../../ui';
 import { SaleDetail } from '../sales/SaleDetail';
@@ -29,22 +30,29 @@ export function OverviewScreen({ tabs, onSettings, active, onUrgent }: {
   const [period, setPeriod] = useState<Period>('today');
   const [openSale, setOpenSale] = useState<number | null>(null);
   const live = { refetchInterval: active ? TIMING.overview : (false as const) };
+  // Branch: this phone's branch (its register's) to start with, when the shop has more than one
+  const till = useTill();
+  const branches = till.locationList.filter((l) => l.is_active);
+  const [choice, setChoice] = useState<'auto' | 'all' | number>('auto');
+  const branch: number | undefined = branches.length < 2 ? undefined
+    : choice === 'auto' ? till.register?.location_id ?? undefined : choice === 'all' ? undefined : choice;
+  const b = branch === undefined ? {} : { location_id: branch };
 
-  const dash = useQuery({ queryKey: ['dashboard'], queryFn: () => api.reports.dashboard(), ...live });
+  const dash = useQuery({ queryKey: ['dashboard', branch], queryFn: () => api.reports.dashboard(b), ...live });
   const today = dash.data?.date;
   const r = today ? range(period, today) : null;
   const prev = today ? previousRange(period, today) : null;
   const trendRange = today ? range(period === 'month' ? 'month' : 'week', today) : null;
   const enabled = !!today;
 
-  const summary = useQuery({ queryKey: ['report', 'owner-summary', r], enabled, queryFn: () => api.reports.salesSummary({ ...r!, interval: 'day' }), ...live });
-  const before = useQuery({ queryKey: ['report', 'owner-previous', prev], enabled, queryFn: () => api.reports.salesSummary({ ...prev!, interval: 'day' }) });
-  const trend = useQuery({ queryKey: ['report', 'owner-trend', trendRange], enabled, queryFn: () => api.reports.salesSummary({ ...trendRange!, interval: 'day' }), ...live });
-  const profit = useQuery({ queryKey: ['report', 'owner-profit', r], enabled, queryFn: () => api.reports.get('sales/gross-profit', { ...r!, limit: 1 }), ...live });
-  const best = useQuery({ queryKey: ['report', 'owner-best', r], enabled, queryFn: () => api.reports.get('sales/by-product', { ...r!, limit: 5 }), ...live });
-  const methods = useQuery({ queryKey: ['report', 'owner-methods', r], enabled, queryFn: () => api.reports.get('sales/by-payment-method', { ...r! }), ...live });
-  const tills = useQuery({ queryKey: ['report', 'owner-tills'], queryFn: () => api.reports.get('cash/sessions', { status: 'open', limit: 20 }), ...live });
-  const alertsQ = useQuery({ queryKey: ['alerts'], queryFn: () => api.reports.alerts(), ...live });
+  const summary = useQuery({ queryKey: ['report', 'owner-summary', r, branch], enabled, queryFn: () => api.reports.salesSummary({ ...r!, interval: 'day', ...b }), ...live });
+  const before = useQuery({ queryKey: ['report', 'owner-previous', prev, branch], enabled, queryFn: () => api.reports.salesSummary({ ...prev!, interval: 'day', ...b }) });
+  const trend = useQuery({ queryKey: ['report', 'owner-trend', trendRange, branch], enabled, queryFn: () => api.reports.salesSummary({ ...trendRange!, interval: 'day', ...b }), ...live });
+  const profit = useQuery({ queryKey: ['report', 'owner-profit', r, branch], enabled, queryFn: () => api.reports.get('sales/gross-profit', { ...r!, limit: 1, ...b }), ...live });
+  const best = useQuery({ queryKey: ['report', 'owner-best', r, branch], enabled, queryFn: () => api.reports.get('sales/by-product', { ...r!, limit: 5, ...b }), ...live });
+  const methods = useQuery({ queryKey: ['report', 'owner-methods', r, branch], enabled, queryFn: () => api.reports.get('sales/by-payment-method', { ...r!, ...b }), ...live });
+  const tills = useQuery({ queryKey: ['report', 'owner-tills', branch], queryFn: () => api.reports.get('cash/sessions', { status: 'open', limit: 20, ...b }), ...live });
+  const alertsQ = useQuery({ queryKey: ['alerts', branch], queryFn: () => api.reports.alerts(b), ...live });
 
   const money = (v: Numeric, cur?: string) => moneyIn(v, cur ?? dash.data?.currency_code);
   const alerts = alertsQ.data ? alertList(alertsQ.data, money, formatDateTime) : [];
@@ -81,6 +89,12 @@ export function OverviewScreen({ tabs, onSettings, active, onUrgent }: {
         >
           {!off.online ? <Banner tone="warn" testID="overview-offline">Offline: these figures are from {dash.dataUpdatedAt ? new Date(dash.dataUpdatedAt).toLocaleTimeString(undefined, { hour: '2-digit', minute: '2-digit' }) : 'earlier'} and update when the connection is back.</Banner>
             : failed && <Banner tone="danger">{errorMessage(failed.error)}</Banner>}
+          {branches.length > 1 && (
+            <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: 6 }} accessibilityRole="radiogroup" accessibilityLabel="Branch" testID="overview-branches">
+              <Button small title="All branches" pressed={branch === undefined} onPress={() => setChoice('all')} />
+              {branches.map((l) => <Button key={l.id} small title={l.name} pressed={branch === l.id} onPress={() => setChoice(l.id)} />)}
+            </ScrollView>
+          )}
           <View style={s.row} accessibilityRole="radiogroup" accessibilityLabel="Period">
             {PERIODS.map((p) => <Button key={p.id} small style={{ flex: 1 }} title={p.title} pressed={period === p.id} onPress={() => setPeriod(p.id)} />)}
           </View>

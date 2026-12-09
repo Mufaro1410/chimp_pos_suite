@@ -4,6 +4,7 @@
 //! server works out each shop's alerts (the same report as GET /reports/alerts), and sends the new
 //! ones to the phones of active users who may see reports. Messages go through Expo's push service
 //! (EXPO_PUSH_URL), which passes them to Apple and Google; the server needs internet access for it.
+use crate::models::reporting::ReportQuery;
 use std::{collections::HashSet, time::Duration};
 
 use chrono::{DateTime, Utc};
@@ -409,7 +410,7 @@ pub async fn send_test(db: &PgPool, company: Uuid, user: Uuid) -> Result<SendRep
 
 /// Works out the shop's new alerts, remembers them, and (when `send`) tells the phones.
 pub async fn check_company(db: &PgPool, company: Uuid, send: bool) -> Result<CheckReport, ApiError> {
-    let report = reporting_service::alerts(db, company).await.map_err(|e| {
+    let report = reporting_service::alerts(db, company, &ReportQuery { every_branch: true, ..Default::default() }).await.map_err(|e| {
         tracing::warn!("alerts for push: {e:?}");
         ApiError::internal()
     })?;

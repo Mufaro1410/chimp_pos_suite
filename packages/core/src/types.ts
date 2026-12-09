@@ -504,6 +504,8 @@ export interface UserRow {
 }
 
 export interface DashboardReport {
+  /** The branches the figures cover; null = the whole business. */
+  location_ids?: number[] | null;
   active_products: number;
   total_products: number;
   average_transaction_value: Dec;
@@ -558,6 +560,8 @@ export interface PushCheckReport {
 
 export interface AlertsReport {
   generated_at: string;
+  /** The branches covered; null = the whole business. Overdue orders show only for the whole business. */
+  location_ids?: number[] | null;
   currency_code: string;
   low_stock: { count: number; items: { variant_id: number; product_name: string; variant_name: string; sku: string | null; unit_code: string; quantity_on_hand: Dec; reorder_level: Dec }[] };
   out_of_stock: { count: number; items: { variant_id: number; product_name: string; variant_name: string; sku: string | null; unit_code: string; quantity_on_hand: Dec; last_sold_at: string }[] };

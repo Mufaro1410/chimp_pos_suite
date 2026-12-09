@@ -213,6 +213,21 @@ there is none).
   256 × 256 before sending.
 * `DELETE /api/v1/shop/logo` (`settings.manage`) → `204`.
 
+## Reports and the dashboard per branch
+
+Every report under `/api/v1/reports/…`, the dashboard and the alerts take `?location_id=<branch>`.
+
+* Without it, people who work at every branch get the whole business; people limited to some branches
+  (`PUT /users/{id}/locations`) get only their branches. Asking for a branch you do not work at: `403 LOCATION_NOT_ALLOWED`.
+* The dashboard and alerts answer with `location_ids`: the branches covered (`null` = the whole business).
+* Sales, payments, returns, refunds, voids, profit and VAT count at the branch of the **sale**; stock, movements and
+  counts at their location; tills, shifts and cash movements at the till's branch; deliveries at the receiving branch.
+* Not tied to a branch: purchase orders and supplier invoices. `purchasing/summary` keeps them for the whole business
+  and says so with `orders_and_invoices_are_whole_business: true`. Overdue orders appear in alerts only for people
+  who work at every branch.
+* `tax/vat` for one branch has output VAT only: `input_is_whole_business_only: true`, no input VAT and
+  `vat_payable: null`. File the VAT return from the whole-business report.
+
 ## Stock transfers
 
 These move stock between two locations of the shop.

@@ -4,6 +4,7 @@ import { fmtDateTime, useMoney } from '../lib/hooks';
 import { useMoneyIn } from '../lib/currency';
 import { errorMessage, isForbidden, requestIdOf } from '../lib/errors';
 import { useApi, useAuth } from '../lib/session';
+import { BranchPicker, useReportBranch } from '../lib/branch';
 import { Badge, Card, DataTable, EmptyState, ErrorBox, PageHeader, Spinner, Stat } from '../ui';
 
 function isoDay(offset: number): string {
@@ -19,12 +20,14 @@ export function DashboardPage() {
   const { can } = useAuth();
   const money = useMoney();
   const moneyIn = useMoneyIn();
-  const dash = useQuery({ queryKey: ['dashboard'], queryFn: () => api.reports.dashboard(), refetchInterval: TIMING.dashboard });
+  const rb = useReportBranch();
+  const branch = rb.branch;
+  const dash = useQuery({ queryKey: ['dashboard', branch], queryFn: () => api.reports.dashboard({ location_id: branch }), refetchInterval: TIMING.dashboard, placeholderData: keepPreviousData });
   const trend = useQuery({
-    queryKey: ['sales-trend'],
+    queryKey: ['sales-trend', branch],
     enabled: can(P.reportsView),
     placeholderData: keepPreviousData,
-    queryFn: () => api.reports.salesSummary({ from: isoDay(-6), to: isoDay(0), interval: 'day' }),
+    queryFn: () => api.reports.salesSummary({ from: isoDay(-6), to: isoDay(0), interval: 'day', location_id: branch }),
   });
 
   if (dash.isPending) return <div className="row"><Spinner label="Loading dashboard" /> <span className="muted">Loading…</span></div>;
@@ -34,7 +37,7 @@ export function DashboardPage() {
 
   return (
     <>
-      <PageHeader title="Dashboard" subtitle={`Trading today · ${r.date}`} />
+      <PageHeader title="Dashboard" subtitle={`Trading today · ${r.date}${branch !== undefined ? ` · ${rb.name(branch)}` : ''}`} actions={<BranchPicker rb={rb} />} />
       <div className="grid stats">
         <Stat label="Sales today" value={money(r.sales_total)}
           sub={others.length

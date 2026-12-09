@@ -20,6 +20,11 @@ fn error(err: ReportingError) -> (StatusCode, Json<ApiErrorResponse>) {
         ReportingError::Invalid(message) => {
             (StatusCode::BAD_REQUEST, "INVALID_REPORT_FILTER", message)
         }
+        ReportingError::LocationNotAllowed => (
+            StatusCode::FORBIDDEN,
+            "LOCATION_NOT_ALLOWED",
+            "You do not work at that branch",
+        ),
         ReportingError::NotFound => (
             StatusCode::NOT_FOUND,
             "NOT_FOUND",
@@ -44,6 +49,18 @@ fn error(err: ReportingError) -> (StatusCode, Json<ApiErrorResponse>) {
         }),
     )
 }
+/// Which branches a report covers: the one asked for (if the user works there), else the user's own
+/// branches (`None` for people who work at every branch = the whole business).
+fn scope(auth: &AuthUser, mut q: ReportQuery) -> Result<ReportQuery, (StatusCode, Json<ApiErrorResponse>)> {
+    q.branches = match q.location_id {
+        Some(id) if !auth.may_use(id) => return Err(error(ReportingError::LocationNotAllowed)),
+        Some(id) => Some(vec![id]),
+        None => auth.branch_filter(),
+    };
+    q.every_branch = auth.locations.is_none();
+    Ok(q)
+}
+
 macro_rules! report_handler {
     ($name:ident, $service:ident) => {
         pub async fn $name(
@@ -51,6 +68,7 @@ macro_rules! report_handler {
             Extension(auth): Extension<AuthUser>,
             Query(query): Query<ReportQuery>,
         ) -> Result<Json<Value>, (StatusCode, Json<ApiErrorResponse>)> {
+            let query = scope(&auth, query)?;
             reporting_service::$service(&state.db, auth.company_id, &query)
                 .await
                 .map(Json)
@@ -82,6 +100,7 @@ pub async fn dashboard(
     Extension(auth): Extension<AuthUser>,
     Query(query): Query<ReportQuery>,
 ) -> Result<Json<Value>, (StatusCode, Json<ApiErrorResponse>)> {
+    let query = scope(&auth, query)?;
     reporting_service::dashboard(&state.db, auth.company_id, &query)
         .await
         .map(Json)
@@ -90,8 +109,10 @@ pub async fn dashboard(
 pub async fn alerts(
     State(state): State<SharedState>,
     Extension(auth): Extension<AuthUser>,
+    Query(query): Query<ReportQuery>,
 ) -> Result<Json<Value>, (StatusCode, Json<ApiErrorResponse>)> {
-    reporting_service::alerts(&state.db, auth.company_id)
+    let query = scope(&auth, query)?;
+    reporting_service::alerts(&state.db, auth.company_id, &query)
         .await
         .map(Json)
         .map_err(error)
@@ -102,6 +123,7 @@ pub async fn supplier_purchase_history(
     Path(id): Path<i64>,
     Query(query): Query<ReportQuery>,
 ) -> Result<Json<Value>, (StatusCode, Json<ApiErrorResponse>)> {
+    let query = scope(&auth, query)?;
     reporting_service::supplier_purchase_history(&state.db, auth.company_id, id, &query)
         .await
         .map(Json)
@@ -110,8 +132,10 @@ pub async fn supplier_purchase_history(
 pub async fn cash_registers(
     State(state): State<SharedState>,
     Extension(auth): Extension<AuthUser>,
+    Query(query): Query<ReportQuery>,
 ) -> Result<Json<Value>, (StatusCode, Json<ApiErrorResponse>)> {
-    reporting_service::cash_registers(&state.db, auth.company_id)
+    let query = scope(&auth, query)?;
+    reporting_service::cash_registers(&state.db, auth.company_id, &query)
         .await
         .map(Json)
         .map_err(error)

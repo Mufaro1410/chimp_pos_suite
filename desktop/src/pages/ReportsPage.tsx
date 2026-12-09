@@ -1,20 +1,25 @@
 import { P, d, formatQty, type ReportQuery } from '@chimppos/core';
 import { keepPreviousData, useQuery } from '@tanstack/react-query';
-import { useState, type ReactNode } from 'react';
+import { createContext, useContext, useState, type ReactNode } from 'react';
 import { errorMessage } from '../lib/errors';
 import { fmtDate, fmtDateTime, useMoney } from '../lib/hooks';
 import { CASH_MOVEMENT_LABEL, PO_STATUS, daysAgo, lastMonth, monthStart, payLabel, today } from '../lib/labels';
 import { useTaxMode } from '../lib/tax';
 import { useMoneyIn } from '../lib/currency';
 import { useApi, useAuth } from '../lib/session';
+import { BranchPicker, useReportBranch } from '../lib/branch';
 import { Alert, Badge, Button, Card, DataTable, EmptyState, ErrorBox, PageHeader, Pager, SelectField, Spinner, Stat, Tabs, TextField, type Column } from '../ui';
 
 type Row = Record<string, unknown>;
 type Tab = 'sales' | 'products' | 'inventory' | 'purchasing' | 'cash' | 'vat';
 const s = (v: unknown) => (v == null ? '' : String(v));
 
+/** The branch every report on the page is for (undefined = all the user's branches). */
+const BranchCtx = createContext<number | undefined>(undefined);
+
 export function ReportsPage() {
   const [tab, setTab] = useState<Tab>('sales');
+  const rb = useReportBranch();
   const [from, setFrom] = useState(daysAgo(6));
   const [to, setTo] = useState(today());
   const preset = (f: string, t: string) => { setFrom(f); setTo(t); };
@@ -23,8 +28,10 @@ export function ReportsPage() {
     <>
       <PageHeader title="Reports" subtitle="How the shop is doing: sales, profit, stock, purchasing and cash." />
       <Tabs tabs={[{ id: 'sales', label: 'Sales' }, { id: 'products', label: 'Products & profit' }, { id: 'inventory', label: 'Stock' }, { id: 'purchasing', label: 'Purchasing' }, { id: 'cash', label: 'Cash' }, { id: 'vat', label: 'VAT' }]} value={tab} onChange={setTab} />
+      {tab === 'inventory' && rb.branches.length > 1 && <div className="filters"><BranchPicker rb={rb} /></div>}
       {tab !== 'inventory' && (
         <div className="filters">
+          <BranchPicker rb={rb} />
           <TextField label="From" type="date" value={from} onChange={(e) => setFrom(e.target.value)} />
           <TextField label="To" type="date" value={to} onChange={(e) => setTo(e.target.value)} />
           <div className="row wrap" role="group" aria-label="Quick ranges">
@@ -37,21 +44,23 @@ export function ReportsPage() {
         </div>
       )}
       {!valid && tab !== 'inventory' ? <Alert>“From” must be on or before “To”.</Alert> : (
-        <>
+        <BranchCtx.Provider value={rb.branch}>
           {tab === 'sales' && <SalesTab from={from} to={to} />}
           {tab === 'products' && <ProductsTab from={from} to={to} />}
           {tab === 'inventory' && <InventoryTab />}
           {tab === 'purchasing' && <PurchasingTab from={from} to={to} />}
           {tab === 'cash' && <CashTab from={from} to={to} />}
           {tab === 'vat' && <VatTab from={from} to={to} />}
-        </>
+        </BranchCtx.Provider>
       )}
     </>
   );
 }
 
-function useReport(name: string, q: ReportQuery, enabled = true) {
+function useReport(name: string, query: ReportQuery, enabled = true) {
   const api = useApi();
+  const branch = useContext(BranchCtx);
+  const q = branch === undefined ? query : { ...query, location_id: branch };
   return useQuery({ queryKey: ['report', name, q], enabled, queryFn: () => api.reports.get(name, q), placeholderData: keepPreviousData });
 }
 
@@ -240,6 +249,9 @@ function PurchasingTab({ from, to }: { from: string; to: string }) {
   const x = sum.data as Row | undefined;
   return (
     <div className="stack">
+      {x?.orders_and_invoices_are_whole_business === true && (
+        <Alert tone="info">Purchase orders and supplier invoices are not tied to a branch, so they are for the whole business. Deliveries received are for this branch.</Alert>
+      )}
       <Loading q={sum}>
         <div className="grid stats">
           <Stat label="Orders placed" value={s((x?.purchase_orders as Row)?.count)} sub={money(s((x?.purchase_orders as Row)?.value))} />
@@ -304,7 +316,9 @@ function CashTab({ from, to }: { from: string; to: string }) {
 
 interface VatRate { tax_code: string; percent: string | null; exempt: boolean; sales_net: string; sales_vat: string; credits_net: string; credits_vat: string; net: string; vat: string }
 interface VatReport {
-  currency_code: string; timezone: string; from: string; to: string; vat_payable: string;
+  currency_code: string; timezone: string; from: string; to: string;
+  /** null for one branch: input VAT is not split by branch */
+  vat_payable: string | null; input_is_whole_business_only?: boolean;
   output: { by_rate: VatRate[]; standard_rated_net: string; zero_rated_net: string; exempt_net: string; net: string; vat: string; sales_without_vat: string };
   input: { invoice_count: number; net: string; vat: string; gross: string; other_currencies: { currency_code: string; invoice_count: number; vat: string; gross: string }[]; supplier_credit_notes: { count: number; amount: string } };
   /** the same, for each other currency used in the period */
@@ -321,6 +335,9 @@ function VatTab({ from, to }: { from: string; to: string }) {
       <Loading q={q}>
         {r && (
           <>
+            {r.input_is_whole_business_only && (
+              <Alert tone="info">This is the VAT on this branch’s sales only. Supplier invoices are not tied to a branch, so input VAT and the VAT payable are worked out for the whole business: choose “All branches” for your VAT return.</Alert>
+            )}
             {(r.other_currencies_vat ?? []).length > 0 && <h2 style={{ margin: 0 }}>{r.currency_code}</h2>}
             <VatSection r={r} />
             {(r.other_currencies_vat ?? []).map((o) => (
@@ -354,13 +371,19 @@ function VatSection({ r }: { r: VatReport }) {
     { key: 'n', header: 'Net supplies', align: 'right', render: (x) => money(s(x.net)) },
     { key: 'v', header: 'Output VAT', align: 'right', render: (x) => <strong>{money(s(x.vat))}</strong> },
   ];
-  const payable = d(r.vat_payable);
+  const payable = r.vat_payable == null ? null : d(r.vat_payable);
   return (
     <>
       <div className="grid stats">
         <Stat label="Output VAT (on sales)" value={money(r.output.vat)} sub={`on ${money(r.output.net)} of supplies`} />
-        <Stat label="Input VAT (on purchases)" value={money(r.input.vat)} sub={`${r.input.invoice_count} supplier invoice${r.input.invoice_count === 1 ? '' : 's'}`} />
-        <Stat label={payable.isNegative() ? 'VAT refundable' : 'VAT payable'} value={<span data-testid="vat-payable">{money(payable.abs().toFixed())}</span>} sub="output VAT less input VAT" tone={payable.isNegative() ? undefined : 'warn'} />
+        {payable ? (
+          <>
+            <Stat label="Input VAT (on purchases)" value={money(r.input.vat)} sub={`${r.input.invoice_count} supplier invoice${r.input.invoice_count === 1 ? '' : 's'}`} />
+            <Stat label={payable.isNegative() ? 'VAT refundable' : 'VAT payable'} value={<span data-testid="vat-payable">{money(payable.abs().toFixed())}</span>} sub="output VAT less input VAT" tone={payable.isNegative() ? undefined : 'warn'} />
+          </>
+        ) : (
+          <Stat label="VAT payable" value={<span data-testid="vat-payable">—</span>} sub="for the whole business only" />
+        )}
       </div>
       <TableCard title={`Output VAT by category (${r.currency_code})`} name={`vat-by-category-${r.currency_code}`} rows={r.output.by_rate as unknown as Row[]} columns={rateCols} empty="No VAT sales in this period" />
       <div className="grid two">
@@ -374,15 +397,17 @@ function VatSection({ r }: { r: VatReport }) {
           </dl>
         </Card>
         <Card title="Purchases">
+          {!payable ? <p className="muted" style={{ margin: 0 }}>Supplier invoices are not tied to a branch: see “All branches”.</p> : (
           <dl className="dl">
             <dt>Posted supplier invoices</dt><dd>{r.input.invoice_count}</dd>
             <dt>Purchases (excl. VAT)</dt><dd>{money(r.input.net)}</dd>
             <dt>Input VAT</dt><dd><strong>{money(r.input.vat)}</strong></dd>
             <dt>Total invoiced</dt><dd>{money(r.input.gross)}</dd>
           </dl>
+          )}
         </Card>
       </div>
-      {r.input.supplier_credit_notes.count > 0 && (
+      {payable && r.input.supplier_credit_notes.count > 0 && (
         <Alert tone="info">{r.input.supplier_credit_notes.count} supplier credit note(s) worth {money(r.input.supplier_credit_notes.amount)} were received in this period. Credit notes do not record their VAT separately, so reduce your input VAT by the VAT shown on them.</Alert>
       )}
     </>

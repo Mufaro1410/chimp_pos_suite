@@ -1015,6 +1015,25 @@ await step('7 and 30 days compare with the period before; tapping a sale opens i
   await button('Back').click();
   await button('Today').click();
 });
+await step('with two branches the overview starts at this phone’s branch and can show the other or all', async () => {
+  const home = (await api('/locations', { token }))[0];
+  const gweru = await api('/locations', { method: 'POST', token, body: { name: 'Gweru Branch', code: `GW${sfx}`.slice(0, 10), location_type: 'store' } });
+  await page.reload();
+  await page.getByRole('tab', { name: 'Overview' }).click();
+  const chips = page.getByTestId('overview-branches');
+  await chips.getByRole('button', { name: home.name, pressed: true }).waitFor(T);
+  const dash = await api('/reports/dashboard', { token });
+  const today = await api(`/reports/sales/summary?from=${dash.date}&to=${dash.date}&interval=day&location_id=${home.id}`, { token });
+  await page.getByTestId('owner-sales').getByText(new RegExp(Number(today.net_sales).toFixed(2).replace('.', '\\.'))).waitFor(T);
+  await chips.getByRole('button', { name: 'Gweru Branch' }).click();
+  await chips.getByRole('button', { name: 'Gweru Branch', pressed: true }).waitFor(T);
+  await page.getByTestId('owner-sales').getByText(/\$0\.00/).waitFor(T);
+  await shot('M18b-overview-branch');
+  await chips.getByRole('button', { name: 'All branches' }).click();
+  await chips.getByRole('button', { name: 'All branches', pressed: true }).waitFor(T);
+  // close the extra branch again so the rest of the run has one
+  await api(`/locations/${gweru.id}`, { method: 'PUT', token, body: { expected_version: gweru.version, name: gweru.name, location_type: gweru.location_type, address: null, is_active: false } });
+});
 await step('alerts on this phone: off in a browser', async () => {
   await button('Settings').click();
   await page.getByTestId('alerts-unavailable').getByText(/not in a browser/).waitFor(T);

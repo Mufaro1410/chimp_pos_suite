@@ -158,6 +158,27 @@ await step('limit the cashier to one branch; the list shows where each person wo
   await shot('A7-user-branches');
 });
 
+await step('reports and the dashboard filter by branch; VAT payable is for the whole business only', async () => {
+  await nav('Reports');
+  await page.getByRole('button', { name: 'Today' }).click();
+  await page.getByTestId('gross-sales').getByText('$18.00').waitFor(T);
+  await page.getByLabel('Branch').selectOption({ label: 'Mutare Branch' });
+  await page.getByTestId('gross-sales').getByText('$0.00').waitFor(T);
+  await page.getByRole('tab', { name: 'VAT' }).click();
+  await page.getByText('This is the VAT on this branch’s sales only').waitFor(T);
+  await page.getByTestId('vat-payable').getByText('—').waitFor(T);
+  await shot('C2b-reports-branch');
+  await page.getByLabel('Branch').selectOption({ label: 'All branches' });
+  await page.getByText('This is the VAT on this branch’s sales only').waitFor({ state: 'detached', ...T });
+  await nav('Dashboard');
+  await page.locator('.stat', { hasText: 'Sales today' }).getByText('$18.00').waitFor(T);
+  await page.getByLabel('Branch').selectOption({ label: 'Mutare Branch' });
+  await page.locator('.page-header p').getByText(/Trading today · .* · Mutare Branch/).waitFor(T);
+  await page.locator('.stat', { hasText: 'Sales today' }).getByText('$0.00').waitFor(T);
+  await page.getByLabel('Branch').selectOption({ label: 'All branches' });
+  await page.locator('.stat', { hasText: 'Sales today' }).getByText('$18.00').waitFor(T);
+});
+
 section('Settings');
 await step('rename the shop: the new name shows in the top bar', async () => {
   await nav('Settings');

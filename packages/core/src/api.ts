@@ -257,10 +257,11 @@ export function createApi(http: HttpClient) {
       check: () => http.post<PushCheckReport>('/notifications/check'),
     },
     reports: {
-      dashboard: () => http.get<DashboardReport>('/reports/dashboard'),
+      /** `location_id`: one branch; without it, every branch the user works at. */
+      dashboard: (q: { location_id?: number; threshold?: string } = {}) => http.get<DashboardReport>('/reports/dashboard', q as Query),
       /** What the owner should look at: low and out of stock, till shortfalls, overdue orders, voids, … */
-      alerts: () => http.get<AlertsReport>('/reports/alerts'),
-      salesSummary: (q: { from?: string; to?: string; interval?: 'day' | 'week' | 'month' }) =>
+      alerts: (q: { location_id?: number } = {}) => http.get<AlertsReport>('/reports/alerts', q as Query),
+      salesSummary: (q: { from?: string; to?: string; interval?: 'day' | 'week' | 'month'; location_id?: number }) =>
         http.get<SalesSummaryReport>('/reports/sales/summary', q),
       /** Any report under /reports, e.g. `get('sales/by-product', {from, to})`. */
       get: (name: string, q: ReportQuery = {}) => http.get<ReportData>(`/reports/${name}`, q as Query),

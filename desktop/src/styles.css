@@ -175,3 +175,4 @@ table.table { width: 100%; border-collapse: collapse; }
 }
 .bars { justify-content: center; } .bars .bar { max-width: 64px; }
 .bar-labels { display: flex; gap: 8px; justify-content: center; } .bar-labels .bar-label { flex: 1; max-width: 64px; }
+.branch-picker { min-width: 190px; }
