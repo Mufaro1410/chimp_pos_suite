@@ -7,6 +7,7 @@ import { PO_STATUS, today } from '../lib/labels';
 import { useApi, useAuth } from '../lib/session';
 import { Alert, Badge, Button, ConfirmDialog, DataTable, EmptyState, ErrorBox, Modal, PageHeader, Pager, SearchInput, SelectField, Spinner, Tabs, TextAreaField, TextField } from '../ui';
 import { useToast } from '../ui/toast';
+import { useTaxMode } from '../lib/tax';
 import { InvoiceForm } from './SuppliersPage';
 
 type Filter = 'open' | 'draft' | 'ordered' | 'partially_received' | 'received' | 'cancelled' | 'all';
@@ -59,6 +60,7 @@ function usePoInvalidate() {
 }
 
 function OrderDetail({ id, onClose, onEdit }: { id: number; onClose: () => void; onEdit: (o: PurchaseOrder) => void }) {
+  const costHead = useTaxMode().vatRegistered ? 'Unit cost (excl. VAT)' : 'Unit cost';
   const api = useApi();
   const { can } = useAuth();
   const money = useMoney();
@@ -116,7 +118,7 @@ function OrderDetail({ id, onClose, onEdit }: { id: number; onClose: () => void;
             { key: 'o', header: 'Ordered', align: 'right', render: (i) => `${formatQty(i.ordered_quantity)} ${i.unit_code}` },
             { key: 'r', header: 'Received', align: 'right', render: (i) => formatQty(i.received_quantity) },
             { key: 'w', header: 'Still to come', align: 'right', render: (i) => (d(i.outstanding_quantity).gt(0) ? <strong>{formatQty(i.outstanding_quantity)}</strong> : '—') },
-            { key: 'c', header: 'Unit cost', align: 'right', render: (i) => money(i.unit_cost) },
+            { key: 'c', header: costHead, align: 'right', render: (i) => money(i.unit_cost) },
             { key: 't', header: 'Total', align: 'right', render: (i) => money(i.line_total) },
           ]} />
           {(receipts.data?.length ?? 0) > 0 && (
@@ -141,6 +143,7 @@ function OrderDetail({ id, onClose, onEdit }: { id: number; onClose: () => void;
 }
 
 function ReceiveDialog({ order, onClose }: { order: PurchaseOrder; onClose: () => void }) {
+  const costHead = useTaxMode().vatRegistered ? 'Unit cost (excl. VAT)' : 'Unit cost';
   const api = useApi();
   const toast = useToast();
   const invalidate = usePoInvalidate();
@@ -188,7 +191,7 @@ function ReceiveDialog({ order, onClose }: { order: PurchaseOrder; onClose: () =
           { key: 'p', header: 'Product', render: (i) => <><strong>{i.product_name}</strong> <span className="muted">{i.variant_name}</span></> },
           { key: 'w', header: 'Still to come', align: 'right', render: (i) => formatQty(i.outstanding_quantity) },
           { key: 'q', header: 'Received now', render: (i) => <input className="input qty-input" aria-label={`Received quantity of ${i.product_name} ${i.variant_name}`} inputMode="decimal" value={qty[i.id] ?? ''} onChange={(e) => setQty({ ...qty, [i.id]: e.target.value })} /> },
-          { key: 'c', header: 'Unit cost', render: (i) => <input className="input money-input" aria-label={`Unit cost of ${i.product_name} ${i.variant_name}`} inputMode="decimal" value={cost[i.id] ?? ''} onChange={(e) => setCost({ ...cost, [i.id]: e.target.value })} /> },
+          { key: 'c', header: costHead, render: (i) => <input className="input money-input" aria-label={`Unit cost of ${i.product_name} ${i.variant_name}`} inputMode="decimal" value={cost[i.id] ?? ''} onChange={(e) => setCost({ ...cost, [i.id]: e.target.value })} /> },
         ]} />
         <TextAreaField label="Notes" value={notes} onChange={(e) => setNotes(e.target.value)} hint="e.g. delivery note number, damaged cartons" />
       </div>
@@ -201,6 +204,7 @@ function ReceiveDialog({ order, onClose }: { order: PurchaseOrder; onClose: () =
 interface OLine { key: string; variantId: number; label: string; qty: string; cost: string }
 
 function OrderForm({ order, onClose, onSaved }: { order: PurchaseOrder | null; onClose: () => void; onSaved: (o: PurchaseOrder) => void }) {
+  const costHead = useTaxMode().vatRegistered ? 'Unit cost (excl. VAT)' : 'Unit cost';
   const api = useApi();
   const toast = useToast();
   const money = useMoney();
@@ -254,7 +258,7 @@ function OrderForm({ order, onClose, onSaved }: { order: PurchaseOrder | null; o
           columns={[
             { key: 'p', header: 'Product', render: (l) => l.label },
             { key: 'q', header: 'Quantity', render: (l) => <input className="input qty-input" aria-label={`Order quantity of ${l.label}`} inputMode="decimal" value={l.qty} onChange={(e) => set(l.key, { qty: e.target.value })} /> },
-            { key: 'c', header: 'Unit cost', render: (l) => <input className="input money-input" aria-label={`Order cost of ${l.label}`} inputMode="decimal" value={l.cost} onChange={(e) => set(l.key, { cost: e.target.value })} /> },
+            { key: 'c', header: costHead, render: (l) => <input className="input money-input" aria-label={`Order cost of ${l.label}`} inputMode="decimal" value={l.cost} onChange={(e) => set(l.key, { cost: e.target.value })} /> },
             { key: 't', header: 'Total', align: 'right', render: (l) => money(d(l.qty).times(d(l.cost)).toFixed()) },
             { key: 'x', header: '', render: (l) => <Button small variant="ghost" aria-label={`Remove ${l.label}`} onClick={() => setLines((ls) => ls.filter((x) => x.key !== l.key))}>✕</Button> },
           ]} />

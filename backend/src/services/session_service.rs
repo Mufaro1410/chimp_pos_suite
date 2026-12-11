@@ -585,7 +585,8 @@ pub async fn me(db: &PgPool, company: Uuid, user: Uuid) -> ApiResult<Value> {
         "SELECT jsonb_build_object('id', id, 'name', name, 'default_currency', default_currency::text, \
          'locale', locale, 'timezone', timezone, 'vat_registered', vat_registered, \
          'prices_include_tax', prices_include_tax, 'tin', tin, 'vat_number', vat_number, \
-         'logo_version', COALESCE((SELECT version FROM company_logos l WHERE l.company_id = companies.id), 0)) \
+         'logo_version', COALESCE((SELECT version FROM company_logos l WHERE l.company_id = companies.id), 0), \
+         'till_can_add_customers', till_can_add_customers) \
          FROM companies WHERE id = $1",
     )
     .bind(company)

@@ -101,6 +101,7 @@ fn required_permission(method: &Method, path: &str) -> Option<&'static str> {
         (&Method::GET, "/api/v1/products") => Some("products.view"),
 
         (&Method::POST, "/api/v1/products") => Some("products.create"),
+        (&Method::POST, "/api/v1/products/import") => Some("products.create"),
 
         (&Method::POST, p) if p.starts_with("/api/v1/products/") && p.ends_with("/variants") => {
             Some("products.create")
@@ -230,6 +231,9 @@ fn required_permission(method: &Method, path: &str) -> Option<&'static str> {
 
         // Customer and supplier management
         (&Method::GET, "/api/v1/customers") => Some("customers.view"),
+        // a cashier adding a customer at the till (only where the shop allows it: checked in the handler)
+        (&Method::POST, "/api/v1/customers/till") => Some("sales.create"),
+        (&Method::PUT, "/api/v1/shop/till-customers") => Some("settings.manage"),
         (&Method::POST, "/api/v1/customers") => Some("customers.profile.manage"),
         (&Method::PUT, p) if p.starts_with("/api/v1/customers/") => {
             Some("customers.profile.manage")

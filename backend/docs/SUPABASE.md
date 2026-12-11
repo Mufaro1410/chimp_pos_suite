@@ -22,6 +22,7 @@ In the Supabase dashboard, **New project** (one for staging, one for production 
   leaving it on publishes the tables in `public` to anyone with the project's public key.
 - Plan: staging can be on Free (it pauses after a week without use); production on **Pro** (daily backups,
   never paused). Add **Point-in-Time Recovery** once real shops depend on it: daily backups alone can lose up to a day.
+- Keep a copy outside Supabase too: the server's nightly encrypted backup to Amazon S3, [BACKUPS.md](BACKUPS.md).
 
 If the project already exists: **Project Settings → Data API → disable** (or remove `public` from the exposed schemas).
 The Security Advisor should then show no "RLS disabled" warnings for ChimpPOS's tables.

@@ -67,8 +67,8 @@ pub const CASHIER_PERMISSIONS: &[&str] = &[
     "products.view",
     "inventory.view",
     "customers.view",
-    "customers.manage",
-    "customers.profile.manage",
+    // not customers.manage / customers.profile.manage: cashiers add customers only at the till,
+    // and only where the shop allows it (POST /customers/till)
     "customers.payment",
     "sales.view",
     "sales.create",

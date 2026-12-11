@@ -29,6 +29,8 @@ export interface RequestOptions {
   /** Attach the bearer token and retry once after a refresh on 401 (default true). */
   auth?: boolean;
   signal?: AbortSignal;
+  /** A longer time limit for one slow request (an import), instead of the client's default. */
+  timeoutMs?: number;
 }
 
 export interface HttpClientOptions {
@@ -106,7 +108,7 @@ export class HttpClient {
     }
 
     const controller = new AbortController();
-    const timer = setTimeout(() => controller.abort(new Error('timeout')), this.timeoutMs);
+    const timer = setTimeout(() => controller.abort(new Error('timeout')), opts.timeoutMs ?? this.timeoutMs);
     const onAbort = () => controller.abort(opts.signal?.reason);
     opts.signal?.addEventListener('abort', onAbort, { once: true });
 

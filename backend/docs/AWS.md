@@ -199,8 +199,9 @@ New database migrations run by themselves before the server starts.
 
 **Backups:** RDS keeps automatic daily backups for 14 days and can restore the database to any minute in
 that time (**Actions** → **Restore to point in time**; this makes a *new* database, then you point
-`DATABASE_URL` at it). Manual snapshots stay until you delete them. Try a restore once, so you know how
-before you need it.
+`DATABASE_URL` at it). Manual snapshots stay until you delete them. On top of that, set up the nightly
+encrypted copy to S3 in another region, checked by restoring it every night, with an email when it fails:
+**[BACKUPS.md](BACKUPS.md)** (about 20 minutes). Try a restore once, so you know how before you need it.
 
 **Watch:** RDS → `chimppos-db` → **Monitoring** shows CPU, connections and free storage. A CloudWatch
 alarm on *FreeStorageSpace* below 2 GB is worth adding.

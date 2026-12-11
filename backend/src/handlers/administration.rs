@@ -94,6 +94,25 @@ pub async fn delete_logo(
         .map(|_| StatusCode::NO_CONTENT)
         .map_err(error)
 }
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct TillCustomersSetting {
+    pub enabled: bool,
+}
+/// Whether cashiers may add customers at the till.
+pub async fn put_till_customers(
+    State(s): State<SharedState>,
+    Extension(a): Extension<AuthUser>,
+    Json(q): Json<TillCustomersSetting>,
+) -> Result<Json<serde_json::Value>, (StatusCode, Json<ApiErrorResponse>)> {
+    sqlx::query("UPDATE companies SET till_can_add_customers=$1 WHERE id=$2")
+        .bind(q.enabled)
+        .bind(a.company_id)
+        .execute(&s.db)
+        .await
+        .map_err(|e| error(e.into()))?;
+    Ok(Json(serde_json::json!({ "till_can_add_customers": q.enabled })))
+}
 pub async fn update_shop(
     State(s): State<SharedState>,
     Extension(a): Extension<AuthUser>,

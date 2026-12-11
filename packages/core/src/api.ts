@@ -2,6 +2,7 @@ import { ApiError, HttpClient, type Query } from './http';
 import { fetchPage } from './pagination';
 import { uuid } from './uuid';
 import type {
+  ProductImportRow, ProductImportReport, ProductExportRow,
   PushCheckReport,
   PushDevice,
   PushSendReport,
@@ -60,6 +61,10 @@ export function createApi(http: HttpClient) {
     },
 
     products: {
+      /** Bulk import: `validate` previews (saves nothing); `apply` saves only when no row has an error. */
+      import: (b: { mode: 'validate' | 'apply'; location_id?: number; rows: ProductImportRow[] }) =>
+        http.post<ProductImportReport>('/products/import', b, { timeoutMs: 180_000 }),
+      export: () => http.get<{ items: ProductExportRow[] }>('/products/export'),
       page: (a: PageArgs & { search?: string; categoryId?: number }) =>
         fetchPage<Product>(http, '/products', { search: a.search, category_id: a.categoryId }, ...pg(a)),
       get: (id: number) => http.get<Product>(`/products/${id}`),
@@ -120,6 +125,8 @@ export function createApi(http: HttpClient) {
       page: (a: PageArgs & { search?: string; active?: boolean }) =>
         fetchPage<Customer>(http, '/customers', { search: a.search, is_active: a.active }, ...pg(a)),
       create: (b: CustomerInput) => http.post<Customer>('/customers', b),
+      /** A cashier adds a customer at the till (only in shops that allow it: `company.till_can_add_customers`). */
+      tillCreate: (b: { name: string; phone?: string | null; tax_number?: string | null }) => http.post<Customer>('/customers/till', b),
       update: (id: number, b: CustomerInput & { expected_version: number; is_active: boolean }) =>
         http.put<Customer>(`/customers/${id}`, b),
       creditPolicy: (id: number, b: { expected_version: number; credit_enabled: boolean; credit_limit: Dec; payment_terms_days: number }) =>
@@ -275,6 +282,8 @@ export function createApi(http: HttpClient) {
       /** A PNG, JPEG or WebP data URL of at most 256 KB (settings.manage). */
       setLogo: (data_url: string) => http.put<ShopLogo>('/shop/logo', { data_url }),
       removeLogo: () => http.delete<void>('/shop/logo'),
+      /** Whether cashiers may add customers at the till (settings.manage). */
+      setTillCustomers: (enabled: boolean) => http.put<{ till_can_add_customers: boolean }>('/shop/till-customers', { enabled }),
     },
 
     users: {
@@ -323,6 +332,8 @@ export function createApi(http: HttpClient) {
       /** `location_id` may be left out only while the shop has a single device. */
       retire: (b: { location_id?: number } = {}) => http.post<FiscalStatus>('/fiscal/devices/retire', b),
       closeDay: (b: { location_id?: number } = {}) => http.post<FiscalStatus>('/fiscal/days/close', b),
+      /** Close the branch's day by itself at `time` (shop time, HH:MM). */
+      autoClose: (b: { location_id?: number; enabled: boolean; time: string }) => http.post<FiscalStatus>('/fiscal/auto-close', b),
       /** Sends whatever is waiting, at every branch. */
       sync: () => http.post<FiscalStatus>('/fiscal/sync'),
       days: (q: { location_id?: number; limit?: number; offset?: number } = {}) => http.get<FiscalDaySummary[]>('/fiscal/days', q),

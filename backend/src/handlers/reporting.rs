@@ -77,6 +77,7 @@ macro_rules! report_handler {
     };
 }
 report_handler!(sales_summary, sales_summary);
+report_handler!(inventory_cost_changes, cost_changes);
 report_handler!(sales_by_product, sales_by_product);
 report_handler!(sales_by_category, sales_by_category);
 report_handler!(sales_by_payment_method, sales_by_payment_method);

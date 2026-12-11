@@ -1101,6 +1101,31 @@ await step('a cashier sees no Overview tab', async () => {
   await page.getByText('The cart is empty').waitFor(T);
   expectEq(await page.getByRole('tab', { name: 'Overview' }).count(), 0, 'overview tabs for a cashier');
 });
+await step('a cashier adds a customer at the till only when the shop allows it', async () => {
+  await button('Choose customer').click();
+  await page.getByLabel('Find a customer').fill('Nobody by this name');
+  await page.getByText(/Ask a manager to add the customer/).waitFor(T);
+  expectEq(await button('New customer').count(), 0, 'New customer while the shop has it off');
+  await button('Back').click();
+  await api('/shop/till-customers', { method: 'PUT', token, body: { enabled: true } });
+  await page.reload();
+  await page.getByText('The cart is empty').waitFor(T);
+  await button('Choose customer').click();
+  await page.getByLabel('Find a customer').fill('Rudo Moyo');
+  await button('New customer').click();
+  expectEq(await page.getByRole('textbox', { name: 'Name', exact: true }).inputValue(), 'Rudo Moyo', 'the search text becomes the name');
+  await page.getByRole('textbox', { name: 'TIN', exact: true }).fill('123');
+  await button('Add and choose').click();
+  await page.getByText('A TIN has 10 digits.').waitFor(T);
+  await page.getByRole('textbox', { name: 'TIN', exact: true }).fill('2000123456');
+  await page.getByRole('textbox', { name: 'Phone', exact: true }).fill('0772 111 222');
+  await shot('M33b-till-new-customer');
+  await button('Add and choose').click();
+  await page.getByTestId('sale-customer').getByText('Rudo Moyo').waitFor(T);
+  const found = await api('/customers?search=Rudo', { token });
+  const rudo = (Array.isArray(found) ? found : found.items)[0];
+  expectEq(rudo?.tax_number, '2000123456', 'Rudo’s TIN');
+});
 
 section('Appearance');
 await step('with the phone set to dark, the app opens dark', async () => {

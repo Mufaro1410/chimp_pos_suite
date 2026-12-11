@@ -5,7 +5,7 @@ import { useRef, useState } from 'react';
 import { errorMessage } from '../lib/errors';
 import { useShopBasics } from '../lib/hooks';
 import { useApi, useAuth, useClient } from '../lib/session';
-import { Alert, Button, Card } from '../ui';
+import { Alert, Button, Card, CheckField } from '../ui';
 import { useToast } from '../ui/toast';
 
 /** ChimpPOS's own mark, used when the shop has no logo (or it cannot be loaded). */
@@ -130,6 +130,35 @@ export function ShopLogoCard() {
             {logo && <Button variant="ghost" loading={remove.isPending} onClick={() => { setError(null); remove.mutate(); }}>Remove logo</Button>}
           </div>
         )}
+      </div>
+    </Card>
+  );
+}
+
+/** Settings → Till: whether cashiers may add customers at the till (to put a name on the receipt). */
+export function TillCustomersCard() {
+  const api = useApi();
+  const { user, can } = useAuth();
+  const { auth } = useClient();
+  const toast = useToast();
+  const [on, setOn] = useState(!!user?.company?.till_can_add_customers);
+  const save = useMutation({
+    mutationFn: (enabled: boolean) => { setOn(enabled); return api.shop.setTillCustomers(enabled); },
+    onSuccess: async (r) => {
+      toast.success(r.till_can_add_customers ? 'Cashiers can now add customers at the till' : 'Only managers add customers now');
+      await auth.reloadUser().catch(() => undefined);
+    },
+    onError: (e, enabled) => { setOn(!enabled); toast.error(errorMessage(e)); },
+  });
+  return (
+    <Card title="Customers at the till">
+      <div className="stack" aria-label="Customers at the till">
+        <CheckField label="Cashiers can add a customer at the till" checked={on} disabled={!can(P.settingsManage) || save.isPending}
+          onChange={(e) => save.mutate(e.target.checked)} />
+        <p className="muted" style={{ margin: 0 }}>
+          The cashier types the customer’s name, phone and (for VAT-registered businesses) TIN, and the name prints on the
+          receipt. Cashiers cannot change customers or give credit: managers do that on the Customers page.
+        </p>
       </div>
     </Card>
   );

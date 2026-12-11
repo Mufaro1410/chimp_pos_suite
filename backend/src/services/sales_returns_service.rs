@@ -347,7 +347,7 @@ pub async fn create_return(
 
     let mut return_items = request.items;
     return_items.sort_by_key(|item| item.sale_item_id);
-    let mut stock_restorations: Vec<(i64, Decimal)> = Vec::new();
+    let mut stock_restorations: Vec<(i64, Decimal, Option<Decimal>)> = Vec::new();
 
     for item in return_items {
         let original = sqlx::query(
@@ -358,7 +358,8 @@ pub async fn create_return(
                 si.line_total,
                 si.unit_code,
                 u.allows_decimal,
-                p.track_inventory
+                p.track_inventory,
+                si.unit_cost
             FROM sale_items si
             JOIN product_variants pv
               ON pv.id = si.variant_id AND pv.company_id = si.company_id
@@ -466,12 +467,13 @@ pub async fn create_return(
         .map_err(SalesReturnsError::Database)?;
 
         if track_inventory && item.item_condition == "resellable" {
-            stock_restorations.push((variant_id, item.quantity));
+            let unit_cost: Option<Decimal> = original.try_get("unit_cost").map_err(SalesReturnsError::Database)?;
+            stock_restorations.push((variant_id, item.quantity, unit_cost));
         }
     }
 
-    stock_restorations.sort_by_key(|(variant_id, _)| *variant_id);
-    for (variant_id, quantity) in stock_restorations {
+    stock_restorations.sort_by_key(|(variant_id, _, _)| *variant_id);
+    for (variant_id, quantity, unit_cost) in stock_restorations {
         sqlx::query(
             r#"
             INSERT INTO stock_balances (
@@ -528,6 +530,18 @@ pub async fn create_return(
         .execute(&mut *tx)
         .await
         .map_err(SalesReturnsError::Database)?;
+
+        // back on the shelf at what it cost when it was sold (weighted average cost)
+        sqlx::query("SELECT blend_variant_cost($1,$2,$3,$4,'customer_return','sale_return',$5,$6)")
+            .bind(company_id)
+            .bind(variant_id)
+            .bind(quantity)
+            .bind(unit_cost)
+            .bind(return_id.to_string())
+            .bind(user_id)
+            .execute(&mut *tx)
+            .await
+            .map_err(SalesReturnsError::Database)?;
     }
 
     // Fiscal credit note for the returned goods (when the sale was fiscalised).
@@ -1046,7 +1060,7 @@ pub async fn void_sale(
 
     let items = sqlx::query(
         r#"
-        SELECT si.variant_id, si.quantity, p.track_inventory
+        SELECT si.variant_id, si.quantity, p.track_inventory, si.unit_cost
         FROM sale_items si
         JOIN product_variants pv
           ON pv.id=si.variant_id AND pv.company_id=si.company_id
@@ -1133,6 +1147,18 @@ pub async fn void_sale(
         .execute(&mut *tx)
         .await
         .map_err(SalesReturnsError::Database)?;
+
+        let unit_cost: Option<Decimal> = item.try_get("unit_cost").map_err(SalesReturnsError::Database)?;
+        sqlx::query("SELECT blend_variant_cost($1,$2,$3,$4,'sale_void','sale_void',$5,$6)")
+            .bind(company_id)
+            .bind(variant_id)
+            .bind(quantity)
+            .bind(unit_cost)
+            .bind(sale_id.to_string())
+            .bind(user_id)
+            .execute(&mut *tx)
+            .await
+            .map_err(SalesReturnsError::Database)?;
     }
 
     for refund in request.refunds {

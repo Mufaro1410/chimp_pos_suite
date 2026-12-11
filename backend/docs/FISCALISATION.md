@@ -101,6 +101,12 @@ separately.
 4. **Close the day.** *Fiscalisation → Close fiscal day* totals the day's counters, signs them, and reports
    the close. The app warns you once a day has been open for 24 hours. The Z report can be printed from the
    Fiscal days tab.
+5. **Or let it close by itself.** Each branch closes its fiscal day automatically at a set time,
+   **23:30 by default** (in the shop's time zone), so a forgotten close doesn't block the next day. A branch
+   that trades late sets a later time (for example 02:00: a day opened before 02:00 closes at 02:00, a day
+   opened after it closes at 02:00 the next night) or switches it off, under *Fiscalisation → the branch →
+   Close the fiscal day automatically at*. A day already closed by hand is left alone. A day closed this way
+   shows *· automatically* in the Fiscal days tab, and the worker reports the close as usual.
 
 Signing follows the Fiscal Device Gateway API v7.2:
 * each receipt is hashed (SHA-256) and signed with ECDSA P-256;
@@ -168,6 +174,7 @@ All endpoints are under `/api/v1` and need a bearer token.
 | `POST /fiscal/devices/zimra` | `fiscal.manage` | `{location_id?, environment: test\|production, device_id, serial_no, activation_key}` |
 | `POST /fiscal/devices/retire` | `fiscal.manage` | `{location_id?}`: retire a branch's device (its day must be closed). The branch may be left out only while the shop has one device |
 | `POST /fiscal/days/close` | `fiscal.manage` | `{location_id?}`: close a branch's open fiscal day (same rule) |
+| `POST /fiscal/auto-close` | `fiscal.manage` | `{location_id?, enabled, time: "HH:MM"}`: a branch's automatic close. `GET /fiscal/status` shows it per branch as `auto_close: {enabled, time}`; days carry `closed_automatically` |
 | `GET /fiscal/days?location_id=` · `GET /fiscal/days/{id}` | `fiscal.view` | Days (all branches, or one), and the X/Z report with its counters |
 | `GET /fiscal/receipts?status=&location_id=` | `fiscal.view` | Fiscal receipts with branch, status and validation errors |
 | `POST /fiscal/sync` | `fiscal.manage` | Deliver pending work now, at every branch |

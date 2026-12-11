@@ -135,7 +135,7 @@ pub async fn create_product_variant(
     Path(product_id): Path<i64>,
     Json(request): Json<ProductVariantRequest>,
 ) -> Result<(StatusCode, Json<ProductVariant>), (StatusCode, Json<ApiErrorResponse>)> {
-    product_service::create_product_variant(&state, auth.company_id, product_id, request)
+    product_service::create_product_variant(&state, auth.company_id, auth.user_id, product_id, request)
         .await
         .map(|variant| (StatusCode::CREATED, Json(variant)))
         .map_err(map_error)
@@ -150,6 +150,7 @@ pub async fn update_product_variant(
     product_service::update_product_variant(
         &state,
         auth.company_id,
+        auth.user_id,
         product_id,
         variant_id,
         request,

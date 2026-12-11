@@ -146,7 +146,7 @@ pub async fn create_product(
     Extension(auth): Extension<AuthUser>,
     Json(request): Json<CreateProductRequest>,
 ) -> Result<(StatusCode, Json<Product>), (StatusCode, Json<ApiErrorResponse>)> {
-    product_service::create_product(&state, auth.company_id, request)
+    product_service::create_product(&state, auth.company_id, auth.user_id, request)
         .await
         .map(|product| (StatusCode::CREATED, Json(product)))
         .map_err(map_error)
@@ -158,7 +158,7 @@ pub async fn update_product(
     Path(id): Path<i64>,
     Json(request): Json<UpdateProductRequest>,
 ) -> Result<(StatusCode, Json<Product>), (StatusCode, Json<ApiErrorResponse>)> {
-    product_service::update_product(&state, auth.company_id, id, request)
+    product_service::update_product(&state, auth.company_id, auth.user_id, id, request)
         .await
         .map(|product| (StatusCode::OK, Json(product)))
         .map_err(map_error)
@@ -173,4 +173,47 @@ pub async fn delete_product(
         .await
         .map(|()| StatusCode::NO_CONTENT)
         .map_err(map_error)
+}
+
+fn import_error(e: crate::services::product_import_service::ImportError) -> (StatusCode, Json<ApiErrorResponse>) {
+    use crate::services::product_import_service::ImportError;
+    let (status, code, message) = match e {
+        ImportError::BadRequest(m) => (StatusCode::BAD_REQUEST, "IMPORT_INVALID", m),
+        ImportError::Database(e) => {
+            tracing::error!(error = %e, "product import failed");
+            (StatusCode::INTERNAL_SERVER_ERROR, "INTERNAL_SERVER_ERROR", "The import could not be completed".to_string())
+        }
+    };
+    (status, Json(ApiErrorResponse { error: ApiErrorDetail { code: code.into(), message } }))
+}
+
+/// Products → Import: `validate` previews, `apply` saves (only when no row has an error).
+pub async fn import_products(
+    State(state): State<SharedState>,
+    Extension(auth): Extension<AuthUser>,
+    Json(request): Json<crate::services::product_import_service::ImportRequest>,
+) -> Result<Json<crate::services::product_import_service::ImportReport>, (StatusCode, Json<ApiErrorResponse>)> {
+    use crate::services::{product_import_service as imp, sync_service::has_permission};
+    let db = &state.db;
+    let perm = |k: &'static str| has_permission(db, auth.company_id, auth.user_id, k);
+    let rights = imp::Rights {
+        update: perm("products.update").await.map_err(|e| import_error(e.into()))?,
+        adjust_stock: perm("inventory.adjust").await.map_err(|e| import_error(e.into()))?,
+    };
+    let a = auth.clone();
+    imp::import(db, auth.company_id, auth.user_id, move |l| a.may_use(l), rights, request)
+        .await
+        .map(Json)
+        .map_err(import_error)
+}
+
+/// Every product in the import layout.
+pub async fn export_products(
+    State(state): State<SharedState>,
+    Extension(auth): Extension<AuthUser>,
+) -> Result<Json<serde_json::Value>, (StatusCode, Json<ApiErrorResponse>)> {
+    crate::services::product_import_service::export(&state.db, auth.company_id)
+        .await
+        .map(|items| Json(serde_json::json!({ "items": items })))
+        .map_err(|e| import_error(e.into()))
 }

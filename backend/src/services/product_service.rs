@@ -359,6 +359,7 @@ async fn fetch_products(
 pub async fn create_product(
     state: &AppState,
     company_id: Uuid,
+    actor: Uuid,
     request: CreateProductRequest,
 ) -> Result<Product, ProductError> {
     validate_product(&request.name, &request.variant)?;
@@ -370,6 +371,12 @@ pub async fn create_product(
     let barcode = normalize_optional_string(request.variant.barcode);
 
     let mut transaction = state.db.begin().await.map_err(ProductError::Database)?;
+    // who changed the cost, for the cost history (trigger on product_variants)
+    sqlx::query("SELECT set_config('chimppos.actor', $1, true)")
+        .bind(actor.to_string())
+        .execute(&mut *transaction)
+        .await
+        .map_err(ProductError::Database)?;
 
     validate_references(
         &mut transaction,
@@ -477,6 +484,7 @@ pub async fn get_products(
 pub async fn update_product(
     state: &AppState,
     company_id: Uuid,
+    actor: Uuid,
     id: i64,
     request: UpdateProductRequest,
 ) -> Result<Product, ProductError> {
@@ -489,6 +497,12 @@ pub async fn update_product(
     let barcode = normalize_optional_string(request.variant.barcode);
 
     let mut transaction = state.db.begin().await.map_err(ProductError::Database)?;
+    // who changed the cost, for the cost history (trigger on product_variants)
+    sqlx::query("SELECT set_config('chimppos.actor', $1, true)")
+        .bind(actor.to_string())
+        .execute(&mut *transaction)
+        .await
+        .map_err(ProductError::Database)?;
 
     validate_references(
         &mut transaction,
@@ -634,6 +648,7 @@ pub async fn get_product_variants(
 pub async fn create_product_variant(
     state: &AppState,
     company_id: Uuid,
+    actor: Uuid,
     product_id: i64,
     request: ProductVariantRequest,
 ) -> Result<ProductVariant, ProductError> {
@@ -644,6 +659,12 @@ pub async fn create_product_variant(
     let barcode = normalize_optional_string(request.barcode);
 
     let mut transaction = state.db.begin().await.map_err(ProductError::Database)?;
+    // who changed the cost, for the cost history (trigger on product_variants)
+    sqlx::query("SELECT set_config('chimppos.actor', $1, true)")
+        .bind(actor.to_string())
+        .execute(&mut *transaction)
+        .await
+        .map_err(ProductError::Database)?;
 
     lock_product(&mut transaction, company_id, product_id).await?;
     validate_references(&mut transaction, company_id, None, request.unit_id).await?;
@@ -699,6 +720,7 @@ pub async fn create_product_variant(
 pub async fn update_product_variant(
     state: &AppState,
     company_id: Uuid,
+    actor: Uuid,
     product_id: i64,
     variant_id: i64,
     request: UpdateProductVariantRequest,
@@ -728,6 +750,12 @@ pub async fn update_product_variant(
     let barcode = normalize_optional_string(request.barcode);
 
     let mut transaction = state.db.begin().await.map_err(ProductError::Database)?;
+    // who changed the cost, for the cost history (trigger on product_variants)
+    sqlx::query("SELECT set_config('chimppos.actor', $1, true)")
+        .bind(actor.to_string())
+        .execute(&mut *transaction)
+        .await
+        .map_err(ProductError::Database)?;
 
     lock_product(&mut transaction, company_id, product_id).await?;
     validate_references(&mut transaction, company_id, None, request.unit_id).await?;

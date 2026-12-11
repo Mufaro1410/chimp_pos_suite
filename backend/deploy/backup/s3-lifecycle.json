@@ -1,0 +1,25 @@
+{
+  "Rules": [
+    {
+      "ID": "daily-copies-30-days",
+      "Filter": { "Prefix": "chimppos/daily/" },
+      "Status": "Enabled",
+      "Expiration": { "Days": 31 },
+      "NoncurrentVersionExpiration": { "NoncurrentDays": 7 }
+    },
+    {
+      "ID": "monthly-copies-1-year",
+      "Filter": { "Prefix": "chimppos/monthly/" },
+      "Status": "Enabled",
+      "Transitions": [{ "Days": 30, "StorageClass": "STANDARD_IA" }],
+      "Expiration": { "Days": 370 },
+      "NoncurrentVersionExpiration": { "NoncurrentDays": 7 }
+    },
+    {
+      "ID": "unfinished-uploads",
+      "Filter": { "Prefix": "" },
+      "Status": "Enabled",
+      "AbortIncompleteMultipartUpload": { "DaysAfterInitiation": 2 }
+    }
+  ]
+}

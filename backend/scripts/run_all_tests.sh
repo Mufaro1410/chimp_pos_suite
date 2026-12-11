@@ -34,7 +34,7 @@ PY
   fi
 fi
 rc=0
-for t in smoke_test offline_sync_test auth_test concurrency_test currency_test transfer_test count_test alerts_test push_test web_test platform_test fiscal_branch_test branch_staff_test customer_account_test shop_logo_test branch_reports_test; do
+for t in smoke_test offline_sync_test auth_test concurrency_test currency_test transfer_test count_test alerts_test push_test web_test platform_test fiscal_branch_test branch_staff_test customer_account_test shop_logo_test branch_reports_test cost_test fiscal_auto_close_test till_customer_test product_import_test; do
   echo "================ $t"
   if [ "$t" = auth_test ]; then python3 scripts/$t.py "$BASE" "$LOG" || rc=1; else python3 scripts/$t.py "$BASE" || rc=1; fi
 done

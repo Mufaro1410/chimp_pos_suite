@@ -714,6 +714,25 @@ pub async fn alerts(db: &PgPool, company: Uuid, q: &ReportQuery) -> Result<Value
       SELECT v.id, s.sale_number, ROUND(s.total_amount/s.exchange_rate,4) amount, v.reason, v.created_at, u.name voided_by_name
       FROM sale_voids v JOIN sales s ON s.id=v.sale_id AND s.company_id=v.company_id LEFT JOIN users u ON u.id=v.created_by, local_day d
       WHERE v.company_id=$1 AND timezone(d.tz, v.created_at)::date = d.local_date AND ($2::bigint[] IS NULL OR s.location_id=ANY($2))
+    ), cost_rises AS (
+      -- deliveries in the last 7 days that cost over 10% more than the average they joined
+      SELECT DISTINCT ON (cc.variant_id) cc.variant_id, p.name product_name, pv.name variant_name, pv.sku,
+             cc.old_cost, cc.unit_cost, cc.new_cost, cc.created_at
+      FROM cost_changes cc JOIN product_variants pv ON pv.id=cc.variant_id AND pv.company_id=cc.company_id
+      JOIN products p ON p.id=pv.product_id AND p.company_id=pv.company_id
+      WHERE cc.company_id=$1 AND cc.reason='delivery' AND cc.created_at >= now() - interval '7 days'
+        AND cc.old_cost > 0 AND cc.unit_cost > cc.old_cost * 1.10 AND ($2::bigint[] IS NULL OR $3::boolean)
+      ORDER BY cc.variant_id, cc.created_at DESC
+    ), below_cost AS (
+      -- selling for less than it costs (prices compared without VAT when the shop charges VAT)
+      SELECT pv.id variant_id, p.name product_name, pv.name variant_name, pv.sku, pv.cost_price,
+             ROUND(CASE WHEN c.vat_registered AND c.prices_include_tax AND tr.percent IS NOT NULL
+                        THEN pv.selling_price / (1 + tr.percent/100) ELSE pv.selling_price END, 4) price_ex_vat
+      FROM product_variants pv JOIN products p ON p.id=pv.product_id AND p.company_id=pv.company_id
+      JOIN companies c ON c.id=pv.company_id
+      LEFT JOIN tax_rates tr ON tr.id=pv.tax_rate_id AND tr.company_id=pv.company_id
+      WHERE pv.company_id=$1 AND pv.is_active AND p.is_active AND pv.cost_price IS NOT NULL AND pv.selling_price > 0
+        AND ($2::bigint[] IS NULL OR $3::boolean)
     )
     SELECT jsonb_build_object(
       'generated_at', now(),
@@ -744,7 +763,36 @@ pub async fn alerts(db: &PgPool, company: Uuid, q: &ReportQuery) -> Result<Value
           'pending_over_an_hour', (SELECT COUNT(*) FROM fiscal_receipts WHERE company_id=$1 AND status='pending' AND created_at < now() - interval '1 hour'),
           'rejected_last_30_days', (SELECT COUNT(*) FROM fiscal_receipts WHERE company_id=$1 AND status='rejected' AND created_at >= now() - interval '30 days'),
           'days_close_failed', (SELECT COUNT(*) FROM fiscal_days WHERE company_id=$1 AND status='close_failed')),
-      'sync_rejected', (SELECT COUNT(*) FROM sync_operations WHERE company_id=$1 AND status='rejected')
+      'sync_rejected', (SELECT COUNT(*) FROM sync_operations WHERE company_id=$1 AND status='rejected'),
+      'cost_rises', COALESCE((SELECT jsonb_agg(jsonb_build_object('variant_id',variant_id,'product_name',product_name,'variant_name',variant_name,
+          'sku',sku,'old_cost',old_cost::text,'delivery_cost',unit_cost::text,'new_cost',new_cost::text,'delivered_at',created_at) ORDER BY created_at DESC)
+        FROM cost_rises), '[]'::jsonb),
+      'selling_below_cost', COALESCE((SELECT jsonb_agg(jsonb_build_object('variant_id',variant_id,'product_name',product_name,'variant_name',variant_name,
+          'sku',sku,'cost_price',cost_price::text,'price_ex_vat',price_ex_vat::text) ORDER BY product_name, variant_name)
+        FROM below_cost WHERE cost_price > price_ex_vat), '[]'::jsonb)
     )"#;
     Ok(sqlx::query_scalar::<_, Value>(sql).bind(company).bind(q.branches.clone()).bind(q.every_branch).fetch_one(db).await?)
+}
+
+/// How a variant's cost has changed (deliveries, returns, edits, imports), newest first.
+pub async fn cost_changes(db: &PgPool, company: Uuid, q: &ReportQuery) -> Result<Value, ReportingError> {
+    let limit = q.limit.unwrap_or(50).clamp(1, 500);
+    let offset = q.offset.unwrap_or(0).max(0);
+    let sql = r#"SELECT jsonb_build_object('items', COALESCE(jsonb_agg(x ORDER BY (x->>'created_at') DESC, (x->>'id')::bigint DESC), '[]'::jsonb), 'limit', $3, 'offset', $4)
+      FROM (SELECT jsonb_build_object('id',cc.id,'variant_id',cc.variant_id,'product_name',p.name,'variant_name',pv.name,'sku',pv.sku,
+              'old_cost',cc.old_cost::text,'new_cost',cc.new_cost::text,'reason',cc.reason,'quantity',cc.quantity::text,'unit_cost',cc.unit_cost::text,
+              'on_hand_before',cc.on_hand_before::text,'reference_type',cc.reference_type,'reference_id',cc.reference_id,'note',cc.note,
+              'changed_by_name',u.name,'created_at',cc.created_at) x
+            FROM cost_changes cc JOIN product_variants pv ON pv.id=cc.variant_id AND pv.company_id=cc.company_id
+            JOIN products p ON p.id=pv.product_id AND p.company_id=pv.company_id
+            LEFT JOIN users u ON u.id=cc.changed_by
+            WHERE cc.company_id=$1 AND ($2::bigint IS NULL OR cc.variant_id=$2)
+            ORDER BY cc.created_at DESC, cc.id DESC LIMIT $3 OFFSET $4) y"#;
+    Ok(sqlx::query_scalar::<_, Value>(sql)
+        .bind(company)
+        .bind(q.variant_id)
+        .bind(limit)
+        .bind(offset)
+        .fetch_one(db)
+        .await?)
 }

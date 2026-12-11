@@ -34,6 +34,18 @@ pub fn spawn(db: PgPool) {
 }
 
 pub async fn run_once(db: &PgPool) -> Result<(), FiscalError> {
+    // Days due to close by themselves: open, at a branch with automatic closing on, and past that
+    // branch's close time (shop time) on the day they opened, or the next day's if they opened after it.
+    sqlx::query(
+        "UPDATE fiscal_days d SET status='closing', closed_automatically=TRUE, close_error=NULL \
+         FROM fiscal_devices dev, inventory_locations l, companies c \
+         WHERE dev.id=d.device_pk AND dev.status='active' AND l.id=dev.location_id AND l.company_id=dev.company_id \
+           AND c.id=d.company_id AND d.status='open' AND l.fiscal_auto_close \
+           AND now() >= timezone(c.timezone, d.opened_local::date + l.fiscal_close_time \
+                 + CASE WHEN d.opened_local::time >= l.fiscal_close_time THEN interval '1 day' ELSE interval '0' END)",
+    )
+    .execute(db)
+    .await?;
     let ids: Vec<i64> = sqlx::query_scalar(
         "SELECT d.id FROM fiscal_devices d WHERE d.status='active' OR EXISTS \
          (SELECT 1 FROM fiscal_receipts r WHERE r.device_pk=d.id AND r.status='pending')",

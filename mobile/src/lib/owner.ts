@@ -111,6 +111,18 @@ export function alertList(a: AlertsReport, money: (v: Numeric, currency?: string
       lines: a.low_stock.items.map((i) => `${name(i.product_name, i.variant_name)}: ${formatQty(i.quantity_on_hand)} ${i.unit_code} (reorder at ${formatQty(i.reorder_level)})`),
     });
   }
+  if (a.selling_below_cost?.length) {
+    out.push({
+      key: 'below-cost', tone: 'danger', title: `${plural(a.selling_below_cost.length, 'product')} selling below cost`,
+      lines: a.selling_below_cost.map((i) => `${name(i.product_name, i.variant_name)}: costs ${money(i.cost_price)}, sells for ${money(i.price_ex_vat)}`),
+    });
+  }
+  if (a.cost_rises?.length) {
+    out.push({
+      key: 'cost-rises', tone: 'warn', title: `Cost went up on ${plural(a.cost_rises.length, 'product')}`,
+      lines: a.cost_rises.map((i) => `${name(i.product_name, i.variant_name)}: delivered at ${money(i.delivery_cost)} (was ${money(i.old_cost)}) · check the price`),
+    });
+  }
   if (a.count_losses.length) {
     out.push({
       key: 'counts', tone: 'warn', title: 'Stock missing in recent counts',

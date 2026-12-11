@@ -32,7 +32,9 @@ Use your existing project (Frankfurt). Check two things:
 - **Connect → Session pooler**: copy the string (port **5432**); you need it twice below.
 
 The Free plan is fine for a trial; it pauses after a week with no use, so a trial nobody touches for a week
-needs **Restore** in the dashboard. Move to Pro before real shops (backups).
+needs **Restore** in the dashboard. Move to Pro before real shops (backups). The trial holds demo data only, so the S3
+backups in [BACKUPS.md](BACKUPS.md) can wait until real shops; the `backup` container then keeps copies on the
+server's own disk.
 
 ## 2. The server on AWS
 

@@ -32,6 +32,8 @@ export interface CompanyBasics {
   vat_number?: string | null;
   /** 0 = the shop has no logo of its own; changes whenever the logo does. */
   logo_version?: number;
+  /** Cashiers may add customers at the till. */
+  till_can_add_customers?: boolean;
 }
 
 /** The shop's own logo (GET /shop/logo). */
@@ -573,6 +575,10 @@ export interface AlertsReport {
   voids_today: { count: number; amount: Dec; items: { id: number; sale_number: number; amount: Dec; reason: string; created_at: string; voided_by_name: string | null }[] };
   fiscal: { pending_over_an_hour: number; rejected_last_30_days: number; days_close_failed: number };
   sync_rejected: number;
+  /** Deliveries in the last 7 days that cost over 10% more than the average (whole business only). */
+  cost_rises?: { variant_id: number; product_name: string; variant_name: string; sku: string | null; old_cost: Dec; delivery_cost: Dec; new_cost: Dec; delivered_at: string }[];
+  /** Products whose average cost is above their price (without VAT when the shop charges VAT). */
+  selling_below_cost?: { variant_id: number; product_name: string; variant_name: string; sku: string | null; cost_price: Dec; price_ex_vat: Dec }[];
 }
 
 export interface SalesSummaryReport {
@@ -1013,6 +1019,7 @@ export interface ReportQuery {
   status?: string;
   threshold?: string;
   payment_method?: string;
+  variant_id?: number;
 }
 
 /* ======================================================================== tax */
@@ -1085,6 +1092,8 @@ export interface FiscalBranch {
   location_code: string;
   is_default: boolean;
   location_active: boolean;
+  /** The day closes by itself at this time (shop time, HH:MM) when enabled. */
+  auto_close?: { enabled: boolean; time: string };
   device: FiscalDeviceStatus | null;
 }
 
@@ -1106,6 +1115,7 @@ export interface FiscalDaySummary {
   closed_at: string | null;
   receipt_count: number;
   close_error: string | null;
+  closed_automatically?: boolean;
   device_id: number;
   simulation: boolean;
   location_id: number;
@@ -1191,3 +1201,45 @@ export interface FiscalDocument {
   status: string;
   error_message: string | null;
 }
+
+/* ---------------------------------------------------------- product import */
+
+/** One spreadsheet row, as text (the server reads the numbers). */
+export interface ProductImportRow {
+  line?: number;
+  product?: string;
+  variant?: string;
+  sku?: string;
+  barcode?: string;
+  category?: string;
+  unit?: string;
+  price?: string;
+  cost?: string;
+  vat?: string;
+  reorder_level?: string;
+  opening_stock?: string;
+}
+export interface ProductImportRowResult {
+  line: number;
+  action: 'new_product' | 'new_variant' | 'update' | 'unchanged' | 'error';
+  product: string;
+  variant: string;
+  changes: string[];
+  errors: string[];
+  warnings: string[];
+}
+export interface ProductImportReport {
+  applied: boolean;
+  summary: {
+    new_products: number;
+    new_variants: number;
+    updated: number;
+    unchanged: number;
+    errors: number;
+    warnings: number;
+    categories_created: string[];
+    stock_rows: number;
+  };
+  rows: ProductImportRowResult[];
+}
+export type ProductExportRow = Omit<ProductImportRow, 'line' | 'opening_stock'> & { on_hand: string };

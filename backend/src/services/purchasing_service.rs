@@ -1140,6 +1140,18 @@ pub async fn receive_goods(
         .await
         .map_err(PurchasingError::Database)?;
 
+        // weighted average cost: the delivery blends into the variant's cost
+        sqlx::query("SELECT blend_variant_cost($1,$2,$3,$4,'delivery','goods_receipt',$5,$6)")
+            .bind(company_id)
+            .bind(variant_id)
+            .bind(item.quantity_received)
+            .bind(actual_cost)
+            .bind(receipt_id.to_string())
+            .bind(user_id)
+            .execute(&mut *tx)
+            .await
+            .map_err(PurchasingError::Database)?;
+
         sqlx::query(
             r#"
             INSERT INTO supplier_products (

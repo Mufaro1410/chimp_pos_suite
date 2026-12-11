@@ -1,6 +1,6 @@
-import { ApiError, NetworkError, P, browseCatalog, catalogAllowsDecimal, cents, d, findLocal, formatQty, isDecimalString, offlineReceipt, uuid, type Customer, type PaymentMethod, type Product, type ReceiptDoc, type Sale, type SaleLineInput, type SalePaymentInput, type Variant } from '@chimppos/core';
+import { ApiError, NetworkError, P, addCustomerAtTill, browseCatalog, canAddCustomerAtTill, catalogAllowsDecimal, cents, d, findLocal, formatQty, isDecimalString, offlineReceipt, uuid, type Customer, type PaymentMethod, type Product, type ReceiptDoc, type Sale, type SaleLineInput, type SalePaymentInput, type Variant } from '@chimppos/core';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent, type KeyboardEvent } from 'react';
 import { Link } from 'react-router-dom';
 import { errorMessage } from '../lib/errors';
 import { fmtDateTime, useLocations, useMoney, useShopBasics, useUnits } from '../lib/hooks';
@@ -8,7 +8,7 @@ import { payLabel } from '../lib/labels';
 import { findCustomer } from '../lib/lookup';
 import { useApi, useAuth, useOffline } from '../lib/session';
 import { useOpenSession, useRegisters, useTill } from '../lib/till';
-import { Alert, Badge, Button, DataTable, EmptyState, ErrorBox, Modal, SearchInput, Spinner } from '../ui';
+import { Alert, Badge, Button, DataTable, EmptyState, ErrorBox, Modal, SearchInput, Spinner, TextField } from '../ui';
 import { Receipt, ReceiptView, printDocument, printReceipt } from '../ui/Receipt';
 import { loadPrinter, openCashDrawer, targetOf } from '../lib/printer';
 import { useSaleInvoice } from '../lib/fiscal';
@@ -730,15 +730,22 @@ function checkoutMessage(e: unknown, money: (v: string) => string): string {
 function CustomerPicker({ onPick, onClose }: { onPick: (c: Customer) => void; onClose: () => void }) {
   const api = useApi();
   const money = useMoney();
+  const { user, can } = useAuth();
   const [search, setSearch] = useState('');
+  const [adding, setAdding] = useState(false);
+  const mayAdd = canAddCustomerAtTill(user, can);
   const q = useQuery({ queryKey: ['customers', { search, page: 0, size: 20, active: true }], queryFn: ({ signal }) => api.customers.page({ search: search || undefined, active: true, pageSize: 20, signal }) });
+  if (adding) return <NewCustomerDialog name={search} onAdded={onPick} onBack={() => setAdding(false)} />;
   return (
     <Modal title="Choose customer" onClose={onClose}>
       <div className="stack">
-        <SearchInput value={search} onChange={setSearch} label="Find a customer" placeholder="Name, phone or email" />
+        <div className="row" style={{ gap: 8, alignItems: 'flex-end' }}>
+          <div style={{ flex: 1 }}><SearchInput value={search} onChange={setSearch} label="Find a customer" placeholder="Name, phone or email" /></div>
+          {mayAdd && <Button onClick={() => setAdding(true)}>New customer</Button>}
+        </div>
         {q.isError ? <ErrorBox message={errorMessage(q.error)} onRetry={() => q.refetch()} /> : (
           <DataTable caption="Customers" loading={q.isPending} rows={q.data?.items} rowKey={(c) => c.id} onRowClick={onPick}
-            empty={<EmptyState title="No customers found">Add customers on the Customers page.</EmptyState>}
+            empty={<EmptyState title="No customers found">{mayAdd ? 'Use “New customer” to add them.' : 'Ask a manager to add the customer.'}</EmptyState>}
             columns={[
               { key: 'n', header: 'Name', render: (c) => <strong>{c.name}</strong> },
               { key: 'p', header: 'Phone', render: (c) => c.phone ?? '' },
@@ -746,6 +753,38 @@ function CustomerPicker({ onPick, onClose }: { onPick: (c: Customer) => void; on
             ]} />
         )}
       </div>
+    </Modal>
+  );
+}
+
+/** Add a customer from the till: their name goes on the receipt; a tax number for VAT-registered buyers. */
+function NewCustomerDialog({ name, onAdded, onBack }: { name: string; onAdded: (c: Customer) => void; onBack: () => void }) {
+  const api = useApi();
+  const { can } = useAuth();
+  const qc = useQueryClient();
+  const [f, setF] = useState({ name: /\d/.test(name) ? '' : name, phone: /\d/.test(name) ? name : '', tin: '' });
+  const [error, setError] = useState<string | null>(null);
+  const add = useMutation({
+    mutationFn: () => addCustomerAtTill(api, can, { name: f.name, phone: f.phone, tax_number: f.tin }),
+    onSuccess: (c) => { void qc.invalidateQueries({ queryKey: ['customers'] }); onAdded(c); },
+    onError: (e) => setError(errorMessage(e)),
+  });
+  function submit(e: FormEvent) {
+    e.preventDefault();
+    setError(null);
+    if (f.name.trim().length < 2) return setError('Enter the customer’s name.');
+    if (f.tin.trim() && !/^\d{10}$/.test(f.tin.trim())) return setError('A TIN has 10 digits.');
+    add.mutate();
+  }
+  return (
+    <Modal title="New customer" onClose={onBack}
+      footer={<><Button onClick={onBack}>Back</Button><Button variant="primary" type="submit" form="new-customer" loading={add.isPending}>Add and choose</Button></>}>
+      <form id="new-customer" noValidate onSubmit={submit} className="stack" aria-label="New customer">
+        {error && <Alert>{error}</Alert>}
+        <TextField label="Name" value={f.name} onChange={(e) => setF({ ...f, name: e.target.value })} autoFocus />
+        <TextField label="Phone" value={f.phone} inputMode="tel" onChange={(e) => setF({ ...f, phone: e.target.value })} hint="Optional" />
+        <TextField label="TIN" value={f.tin} inputMode="numeric" className="mono" onChange={(e) => setF({ ...f, tin: e.target.value })} hint="Only for a VAT-registered business: it goes on their fiscal tax invoice so they can claim the VAT." />
+      </form>
     </Modal>
   );
 }

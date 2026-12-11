@@ -295,6 +295,77 @@ updating a product or variant: a number sets it, `null` clears it, and leaving i
 | `voids_today` | `{count, amount, items}`: sales voided today (amounts in the shop's currency) |
 | `fiscal` | `{pending_over_an_hour, rejected_last_30_days, days_close_failed}` |
 | `sync_rejected` | offline operations waiting for a manager |
+| `cost_rises` | deliveries in the last 7 days that cost more than 10% above the item's previous cost |
+| `selling_below_cost` | items whose cost is above their selling price (both without VAT) |
+
+## Cost price and profit (weighted average cost)
+
+Each variant's `cost_price` is the **average cost of what is in stock** (without VAT for a VAT-registered
+shop: the input VAT is claimed back). The server keeps it up to date; clients only show it.
+
+* **A delivery** (`POST /purchases/{id}/receipts`) blends in: new cost = (stock before × old cost +
+  quantity × delivery cost) ÷ stock after, to 4 decimals. With nothing in stock before (or no cost yet)
+  the delivery's cost becomes the cost.
+* **A customer return or a void** puts the goods back at the cost they were sold at, blended the same way.
+* **A sale** records the cost at that moment on each line (`sale_items.unit_cost`); profit reports use it,
+  so a later delivery at a new price never changes the profit of past sales.
+* **Editing the cost** on a product or variant, or an import, sets it directly (for corrections).
+* Stock adjustments, counts and transfers don't change the cost.
+
+`GET /reports/inventory/cost-changes?variant_id=&limit=&offset=` (`reports.view`) is every change with
+`old_cost`, `new_cost`, `reason` (`delivery`, `customer_return`, `sale_void`, `manual`, `import`,
+`new_product`), the quantity and unit cost that came in, `on_hand_before`, the reference and who did it.
+
+## Importing and exporting products
+
+**`POST /products/import`** (`products.create`; updating existing items also needs `products.update`, and
+opening stock needs `inventory.adjust`):
+
+```json
+{ "mode": "validate", "location_id": 1,
+  "rows": [ { "line": 2, "product": "Cement 50kg", "sku": "CEM-50", "barcode": "6001234567890",
+              "category": "Building", "unit": "each", "price": "12.50", "cost": "9.80", "vat": "A",
+              "reorder_level": "20", "opening_stock": "100" } ] }
+```
+
+Every value is text, as read from the spreadsheet; the server reads the numbers (`"1,234.50"` and `"$12"`
+are fine). A row matches an existing item by SKU, then barcode, then product + variant name; a match is
+**updated** (empty cells keep what is there; the name and unit are not changed by an import), anything else
+is **added** (a new product, or a new variant of an existing product). Unknown categories are created.
+`opening_stock` goes into `location_id`, for new items only. `unit` is a unit code or a common spelling
+(`pcs`, `kgs`, `litres`…); `vat` is the tax code (blank: the shop's default rate).
+
+`validate` runs the whole import and rolls it back; `apply` saves it, all or nothing: if any row has an
+error, nothing is saved and `applied` is `false`. At most 5,000 rows per request. The answer:
+
+```json
+{ "applied": true,
+  "summary": { "new_products": 3, "new_variants": 1, "updated": 0, "unchanged": 0, "errors": 0,
+               "warnings": 0, "categories_created": ["Building"], "stock_rows": 4 },
+  "rows": [ { "line": 2, "action": "new_product", "product": "Cement 50kg", "variant": "",
+              "changes": ["100 in stock at Main Store"], "errors": [], "warnings": [] } ] }
+```
+
+`action` is `new_product`, `new_variant`, `update`, `unchanged` or `error`. Re-importing the same file
+changes nothing (opening stock on an item that exists is a warning, not added again).
+
+**`GET /products/export`** (`products.view`) gives `{items: [...]}` in the same layout, with `on_hand`
+(all branches) instead of `opening_stock`, so a shop can export, change prices in Excel, and import.
+
+The desktop and web apps read `.xlsx` and `.csv` files and write the template and export as `.xlsx`, with
+every cell as text so Excel keeps long barcodes and leading zeros.
+
+## Customers added at the till
+
+A shop can let cashiers add a customer at the till, to put their name (and, for a VAT-registered buyer,
+their TIN) on the receipt. It is off unless switched on:
+
+* `PUT /shop/till-customers` `{enabled}` (`settings.manage`); `GET /auth/me` shows it as
+  `company.till_can_add_customers`.
+* `POST /customers/till` `{name, phone?, tax_number?}` (`sales.create`) adds the customer, with no credit.
+  It is refused with `403 TILL_CUSTOMERS_OFF` while the shop has it off.
+* The built-in cashier role does not have `customers.manage`: cashiers cannot edit customers or give credit.
+  Managers add and change customers with `POST /customers` as before.
 
 ## Push notifications for alerts
 

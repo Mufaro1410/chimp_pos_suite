@@ -5,7 +5,7 @@ import { Link } from 'react-router-dom';
 import { errorMessage } from '../lib/errors';
 import { fmtDateTime, useMoney } from '../lib/hooks';
 import { useApi, useAuth } from '../lib/session';
-import { Alert, Badge, Button, Card, ConfirmDialog, DataTable, EmptyState, ErrorBox, Modal, PageHeader, SelectField, Spinner, Tabs, TextField } from '../ui';
+import { Alert, CheckField, Badge, Button, Card, ConfirmDialog, DataTable, EmptyState, ErrorBox, Modal, PageHeader, SelectField, Spinner, Tabs, TextField } from '../ui';
 import { ZReportView, printZReport } from '../ui/Receipt';
 import { useToast } from '../ui/toast';
 import { FiscalStatusBadge } from './SalesPage';
@@ -118,7 +118,7 @@ function BranchCard({ b }: { b: FiscalBranch }) {
   return (
     <div data-testid={`fiscal-branch-${b.location_id}`}>
       <Card title={b.location_name} actions={mode ? <Badge tone={mode.tone}>{mode.label}</Badge> : <Badge>Not fiscalising</Badge>}>
-        {dev ? <DeviceDetails dev={dev} branch={b} /> : (
+        {dev ? <><DeviceDetails dev={dev} branch={b} /><AutoClose b={b} /></> : (
           <div className="stack">
             <p className="muted" style={{ margin: 0 }}>
               {b.location_active ? 'Sales at this branch print ordinary receipts. Give it a fiscal device to issue fiscal tax invoices here.'
@@ -134,6 +134,37 @@ function BranchCard({ b }: { b: FiscalBranch }) {
         )}
       </Card>
       {zimra && <ZimraDialog branch={b} onClose={() => setZimra(false)} />}
+    </div>
+  );
+}
+
+/** Close this branch's fiscal day by itself at a set time (on at 23:30 unless changed). */
+function AutoClose({ b }: { b: FiscalBranch }) {
+  const api = useApi();
+  const { can } = useAuth();
+  const qc = useQueryClient();
+  const toast = useToast();
+  const cur = b.auto_close ?? { enabled: true, time: '23:30' };
+  const [enabled, setEnabled] = useState(cur.enabled);
+  const [time, setTime] = useState(cur.time);
+  const changed = enabled !== cur.enabled || time !== cur.time;
+  const save = useMutation({
+    mutationFn: () => api.fiscal.autoClose({ location_id: b.location_id, enabled, time }),
+    onSuccess: () => { toast.success(enabled ? `${b.location_name}: the day closes by itself at ${time}` : `${b.location_name}: close the day by hand`); void qc.invalidateQueries({ queryKey: ['fiscal-status'] }); },
+    onError: (e) => toast.error(errorMessage(e)),
+  });
+  const edit = can(P.fiscalManage);
+  return (
+    <div className="auto-close" data-testid={`auto-close-${b.location_id}`}>
+      <div className="row wrap" style={{ alignItems: 'center', gap: 10 }}>
+        <CheckField label="Close the fiscal day automatically at" checked={enabled} onChange={(e) => setEnabled(e.target.checked)} disabled={!edit} />
+        <input type="time" className="input" style={{ width: 120 }} aria-label={`Closing time at ${b.location_name}`} value={time} onChange={(e) => setTime(e.target.value)} disabled={!edit || !enabled} />
+        {edit && changed && <Button small variant="primary" loading={save.isPending} onClick={() => save.mutate()} disabled={!/^\d{2}:\d{2}$/.test(time)}>Save</Button>}
+      </div>
+      <p className="muted" style={{ margin: '4px 0 0' }}>
+        {enabled ? 'Shop time. If someone closes the day earlier by hand, nothing more happens. Sales after the close start the next day.'
+          : 'Remember to close the day by hand within 24 hours of its first receipt.'}
+      </p>
     </div>
   );
 }
@@ -254,7 +285,7 @@ function DaysList({ branch, showBranch }: { branch?: number; showBranch: boolean
         ...(showBranch ? [{ key: 'b', header: 'Branch', render: (x: (typeof days.data)[number]) => x.location_name }] : []),
         { key: 'n', header: 'Day', render: (x) => <strong>{x.fiscal_day_no}</strong> },
         { key: 'o', header: 'Opened', render: (x) => fmtDateTime(x.opened_at) },
-        { key: 'c', header: 'Closed', render: (x) => (x.closed_at ? fmtDateTime(x.closed_at) : '—') },
+        { key: 'c', header: 'Closed', render: (x) => (x.closed_at ? <>{fmtDateTime(x.closed_at)}{x.closed_automatically && <span className="muted"> · automatically</span>}</> : '—') },
         { key: 's', header: 'Status', render: (x) => <Badge tone={x.status === 'closed' ? 'success' : x.status === 'close_failed' ? 'danger' : 'info'}>{x.status.replace('_', ' ')}</Badge> },
         { key: 'r', header: 'Receipts', align: 'right', render: (x) => x.receipt_count },
         { key: 't', header: 'Sales', align: 'right', render: (x) => money(x.sales_total) },

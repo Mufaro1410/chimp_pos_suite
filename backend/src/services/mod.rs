@@ -15,6 +15,7 @@ pub mod inventory_service;
 pub mod maintenance_service;
 pub mod notification_service;
 pub mod platform_service;
+pub mod product_import_service;
 pub mod product_service;
 pub mod purchasing_service;
 pub mod reporting_service;

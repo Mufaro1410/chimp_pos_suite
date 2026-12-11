@@ -159,7 +159,8 @@ async fn device_status(db: &PgPool, dev: &Device) -> Result<Value, FiscalError> 
 pub async fn status(db: &PgPool, company: Uuid) -> Result<Value, FiscalError> {
     let devices = active_all(db, company).await?;
     let locations = sqlx::query(
-        "SELECT l.id, l.name, l.code, l.is_default, l.is_active FROM inventory_locations l WHERE l.company_id=$1 \
+        "SELECT l.id, l.name, l.code, l.is_default, l.is_active, l.fiscal_auto_close, to_char(l.fiscal_close_time, 'HH24:MI') AS close_time \
+           FROM inventory_locations l WHERE l.company_id=$1 \
            AND (l.is_active OR EXISTS (SELECT 1 FROM fiscal_devices d WHERE d.location_id=l.id AND d.company_id=l.company_id AND d.status='active')) \
          ORDER BY l.is_default DESC, l.name, l.id",
     )
@@ -183,6 +184,7 @@ pub async fn status(db: &PgPool, company: Uuid) -> Result<Value, FiscalError> {
             "location_code": l.get::<String, _>("code"),
             "is_default": l.get::<bool, _>("is_default"),
             "location_active": l.get::<bool, _>("is_active"),
+            "auto_close": { "enabled": l.get::<bool, _>("fiscal_auto_close"), "time": l.get::<String, _>("close_time") },
             "device": device,
         }));
     }
@@ -360,6 +362,48 @@ pub async fn close_day(db: &PgPool, company: Uuid, actor: Uuid, q: BranchRequest
     status(db, company).await
 }
 
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct AutoCloseRequest {
+    pub location_id: Option<i64>,
+    pub enabled: bool,
+    /// Shop time, "HH:MM" (or "HH:MM:SS").
+    pub time: String,
+}
+
+/// Whether, and when, a branch's fiscal day closes by itself. The branch may be left out only while
+/// the shop has one branch.
+pub async fn set_auto_close(db: &PgPool, company: Uuid, q: AutoCloseRequest) -> Result<Value, FiscalError> {
+    let time = chrono::NaiveTime::parse_from_str(q.time.trim(), "%H:%M")
+        .or_else(|_| chrono::NaiveTime::parse_from_str(q.time.trim(), "%H:%M:%S"))
+        .map_err(|_| FiscalError::Invalid("Give the time as HH:MM, for example 23:30.".into()))?;
+    let location = match q.location_id {
+        Some(id) => id,
+        None => {
+            let ids: Vec<i64> = sqlx::query_scalar("SELECT id FROM inventory_locations WHERE company_id=$1 AND is_active")
+                .bind(company)
+                .fetch_all(db)
+                .await?;
+            match ids.as_slice() {
+                [only] => *only,
+                _ => return Err(FiscalError::Invalid("Choose the branch.".into())),
+            }
+        }
+    };
+    let n = sqlx::query("UPDATE inventory_locations SET fiscal_auto_close=$1, fiscal_close_time=$2, updated_at=NOW() WHERE id=$3 AND company_id=$4")
+        .bind(q.enabled)
+        .bind(time)
+        .bind(location)
+        .bind(company)
+        .execute(db)
+        .await?
+        .rows_affected();
+    if n == 0 {
+        return Err(FiscalError::Invalid("That branch was not found.".into()));
+    }
+    status(db, company).await
+}
+
 /// Retries delivery of anything outstanding now, at every branch.
 pub async fn sync_now(db: &PgPool, company: Uuid) -> Result<Value, FiscalError> {
     let ids: Vec<i64> = sqlx::query_scalar(
@@ -377,7 +421,7 @@ pub async fn sync_now(db: &PgPool, company: Uuid) -> Result<Value, FiscalError> 
 
 pub async fn days(db: &PgPool, company: Uuid, location: Option<i64>, limit: i64, offset: i64) -> Result<Vec<Value>, FiscalError> {
     let rows = sqlx::query(
-        "SELECT d.id, d.fiscal_day_no, d.status, d.opened_at, d.closed_at, d.receipt_counter, d.close_error, dev.device_id, dev.mode, dev.location_id, l.name AS location_name, \
+        "SELECT d.id, d.fiscal_day_no, d.status, d.opened_at, d.closed_at, d.receipt_counter, d.close_error, d.closed_automatically, dev.device_id, dev.mode, dev.location_id, l.name AS location_name, \
            (SELECT COALESCE(SUM(receipt_total) FILTER (WHERE receipt_type='FISCALINVOICE'),0) FROM fiscal_receipts r WHERE r.fiscal_day_id=d.id AND r.status<>'rejected') AS sales, \
            (SELECT COALESCE(SUM(receipt_total) FILTER (WHERE receipt_type='CREDITNOTE'),0) FROM fiscal_receipts r WHERE r.fiscal_day_id=d.id AND r.status<>'rejected') AS credits \
          FROM fiscal_days d JOIN fiscal_devices dev ON dev.id=d.device_pk \
@@ -398,6 +442,7 @@ pub async fn days(db: &PgPool, company: Uuid, location: Option<i64>, limit: i64,
                 "id": r.get::<i64, _>("id"), "fiscal_day_no": r.get::<i32, _>("fiscal_day_no"), "status": r.get::<String, _>("status"),
                 "opened_at": r.get::<chrono::DateTime<chrono::Utc>, _>("opened_at"), "closed_at": r.get::<Option<chrono::DateTime<chrono::Utc>>, _>("closed_at"),
                 "receipt_count": r.get::<i32, _>("receipt_counter"), "close_error": r.get::<Option<String>, _>("close_error"),
+                "closed_automatically": r.get::<bool, _>("closed_automatically"),
                 "device_id": r.get::<i32, _>("device_id"), "simulation": r.get::<String, _>("mode") == "simulation",
                 "sales_total": r.get::<Decimal, _>("sales").to_string(), "credit_notes_total": r.get::<Decimal, _>("credits").to_string(),
             })

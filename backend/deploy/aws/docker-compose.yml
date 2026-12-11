@@ -49,6 +49,32 @@ services:
       - caddy_config:/config
     depends_on: [api]
 
+  # Nightly database backup: dumped, proved by restoring it, encrypted, sent to S3 in another region.
+  # Guide: backend/docs/BACKUPS.md. Without BACKUP_S3_BUCKET it keeps copies on this server only.
+  backup:
+    image: chimppos-backup:latest
+    build: ../backup
+    restart: unless-stopped
+    environment:
+      DATABASE_URL: ${DATABASE_URL}
+      BACKUP_S3_BUCKET: ${BACKUP_S3_BUCKET:-}
+      BACKUP_S3_PREFIX: chimppos
+      AWS_REGION: ${BACKUP_S3_REGION:-eu-west-1}
+      BACKUP_AGE_RECIPIENT: ${BACKUP_AGE_RECIPIENT:-}
+      BACKUP_SNS_TOPIC_ARN: ${BACKUP_SNS_TOPIC_ARN:-}
+      BACKUP_PING_URL: ${BACKUP_PING_URL:-}
+      BACKUP_AT: ${BACKUP_AT:-01:30}
+      TZ: ${BACKUP_TZ:-Africa/Harare}
+    volumes:
+      - backups:/backups
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+    logging:
+      driver: json-file
+      options: { max-size: "5m", max-file: "3" }
+
 volumes:
   caddy_data:
   caddy_config:
+  backups:

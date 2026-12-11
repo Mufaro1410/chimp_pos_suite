@@ -62,6 +62,10 @@ pub async fn close_day(State(s): State<SharedState>, Extension(a): Extension<Aut
     admin::close_day(&s.db, a.company_id, a.user_id, branch(&body)?).await.map(Json).map_err(map)
 }
 
+pub async fn auto_close(State(s): State<SharedState>, Extension(a): Extension<AuthUser>, Json(q): Json<admin::AutoCloseRequest>) -> ApiResult<Json<Value>> {
+    admin::set_auto_close(&s.db, a.company_id, q).await.map(Json).map_err(map)
+}
+
 pub async fn sync_now(State(s): State<SharedState>, Extension(a): Extension<AuthUser>) -> ApiResult<Json<Value>> {
     admin::sync_now(&s.db, a.company_id).await.map(Json).map_err(map)
 }

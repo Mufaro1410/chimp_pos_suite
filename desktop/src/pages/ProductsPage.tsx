@@ -4,9 +4,10 @@ import { useCallback, useMemo, useState, type FormEvent } from 'react';
 import { errorMessage } from '../lib/errors';
 import { useCategories, useMoney, useUnits } from '../lib/hooks';
 import { useApi, useAuth } from '../lib/session';
+import { ExportButton, ImportDialog } from './ProductImport';
 import { Alert, Badge, Button, CheckField, ConfirmDialog, DataTable, EmptyState, ErrorBox, Modal, PageHeader, Pager, SearchInput, SelectField, Tabs, TextAreaField, TextField } from '../ui';
 import { useToast } from '../ui/toast';
-import { taxLabel, useTaxRates } from '../lib/tax';
+import { taxLabel, useTaxMode, useTaxRates } from '../lib/tax';
 
 function TaxSelect({ value, onChange, disabled }: { value: string; onChange: (v: string) => void; disabled?: boolean }) {
   const rates = useTaxRates();
@@ -29,6 +30,7 @@ export function ProductsPage() {
   const [page, setPage] = useState(0);
   const [pageSize, setPageSize] = useState(25);
   const [editing, setEditing] = useState<number | 'new' | null>(null);
+  const [importing, setImporting] = useState(false);
 
   const q = useQuery({
     queryKey: ['products', { search, categoryId, page, pageSize }],
@@ -41,7 +43,11 @@ export function ProductsPage() {
   return (
     <>
       <PageHeader title="Products" subtitle="What you sell. Each product has one or more variants (sizes, flavours…) with their own price and stock."
-        actions={can(P.productsCreate) && <Button variant="primary" onClick={() => setEditing('new')}>New product</Button>} />
+        actions={<>
+          {can(P.productsView) && <ExportButton />}
+          {can(P.productsCreate) && <Button onClick={() => setImporting(true)}>Import</Button>}
+          {can(P.productsCreate) && <Button variant="primary" onClick={() => setEditing('new')}>New product</Button>}
+        </>} />
       <div className="filters">
         <SearchInput value={search} onChange={onSearch} placeholder="Search by name, SKU or barcode" label="Search products" />
         <div className="field">
@@ -76,6 +82,7 @@ export function ProductsPage() {
         )}
       </div>
       {editing !== null && <ProductDialog productId={editing === 'new' ? null : editing} onClose={() => setEditing(null)} />}
+      {importing && <ImportDialog onClose={() => setImporting(false)} />}
     </>
   );
 }
@@ -142,6 +149,7 @@ function ProductForm({ product, readOnly, onSaved, onCancel, extra }: { product?
   const units = useUnits();
   const categories = useCategories();
   const dv = product ? defaultVariant(product) : undefined;
+  const costLabel = useTaxMode().vatRegistered ? 'Cost price (excl. VAT)' : 'Cost price';
   const [f, setF] = useState<FormState>({
     name: product?.name ?? '', description: product?.description ?? '', categoryId: product?.category_id ? String(product.category_id) : '', track: product?.track_inventory ?? true,
     vName: dv?.name ?? 'Default', sku: dv?.sku ?? '', barcode: dv?.barcode ?? '', unitId: dv ? String(dv.unit_id) : '', price: dv ? d(dv.selling_price).toFixed() : '', cost: dv?.cost_price ? d(dv.cost_price).toFixed() : '', reorder: dv?.reorder_level ? d(dv.reorder_level).toFixed() : '', taxRateId: dv?.tax_rate_id ? String(dv.tax_rate_id) : '',
@@ -196,10 +204,11 @@ function ProductForm({ product, readOnly, onSaved, onCancel, extra }: { product?
         <TextField label="SKU" value={f.sku} onChange={(e) => set('sku', e.target.value)} disabled={readOnly} className="mono" />
         <TextField label="Barcode" value={f.barcode} onChange={(e) => set('barcode', e.target.value)} disabled={readOnly} className="mono" />
         <TextField label="Selling price" inputMode="decimal" value={f.price} error={errors.price} onChange={(e) => set('price', e.target.value)} disabled={readOnly} />
-        <TextField label="Cost price" inputMode="decimal" value={f.cost} error={errors.cost} onChange={(e) => set('cost', e.target.value)} disabled={readOnly} hint="Optional. Used for profit reports." />
+        <TextField label={costLabel} inputMode="decimal" value={f.cost} error={errors.cost} onChange={(e) => set('cost', e.target.value)} disabled={readOnly} hint={product ? COST_HINT : 'Optional. Deliveries keep it up to date after this.'} />
         <TextField label="Reorder at" inputMode="decimal" value={f.reorder} error={errors.reorder} onChange={(e) => set('reorder', e.target.value)} disabled={readOnly} hint="Optional. At or below this (all locations together) it shows as low on stock." />
         <TaxSelect value={f.taxRateId} onChange={(v) => set('taxRateId', v)} disabled={readOnly} />
       </div>
+      {dv && <CostHistory variantId={dv.id} />}
       <div className="spread">
         <div>{extra}</div>
         <div className="row">
@@ -265,6 +274,7 @@ function VariantDialog({ productId, variant, onClose, onSaved }: { productId: nu
   const api = useApi();
   const toast = useToast();
   const units = useUnits();
+  const costLabel = useTaxMode().vatRegistered ? 'Cost price (excl. VAT)' : 'Cost price';
   const [f, setF] = useState({ name: variant?.name ?? '', sku: variant?.sku ?? '', barcode: variant?.barcode ?? '', unitId: variant ? String(variant.unit_id) : '', price: variant ? d(variant.selling_price).toFixed() : '', cost: variant?.cost_price ? d(variant.cost_price).toFixed() : '', reorder: variant?.reorder_level ? d(variant.reorder_level).toFixed() : '', taxRateId: variant?.tax_rate_id ? String(variant.tax_rate_id) : '' });
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [formError, setFormError] = useState<string | null>(null);
@@ -305,10 +315,11 @@ function VariantDialog({ productId, variant, onClose, onSaved }: { productId: nu
           <TextField label="SKU" value={f.sku} onChange={(e) => setF({ ...f, sku: e.target.value })} className="mono" />
           <TextField label="Barcode" value={f.barcode} onChange={(e) => setF({ ...f, barcode: e.target.value })} className="mono" />
           <TextField label="Selling price" inputMode="decimal" value={f.price} error={errors.price} onChange={(e) => setF({ ...f, price: e.target.value })} />
-          <TextField label="Cost price" inputMode="decimal" value={f.cost} error={errors.cost} onChange={(e) => setF({ ...f, cost: e.target.value })} />
+          <TextField label={costLabel} inputMode="decimal" value={f.cost} error={errors.cost} onChange={(e) => setF({ ...f, cost: e.target.value })} hint={variant ? COST_HINT : undefined} />
           <TextField label="Reorder at" inputMode="decimal" value={f.reorder} error={errors.reorder} onChange={(e) => setF({ ...f, reorder: e.target.value })} hint="Optional. At or below this it shows as low on stock." />
           <TaxSelect value={f.taxRateId} onChange={(v) => setF({ ...f, taxRateId: v })} />
         </div>
+        {variant && <CostHistory variantId={variant.id} />}
         <div className="row" style={{ justifyContent: 'flex-end' }}>
           <Button onClick={onClose}>Cancel</Button>
           <Button variant="primary" type="submit" loading={save.isPending}>{variant ? 'Save' : 'Add variant'}</Button>
@@ -319,3 +330,43 @@ function VariantDialog({ productId, variant, onClose, onSaved }: { productId: nu
 }
 
 export { formatQty };
+
+const COST_HINT = 'The average cost of what is in stock: deliveries and returns update it. Change it only to correct it.';
+const WHY: Record<string, string> = {
+  delivery: 'Delivery', customer_return: 'Customer return', sale_void: 'Voided sale', manual: 'Changed by hand',
+  import: 'Product import', new_product: 'New product',
+};
+
+interface CostChange {
+  id: number; reason: string; old_cost: string | null; new_cost: string | null; quantity: string | null; unit_cost: string | null;
+  on_hand_before: string | null; changed_by_name: string | null; created_at: string;
+}
+
+/** How a variant's cost has changed (newest first); only for people who see reports. */
+function CostHistory({ variantId }: { variantId: number }) {
+  const api = useApi();
+  const { can } = useAuth();
+  const money = useMoney();
+  const [open, setOpen] = useState(false);
+  const q = useQuery({
+    queryKey: ['cost-changes', variantId], enabled: open,
+    queryFn: async () => (await api.reports.get('inventory/cost-changes', { variant_id: variantId, limit: 20 })) as unknown as { items: CostChange[] },
+  });
+  if (!can(P.reportsView)) return null;
+  return (
+    <details className="cost-history" onToggle={(e) => setOpen((e.target as HTMLDetailsElement).open)}>
+      <summary>Cost history</summary>
+      {q.isLoading ? <p className="muted">Loading…</p> : q.isError ? <ErrorBox message={errorMessage(q.error)} /> : (
+        <DataTable caption="Cost history" rows={q.data?.items ?? []} rowKey={(c) => c.id}
+          empty={<EmptyState title="No changes yet" />}
+          columns={[
+            { key: 'd', header: 'When', render: (c) => new Date(c.created_at).toLocaleString() },
+            { key: 'w', header: 'Why', render: (c) => WHY[c.reason] ?? c.reason },
+            { key: 'i', header: 'Came in', render: (c) => (c.quantity ? `${formatQty(c.quantity)} at ${money(c.unit_cost ?? '0')}` : '—') },
+            { key: 'c', header: 'Cost', align: 'right', render: (c) => `${c.old_cost ? money(c.old_cost) : '—'} → ${c.new_cost ? money(c.new_cost) : '—'}` },
+            { key: 'b', header: 'By', render: (c) => c.changed_by_name ?? '—' },
+          ]} />
+      )}
+    </details>
+  );
+}

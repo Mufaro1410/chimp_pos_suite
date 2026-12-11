@@ -276,6 +276,21 @@ await step('each branch closes its own fiscal day', async () => {
   if (days[byo.id] !== 'closed' || days[loc] !== 'open') throw new Error(JSON.stringify(days));
 });
 
+await step('the day closes by itself at 23:30 unless changed; a late-closing branch sets its own time', async () => {
+  const card = page.getByTestId(`fiscal-branch-${byo.id}`);
+  const box = card.getByLabel('Close the fiscal day automatically at');
+  if (!(await box.isChecked())) throw new Error('automatic close should be on by default');
+  const time = card.getByLabel('Closing time at Bulawayo Branch');
+  if ((await time.inputValue()) !== '23:30') throw new Error(`default time ${await time.inputValue()}`);
+  await time.fill('02:00');
+  await card.getByRole('button', { name: 'Save' }).click();
+  await page.getByText('Bulawayo Branch: the day closes by itself at 02:00').waitFor(T);
+  await shot('F9-auto-close');
+  const s = await api('/fiscal/status', { token });
+  const b = s.branches.find((x) => x.location_id === byo.id);
+  if (b.auto_close?.time !== '02:00' || !b.auto_close?.enabled) throw new Error(JSON.stringify(b.auto_close));
+});
+
 section('Permissions');
 await step('a cashier cannot see the Fiscalisation page', async () => {
   const roles = await api('/roles', { token });

@@ -80,6 +80,7 @@ use crate::{
 pub fn create_routes(state: SharedState) -> Router {
     let administration_routes = Router::new()
         .route("/api/v1/shop", get(get_shop).put(update_shop))
+        .route("/api/v1/shop/till-customers", put(crate::handlers::administration::put_till_customers))
         .route(
             "/api/v1/shop/logo",
             put(crate::handlers::administration::put_logo)
@@ -107,6 +108,8 @@ pub fn create_routes(state: SharedState) -> Router {
     // Product routes require authentication AND authorization.
     let product_routes = Router::new()
         .route("/api/v1/products", get(get_products).post(create_product))
+        .route("/api/v1/products/import", post(crate::handlers::product::import_products))
+        .route("/api/v1/products/export", get(crate::handlers::product::export_products))
         .route(
             "/api/v1/products/{id}",
             get(get_product).put(update_product).delete(delete_product),
@@ -162,6 +165,7 @@ pub fn create_routes(state: SharedState) -> Router {
             "/api/v1/customers",
             get(list_customers).post(create_customer),
         )
+        .route("/api/v1/customers/till", post(crate::handlers::trading_parties::create_till_customer))
         .route("/api/v1/customers/{id}", put(update_customer))
         .route(
             "/api/v1/customers/{id}/credit-policy",
@@ -269,6 +273,10 @@ pub fn create_routes(state: SharedState) -> Router {
         .route(
             "/api/v1/reports/inventory/activity",
             get(report_inventory_activity),
+        )
+        .route(
+            "/api/v1/reports/inventory/cost-changes",
+            get(crate::handlers::reporting::inventory_cost_changes),
         )
         .route(
             "/api/v1/reports/purchasing/summary",
@@ -461,6 +469,7 @@ pub fn create_routes(state: SharedState) -> Router {
                 .route("/api/v1/fiscal/days/{id}", get(f::day_report))
                 .route("/api/v1/fiscal/receipts", get(f::receipts))
                 .route("/api/v1/fiscal/sync", post(f::sync_now))
+                .route("/api/v1/fiscal/auto-close", post(f::auto_close))
                 .route("/api/v1/sales/{id}/fiscal", get(f::sale_fiscal)),
         )
     };
