@@ -1,11 +1,11 @@
-# ChimpPOS: repo structure and status (updated 9 Dec 2026, v0.21.0)
+# ChimpPOS: repo structure and status (updated 11 Dec 2026, v0.22.0)
 
 One git repo with separate apps. The backend's history (from its first commit to "fixed password token warning") is kept under backend/.
 
 ```
 chimppos/
 ├── backend/        Rust · Axum · SQLx · PostgreSQL (standalone Cargo project)
-├── desktop/        React 18 · TypeScript · Tauri (npm workspace member, package @chimppos/desktop, v0.21.0)
+├── desktop/        React 18 · TypeScript · Tauri (npm workspace member, package @chimppos/desktop, v0.22.0)
 ├── mobile/         Expo SDK 58 · React Native 0.88 · React 19 (separate npm project, @chimppos/mobile 0.18.0)
 ├── packages/core/  shared TS: API client, sessions/refresh tokens (optional offline resume), typed endpoints
 │                   (incl. sync bootstrap/pull/push), money maths, VAT maths, receipt descriptions (sale,
@@ -13,7 +13,7 @@ chimppos/
 │                   payment labels, error messages, connect codes
 ├── scripts/setup_local_db.sh   creates role shop_backend_user / db chimp_pos_dev
 ├── scripts/seed-demo.mjs       demo shop with a month of trading in USD and ZiG (npm run seed:demo)
-├── web/            the web app (v0.21.0): desktop/src built for the browser (web/vite.config.ts merges desktop's config, root ../desktop, VITE_TARGET=web), served by the backend from WEB_DIR
+├── web/            the web app (v0.22.0): desktop/src built for the browser (web/vite.config.ts merges desktop's config, root ../desktop, VITE_TARGET=web), served by the backend from WEB_DIR
 └── Dockerfile      server + web app in one image (context = repo root; .dockerignore excludes .env, mobile, src-tauri)
 ```
 
@@ -54,6 +54,12 @@ chimppos/
   - 9 Dec: Supabase as database only (user's choice: Frankfurt eu-central-1, server later in AWS Frankfurt, starts empty). Patch chimppos-supabase (commit a59d077): utils/database_url.rs connect_options (local hosts as given; remote → TLS require, refuses sslmode disable/allow and port 6543 transaction pooler; logs target without password); main.rs ENV_FILE picks settings file; backend/.gitignore .env.* (!.env.example); run_all_tests.sh + seed-demo.mjs refuse non-local DB/server unless ALLOW_HOSTED_TESTS=1 / --allow-hosted; docs/SUPABASE.md; AWS.md note (Frankfurt, skip RDS). Verified with local PG ssl=on + /etc/hosts db.test + non-superuser owner db: 36 migrations + all suites (auth_test needs log path arg; platform_test needs DATABASE_URL env for CLI). Sandbox Postgres now has ssl=on (throwaway cert).
   - 11 Dec: trial with customers (demo data only; production later). User chose AWS Frankfurt + their Supabase project. Patch chimppos-trial (commit 159ce70): scripts/demo-profiles.mjs (hardware, clothing, onestop) + seed-demo --kind (minimart default), opts.qty per item, PROFILE basket/payments/salesPerDay/rent/wages; migration 20261211090000 metre unit 'm'; docs/TRIAL.md (AWS.md steps 1,2,4,5,6 in eu-central-1, skip RDS, seed from user's computer with --allow-hosted --api --db --password, then ALLOW_REGISTRATION=false; hand-over table; shops suspend/resume). Local check: hardware ~$39k/month, margin 19%; menswear ~$27k, 40%; one stop ~$9k, 20%; no negative stock. Earlier: user's DB password was wrong (fixed). Advised: trial shops not carried into production (fresh shop); 'copy setup from trial shop' offered, not built.
   - Layout report: the user's repo HAS the v0.14 commit (64556fe) and the CSS line, so it's not a missing patch. Asked what they run (Tauri on Linux = WebKitGTK, which I can't test here: Playwright WebKit download is blocked) and window width; the wide-window button intentionally pushes the page.
+  - 11 Dec: issues raised by trial users, discussed then built as v0.22.0 (patch chimppos-0.22.0.patch, commit 3e1988a, binary patch: xlsx fixtures). User's decisions: weighted average cost; S3 backups; auto fiscal close at a set time, optional, default on at 23:30, skip if closed by hand; cashiers add customers only where the shop switches it on.
+    - Costing: migration 20261212090000 cost_changes table + blend_variant_cost() (deliveries, customer returns, voids; ROUND 4dp; nothing on hand → unit cost) + trigger log_variant_cost_change (session settings chimppos.actor / cost_reason / cost_logged). sale_items.unit_cost snapshot unchanged. GET /reports/inventory/cost-changes; alerts cost_rises (>10% in 7 days) and selling_below_cost (ex-VAT). Desktop: Cost history <details> on product/variant (reports.view), cost labelled excl. VAT. Phone alerts list entries. Test cost_test.py.
+    - Auto close: migration 20261212100000 inventory_locations.fiscal_auto_close (default true) + fiscal_close_time (23:30); fiscal_days.closed_automatically. Worker run_once marks due days closing (due = now ≥ opened local date + close time, +1 day if opened after it). POST /fiscal/auto-close {location_id?, enabled, time}. FiscalPage AutoClose control per branch. Test fiscal_auto_close_test.py; fiscal.mjs step.
+    - Till customers: migration 20261212110000 companies.till_can_add_customers + removes customers.manage/customers.profile.manage from system cashier roles (also auth_service CASHIER_PERMISSIONS). POST /customers/till (sales.create, 403 TILL_CUSTOMERS_OFF), PUT /shop/till-customers (settings.manage), /me flag. core canAddCustomerAtTill/addCustomerAtTill; desktop PosPage NewCustomerDialog + Settings card (layout/Brand.tsx TillCustomersCard); phone CustomerPicker NewCustomer. Test till_customer_test.py; catalog.mjs; phone run.mjs step.
+    - Import/export: services/product_import_service.rs (preloads catalogue; match SKU → barcode → product+variant name; blank keeps; name/unit not changed by import; code belonging to another product = error; validate = run + rollback; apply all-or-nothing; ≤5000 rows, ~12 s for 5000 here; opening stock opening_balance movements, new items only; categories created; cost reason import). POST /products/import, GET /products/export. Desktop: lib/sheet.ts (CSV + own xlsx reader/writer on fflate — new dependency in desktop/package.json, user must npm install), lib/productImport.ts (heading aliases), pages/ProductImport.tsx (template, preview, branch, Export button). http RequestOptions.timeoutMs (import 180 s). Tests product_import_test.py, sheet.test.ts (openpyxl + LibreOffice fixtures), e2e/catalog.mjs (9 checks, in test:e2e).
+    - Backups: backend/deploy/backup (Dockerfile postgres:17-alpine + aws-cli + age; backup.sh schedule|run|list|fetch|restore; pg_dump --schema=public; full restore check in a scratch cluster each night; restore filters CREATE/COMMENT SCHEMA public; age to a public key; S3 daily/ + monthly/<YYYY-MM>/ + last-success.json; SNS failure email; BACKUP_PING_URL; local folder mode). s3-lifecycle.json (31 days / 370 days), iam-policy.json (no delete). docker-compose `backup` service; .env.aws.example settings; docs/BACKUPS.md (bucket eu-west-1, IMDS hop limit 2). Tested here with local PG 16 + moto S3/SNS (no Docker daemon in the sandbox, so the image build itself is untested).
 - Next: two-step sign-in (TOTP; explained to the user: owners/admins required on hosted, managers suggested, cashiers optional; backup codes; operator CLI to switch off). Later AWS Terraform; billing for shops.
 - Discussed, not scheduled: moving pure calculations (money, VAT, receipts, ESC/POS) into a shared Rust crate (WASM for desktop/web, uniffi for phone; costs Expo Go). Cheaper first step offered: backend-generated test vectors checked by core tests.
 
@@ -113,6 +119,9 @@ chimppos/
 - axum's own JSON body rejections are plain text (not the {error} shape); test helpers must tolerate that.
 - Dev sandbox: /home/claude/up.sh restart (Postgres + backend; set EXPO_PUSH_URL for the push suite; WEB_DIR for the web suite). Chromium at /opt/pw-browsers/chromium-1243/chrome-linux64/chrome.
 - How the user gets changes: `git am -3` patches; repo folder chimp-pos-ultra. Keep package-lock.json and mobile/app.json out of patches (version bumps in package-lock are left for their npm install).
+
+## Verified on PostgreSQL 16 (v0.22.0, 11 Dec)
+- cargo test; run_all_tests.sh ALL SUITES PASSED (now incl. cost_test, fiscal_auto_close_test, till_customer_test, product_import_test); core 46 + desktop 38 unit tests; desktop browser suites 144 checks in 9 (run 27, selling 21, buying 14, admin 21, fiscal 21, currency 11, transfers 8, catalog 9, offline 12); web 12; phone 57 unit + 70 browser.
 
 ## Verified on PostgreSQL 16 (v0.19.2)
 - v0.19.2: run_all_tests.sh ALL SUITES PASSED (incl. customer_account_test); 46 core + 29 desktop unit tests; desktop browser suites run 27, buying 13, admin 19, fiscal 20, currency 11, transfers 8, offline 12, selling 21; web 12; phone 57 unit + 68 browser.
