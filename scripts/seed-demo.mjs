@@ -4,6 +4,7 @@
 //   node scripts/seed-demo.mjs                 # backend running on 127.0.0.1:3000
 //   node scripts/seed-demo.mjs --days 60 --name "My Test Shop"
 //   node scripts/seed-demo.mjs --no-history    # only today's trading (no database access needed)
+//   node scripts/seed-demo.mjs --kind hardware # or clothing, onestop (default: minimart, a grocery store)
 //
 // Everything goes through the API, so stock, cash, accounts, VAT and fiscal receipts are all
 // worked out by the server exactly as in real use. The API always stamps "now", so to build
@@ -14,13 +15,14 @@
 import { execFileSync } from 'node:child_process';
 import { existsSync, readFileSync } from 'node:fs';
 import { randomUUID } from 'node:crypto';
+import { KINDS } from './demo-profiles.mjs';
 
 /* ------------------------------------------------------------------ options */
 const argv = process.argv.slice(2);
 const opt = (name, dflt) => { const i = argv.indexOf(`--${name}`); return i >= 0 ? argv[i + 1] : dflt; };
 const API = (opt('api', process.env.CHIMP_API ?? 'http://127.0.0.1:3000')).replace(/\/$/, '');
 const DAYS = argv.includes('--no-history') ? 0 : Number(opt('days', '30'));
-const SHOP = opt('name', 'Demo: Chimp Mini Mart');
+const KIND = opt('kind', 'minimart');
 const PASSWORD = opt('password', 'ChimpDemo-2026!');
 const TZ = 'Africa/Harare';
 const SEED = Number(opt('seed', '2026'));
@@ -95,7 +97,7 @@ const list = (r) => (Array.isArray(r) ? r : r.items ?? r.data ?? []);
 
 /* ------------------------------------------------------------ catalogue */
 // [category, name, [[variant, unit, price, cost, sku]], VAT code, popularity, opening stock, supplier]
-const CATALOGUE = [
+const MINIMART_CATALOGUE = [
   ['Groceries', 'Roller Meal', [['10kg', 'each', 9.5, 7.8], ['5kg', 'each', 5.0, 4.1]], 'B', 7, 60, 'farm'],
   ['Groceries', 'White Sugar', [['2kg', 'each', 2.8, 2.2]], 'A', 6, 60, 'whole'],
   ['Groceries', 'Cooking Oil', [['2L', 'each', 4.5, 3.6], ['750ml', 'each', 1.9, 1.45]], 'A', 6, 50, 'whole'],
@@ -137,7 +139,7 @@ const CATALOGUE = [
   ['Toiletries', 'Sanitary Pads', [['10s', 'pack', 1.8, 1.3]], 'B', 2, 24, 'house'],
 ];
 
-const SUPPLIERS = {
+const MINIMART_SUPPLIERS = {
   whole: { name: 'Harare Wholesale Foods (demo)', contact_person: 'Tapiwa Marufu', phone: '0242 700 101', payment_terms_days: 30, tax_number: '2001000101', every: 7 },
   farm: { name: 'Mbare Fresh Produce & Grain (demo)', contact_person: 'Memory Zhou', phone: '0772 100 200', payment_terms_days: 7, tax_number: '2001000202', every: 3 },
   bakery: { name: 'Sunrise Bakery (demo)', contact_person: 'Joseph Banda', phone: '0773 300 400', payment_terms_days: 7, tax_number: '2001000303', every: 2 },
@@ -146,7 +148,7 @@ const SUPPLIERS = {
   house: { name: 'City Household Supplies (demo)', contact_person: 'Grace Mlambo', phone: '0242 333 444', payment_terms_days: 30, tax_number: '2001000606', every: 10 },
 };
 
-const CUSTOMERS = [
+const MINIMART_CUSTOMERS = [
   { name: 'Tendai Moyo', phone: '0772 111 222', credit: 50, terms: 14 },
   { name: 'Rudo Chikwanha', phone: '0773 222 333' },
   { name: 'Blessing Ncube', phone: '0712 333 444', credit: 80, terms: 30 },
@@ -156,6 +158,30 @@ const CUSTOMERS = [
   { name: 'Sunrise Crèche (demo)', phone: '0242 444 555', address: '12 Mutare Road, Harare', tax_number: '2002000111', credit: 300, terms: 30, business: true },
   { name: 'Mbare Clinic Canteen (demo)', phone: '0242 555 666', address: 'Mbare, Harare', tax_number: '2002000222', credit: 250, terms: 30, business: true },
 ];
+
+const minimart = {
+  shopName: 'Demo: Chimp Mini Mart', businessType: 'Grocery & convenience',
+  description: 'Neighbourhood grocery store: demo data for trying ChimpPOS.',
+  email: 'hello@chimp-minimart.example', phone: '0242 123 456', address: '45 Seke Road, Hatfield', city: 'Harare',
+  ownerName: 'Tariro Mutasa', staff: [['Farai Chirwa', 'manager'], ['Chipo Ndlovu', 'chipo'], ['Tinashe Gumbo', 'tinashe']],
+  skuPrefix: 'CM',
+  salesPerDay: { quiet: [14, 24], busy: [26, 38], live: [8, 14] },
+  basketSizes: { 1: 30, 2: 25, 3: 18, 4: 12, 5: 8, 6: 5, 8: 2 },
+  payments: { cash: 55, mobile_money: 32, card: 13 },
+  accountShare: 0.8,
+  rent: '450.00', wages: '620.00',
+  transport: ['Kombi fare to wholesaler', 'Delivery bike fuel', 'Taxi for stock pickup'],
+  catalogue: MINIMART_CATALOGUE, suppliers: MINIMART_SUPPLIERS, customers: MINIMART_CUSTOMERS,
+};
+const PROFILE = { minimart, ...KINDS }[KIND];
+if (!PROFILE) {
+  console.error(`Unknown --kind ${KIND}: use minimart, ${Object.keys(KINDS).join(', ')}.`);
+  process.exit(1);
+}
+const SHOP = opt('name', PROFILE.shopName);
+const CATALOGUE = PROFILE.catalogue;
+const SUPPLIERS = PROFILE.suppliers;
+const CUSTOMERS = PROFILE.customers;
 
 /* ---------------------------------------------------------- moving days */
 // Tables whose rows a trading day creates or changes. Auth, sync, fiscal and audit-log rows are never
@@ -204,14 +230,14 @@ const t = { owner: null, manager: null, chipo: null, tinashe: null };
 const log = (...a) => console.log(...a);
 const started = Date.now();
 
-log(`ChimpPOS demo data → ${API}${DAYS ? ` (history: ${DAYS} days)` : ' (today only)'}`);
+log(`ChimpPOS demo data (${KIND}) → ${API}${DAYS ? ` (history: ${DAYS} days)` : ' (today only)'}`);
 if (!(await fetch(`${API}/health`).then((r) => r.ok).catch(() => false))) { console.error(`The backend is not answering at ${API}/health`); process.exit(1); }
 
 const setupT0 = DB ? clock() : null;
 const ownerEmail = `demo-owner-${Date.now().toString(36)}@example.com`;
 const reg = await post(null, '/auth/register', {
-  company: { name: SHOP, business_type: 'Grocery & convenience', country_code: 'ZW', timezone: TZ, locale: 'en-ZW', default_currency: 'USD' },
-  owner: { name: 'Tariro Mutasa', username: 'owner', email: ownerEmail, password: PASSWORD },
+  company: { name: SHOP, business_type: PROFILE.businessType, country_code: 'ZW', timezone: TZ, locale: 'en-ZW', default_currency: 'USD' },
+  owner: { name: PROFILE.ownerName, username: 'owner', email: ownerEmail, password: PASSWORD },
 });
 const company = reg.company_id;
 const login = async (username) => (await post(null, '/auth/login', { company_id: company, username, password: PASSWORD })).access_token;
@@ -220,8 +246,8 @@ t.owner = await login('owner');
 // shop details and VAT
 const shop = await get(t.owner, '/shop');
 await put(t.owner, '/shop', {
-  expected_version: shop.version, name: shop.name, business_type: shop.business_type, description: 'Neighbourhood grocery store: demo data for trying ChimpPOS.',
-  email: 'hello@chimp-minimart.example', phone: '0242 123 456', address: '45 Seke Road, Hatfield', city: 'Harare',
+  expected_version: shop.version, name: shop.name, business_type: shop.business_type, description: PROFILE.description,
+  email: PROFILE.email, phone: PROFILE.phone, address: PROFILE.address, city: PROFILE.city,
   country_code: 'ZW', timezone: TZ, locale: 'en-ZW', default_currency: 'USD',
 });
 const taxSettings = await get(t.owner, '/tax/settings');
@@ -231,7 +257,8 @@ const rateByCode = Object.fromEntries((await get(t.owner, '/tax/rates')).map((r)
 // staff
 const roles = await get(t.owner, '/roles');
 const roleId = (k) => roles.find((r) => r.role_key === k).id;
-for (const [name, username, role] of [['Farai Chirwa', 'manager', 'manager'], ['Chipo Ndlovu', 'chipo', 'cashier'], ['Tinashe Gumbo', 'tinashe', 'cashier']]) {
+for (const [name, username] of PROFILE.staff) {
+  const role = username === 'manager' ? 'manager' : 'cashier';
   const temp = `Temporary-${PASSWORD}`;
   await post(t.owner, '/users', { name, username, initial_password: temp, role_ids: [roleId(role)] });
   const tok = (await post(null, '/auth/login', { company_id: company, username, password: temp })).access_token;
@@ -252,11 +279,11 @@ for (const [k, sp] of Object.entries(SUPPLIERS)) {
 }
 const items = []; // one per variant
 let skuNo = 100;
-for (const [cat, name, variants, code, pop, opening, sup] of CATALOGUE) {
+for (const [cat, name, variants, code, pop, opening, sup, opts = {}] of CATALOGUE) {
   const [first, ...rest] = variants;
   // reorder at about a third of the usual stock, so the owner's alerts show what is running low
   const mkV = ([vn, unit, price, cost], i) => ({
-    name: vn, sku: `CM${++skuNo}`, barcode: `6009${String(skuNo).padStart(9, '0')}`, unit_id: units[unit].id,
+    name: vn, sku: `${PROFILE.skuPrefix}${++skuNo}`, barcode: `6009${String(skuNo).padStart(9, '0')}`, unit_id: units[unit].id,
     selling_price: money(price), cost_price: money(cost), tax_rate_id: code === 'A' ? null : rateByCode[code],
     reorder_level: String(Math.max(2, Math.round(opening / (i + 1) / 3))),
   });
@@ -267,7 +294,7 @@ for (const [cat, name, variants, code, pop, opening, sup] of CATALOGUE) {
   variants.forEach(([vn, unit, price, cost], i) => {
     const v = vs.find((x) => x.name === vn);
     const target = Math.max(6, Math.round(opening / (i + 1)));
-    items.push({ id: v.id, name: `${name} ${vn}`, unit, price, cost, code, pop: pop / (i + 1), decimal: units[unit].allows_decimal, sup, target, stock: 0 });
+    items.push({ id: v.id, name: `${name} ${vn}`, unit, price, cost, code, pop: pop / (i + 1), decimal: units[unit].allows_decimal, sup, target, stock: 0, qty: opts.qty ?? null });
   });
 }
 for (const it of items) {
@@ -309,11 +336,18 @@ const ecocashRef = () => `MP${int(100000, 999999)}.${int(1000, 9999)}.${String.f
 
 function basket() {
   const lines = new Map();
-  const n = weighted([1, 2, 3, 4, 5, 6, 8], (k) => ({ 1: 30, 2: 25, 3: 18, 4: 12, 5: 8, 6: 5, 8: 2 })[k]);
+  const sizes = PROFILE.basketSizes;
+  const n = weighted(Object.keys(sizes).map(Number), (k) => sizes[k]);
   for (let i = 0; i < n; i++) {
     const it = weighted(items.filter((x) => x.stock > 1), (x) => x.pop);
     if (!it || lines.has(it.id)) continue;
-    let q = it.decimal ? int(2, 12) * 0.25 : weighted([1, 2, 3, 4], (k) => ({ 1: 70, 2: 20, 3: 7, 4: 3 })[k]);
+    let q;
+    if (it.qty) {
+      const [lo, hi, step] = it.qty;
+      q = Math.round(int(Math.round(lo / step), Math.round(hi / step)) * step * 100) / 100;
+    } else {
+      q = it.decimal ? int(2, 12) * 0.25 : weighted([1, 2, 3, 4], (k) => ({ 1: 70, 2: 20, 3: 7, 4: 3 })[k]);
+    }
     q = Math.min(q, Math.floor(it.stock * 4) / 4 - 0.25);
     if (!it.decimal) q = Math.floor(q);
     if (q <= 0) continue;
@@ -326,7 +360,7 @@ async function sell(tok, session, { customer = null, discount = false, account =
   const lines = basket();
   if (!lines.length) return null;
   // credit sales need customers.credit, which only the owner holds by default: the owner rings those up
-  const wantAccount = !!customer?.credit && (account || chance(customer.business ? 0.8 : 0.5));
+  const wantAccount = !!customer?.credit && (account || chance(customer.business ? PROFILE.accountShare : 0.5));
   if (wantAccount) { tok = t.owner; session = null; }
   // about a quarter of sales are in ZiG (never on account: accounts are in USD)
   const inZig = !wantAccount && chance(0.25);
@@ -346,7 +380,7 @@ async function sell(tok, session, { customer = null, discount = false, account =
     payments = [];
     customer.owed += total;
   } else {
-    const method = session ? weighted(['cash', 'mobile_money', 'card'], (m) => ({ cash: 55, mobile_money: 32, card: 13 })[m]) : weighted(['mobile_money', 'card'], (m) => ({ mobile_money: 70, card: 30 })[m]);
+    const method = session ? weighted(['cash', 'mobile_money', 'card'], (m) => PROFILE.payments[m]) : weighted(['mobile_money', 'card'], (m) => ({ mobile_money: 70, card: 30 })[m]);
     if (method === 'cash') {
       register = session.register_id;
       const step = inZig ? (total < 100 ? 10 : 50) : total < 5 ? 1 : total < 20 ? 5 : 10;
@@ -435,7 +469,8 @@ async function tradingDay(day, { live = false } = {}) {
   const dom = date.getDate();
   if (dow === 0 && !live && chance(0.5)) return; // some Sundays closed
   const busy = dow === 5 || dow === 6 || dom >= 25 || dom <= 2; // weekends and month-end payday
-  const nSales = live ? int(8, 14) : Math.round((busy ? int(26, 38) : int(14, 24)) * (dow === 0 ? 0.5 : 1));
+  const spd = PROFILE.salesPerDay;
+  const nSales = live ? int(...spd.live) : Math.round((busy ? int(...spd.busy) : int(...spd.quiet)) * (dow === 0 ? 0.5 : 1));
   const t0 = DB && !live ? clock() : null;
 
   if (day > 0) {
@@ -486,11 +521,11 @@ async function tradingDay(day, { live = false } = {}) {
   }
 
   // expenses
-  if (chance(0.5)) { await post(t.manager, '/expenses', { idempotency_key: key(), category: 'Transport', description: pick(['Kombi fare to wholesaler', 'Delivery bike fuel', 'Taxi for stock pickup']), amount: money(int(3, 12)), payment_method: 'cash', cash_session_id: s1.id }); stats.expenses++; }
+  if (chance(0.5)) { await post(t.manager, '/expenses', { idempotency_key: key(), category: 'Transport', description: pick(PROFILE.transport), amount: money(int(3, 12)), payment_method: 'cash', cash_session_id: s1.id }); stats.expenses++; }
   if (dow === 1) { await post(t.manager, '/expenses', { idempotency_key: key(), category: 'Utilities', description: 'ZESA prepaid electricity tokens', amount: money(int(25, 45)), payment_method: 'mobile_money', reference: ecocashRef() }); stats.expenses++; }
   if (dow === 3 && chance(0.6)) { await post(t.manager, '/expenses', { idempotency_key: key(), category: 'Cleaning', description: 'Cleaning materials', amount: money(int(4, 10)), payment_method: 'cash', cash_session_id: s1.id }); stats.expenses++; }
-  if (dom === 1 || (day === 0 && !live)) { await post(t.owner, '/expenses', { idempotency_key: key(), category: 'Rent', description: 'Shop rent', amount: '450.00', payment_method: 'bank_transfer', reference: `EFT ${int(1000000, 9999999)}` }); stats.expenses++; }
-  if (dom === 25) { await post(t.owner, '/expenses', { idempotency_key: key(), category: 'Wages', description: 'Staff wages', amount: '620.00', payment_method: 'bank_transfer', reference: `EFT ${int(1000000, 9999999)}` }); stats.expenses++; }
+  if (dom === 1 || (day === 0 && !live)) { await post(t.owner, '/expenses', { idempotency_key: key(), category: 'Rent', description: 'Shop rent', amount: PROFILE.rent, payment_method: 'bank_transfer', reference: `EFT ${int(1000000, 9999999)}` }); stats.expenses++; }
+  if (dom === 25) { await post(t.owner, '/expenses', { idempotency_key: key(), category: 'Wages', description: 'Staff wages', amount: PROFILE.wages, payment_method: 'bank_transfer', reference: `EFT ${int(1000000, 9999999)}` }); stats.expenses++; }
   if (dom === 15) { await post(t.owner, '/expenses', { idempotency_key: key(), category: 'Licences & levies', description: 'City council refuse and shop licence', amount: '35.00', payment_method: 'bank_transfer' }); stats.expenses++; }
 
   await payDues(day, s1);
@@ -543,8 +578,13 @@ for (const x of shelf) x.stock += 6;
 shelf[0].stock -= 1;
 await post(t.manager, '/inventory/transfers', { from_location_id: storeroom.id, to_location_id: loc, notes: 'Afternoon restock', idempotency_key: key(), items: shelf.slice(0, 2).map((x) => ({ variant_id: x.id, quantity: '4' })) });
 // a draft purchase order and one on order
-const lowNow = items.filter((x) => x.sup === 'house').slice(0, 3);
-await post(t.manager, '/purchases', { supplier_id: suppliers.house.id, notes: 'Check prices before sending', items: lowNow.map((x) => ({ variant_id: x.id, ordered_quantity: '12', unit_cost: money(x.cost) })) });
+// (to the supplier whose goods are lowest against their usual level)
+const draftSup = Object.keys(suppliers).sort((a, b) => {
+  const low = (k) => Math.min(...items.filter((x) => x.sup === k).map((x) => x.stock / x.target));
+  return low(a) - low(b);
+})[0];
+const lowNow = items.filter((x) => x.sup === draftSup).slice(0, 3);
+await post(t.manager, '/purchases', { supplier_id: suppliers[draftSup].id, notes: 'Check prices before sending', items: lowNow.map((x) => ({ variant_id: x.id, ordered_quantity: '12', unit_cost: money(x.cost) })) });
 await fetch(`${API}/api/v1/fiscal/sync`, { method: 'POST', headers: { authorization: `Bearer ${t.owner}` } });
 
 /* ---------------------------------------------------------------- report */
@@ -558,7 +598,8 @@ Sign in to the desktop app with:
   Server       ${API.replace(/^https?:\/\//, '')}
   Company ID   ${company}
   Password     ${PASSWORD}   (same for every user)
-  Users        owner (Tariro, owner) · manager (Farai, manager) · chipo, tinashe (cashiers)
+  Shop         ${SHOP} (${KIND})
+  Users        owner (${PROFILE.ownerName.split(' ')[0]}, owner) · manager (${PROFILE.staff[0][0].split(' ')[0]}, manager) · chipo, tinashe (cashiers)
 
 Today: both tills are open, fiscalisation runs in SIMULATION mode, one sale is parked,
 one purchase order is a draft, and a storeroom transfer is on its way to the shop floor. Re-run this script any time for another, separate demo shop.`);
