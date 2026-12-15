@@ -1,11 +1,11 @@
-# ChimpPOS: repo structure and status (updated 11 Dec 2026, v0.22.0)
+# ChimpPOS: repo structure and status (updated 15 Dec 2026, v0.22.1)
 
 One git repo with separate apps. The backend's history (from its first commit to "fixed password token warning") is kept under backend/.
 
 ```
 chimppos/
 ├── backend/        Rust · Axum · SQLx · PostgreSQL (standalone Cargo project)
-├── desktop/        React 18 · TypeScript · Tauri (npm workspace member, package @chimppos/desktop, v0.22.0)
+├── desktop/        React 18 · TypeScript · Tauri (npm workspace member, package @chimppos/desktop, v0.22.1)
 ├── mobile/         Expo SDK 58 · React Native 0.88 · React 19 (separate npm project, @chimppos/mobile 0.18.0)
 ├── packages/core/  shared TS: API client, sessions/refresh tokens (optional offline resume), typed endpoints
 │                   (incl. sync bootstrap/pull/push), money maths, VAT maths, receipt descriptions (sale,
@@ -13,7 +13,8 @@ chimppos/
 │                   payment labels, error messages, connect codes
 ├── scripts/setup_local_db.sh   creates role shop_backend_user / db chimp_pos_dev
 ├── scripts/seed-demo.mjs       demo shop with a month of trading in USD and ZiG (npm run seed:demo)
-├── web/            the web app (v0.22.0): desktop/src built for the browser (web/vite.config.ts merges desktop's config, root ../desktop, VITE_TARGET=web), served by the backend from WEB_DIR
+├── website/        chimppos.com marketing site (plain files, Cloudflare Pages from GitHub, output dir website)
+├── web/            the web app (v0.22.1): desktop/src built for the browser (web/vite.config.ts merges desktop's config, root ../desktop, VITE_TARGET=web), served by the backend from WEB_DIR
 └── Dockerfile      server + web app in one image (context = repo root; .dockerignore excludes .env, mobile, src-tauri)
 ```
 
@@ -60,6 +61,7 @@ chimppos/
     - Till customers: migration 20261212110000 companies.till_can_add_customers + removes customers.manage/customers.profile.manage from system cashier roles (also auth_service CASHIER_PERMISSIONS). POST /customers/till (sales.create, 403 TILL_CUSTOMERS_OFF), PUT /shop/till-customers (settings.manage), /me flag. core canAddCustomerAtTill/addCustomerAtTill; desktop PosPage NewCustomerDialog + Settings card (layout/Brand.tsx TillCustomersCard); phone CustomerPicker NewCustomer. Test till_customer_test.py; catalog.mjs; phone run.mjs step.
     - Import/export: services/product_import_service.rs (preloads catalogue; match SKU → barcode → product+variant name; blank keeps; name/unit not changed by import; code belonging to another product = error; validate = run + rollback; apply all-or-nothing; ≤5000 rows, ~12 s for 5000 here; opening stock opening_balance movements, new items only; categories created; cost reason import). POST /products/import, GET /products/export. Desktop: lib/sheet.ts (CSV + own xlsx reader/writer on fflate — new dependency in desktop/package.json, user must npm install), lib/productImport.ts (heading aliases), pages/ProductImport.tsx (template, preview, branch, Export button). http RequestOptions.timeoutMs (import 180 s). Tests product_import_test.py, sheet.test.ts (openpyxl + LibreOffice fixtures), e2e/catalog.mjs (9 checks, in test:e2e).
     - Backups: backend/deploy/backup (Dockerfile postgres:17-alpine + aws-cli + age; backup.sh schedule|run|list|fetch|restore; pg_dump --schema=public; full restore check in a scratch cluster each night; restore filters CREATE/COMMENT SCHEMA public; age to a public key; S3 daily/ + monthly/<YYYY-MM>/ + last-success.json; SNS failure email; BACKUP_PING_URL; local folder mode). s3-lifecycle.json (31 days / 370 days), iam-policy.json (no delete). docker-compose `backup` service; .env.aws.example settings; docs/BACKUPS.md (bucket eu-west-1, IMDS hop limit 2). Tested here with local PG 16 + moto S3/SNS (no Docker daemon in the sandbox, so the image build itself is untested).
+  - 13–15 Dec: hosting. Demo server = Lightsail $7 (1 GB, Frankfurt, Ubuntu): the user builds the Docker image on their Linux Mint PC (docker group set up) and ships it with docker save | gzip + scp, docker load on the server, `docker compose up -d --no-build`; private repo, so only backend/deploy/{aws/docker-compose.yml,aws/.env.aws.example,Caddyfile.docker,backup} are copied to the server (tar). SSH from the PC failed with "Permission denied (publickey)" at last report (unresolved). Domain chimppos.com on Cloudflare (bought 15 Dec): chimppos.com = website on Cloudflare Pages (GitHub), app.chimppos.com = web app + API on Lightsail (one address: the web app's cookie needs the same origin), DNS only at first. v0.22.1 (patch chimppos-0.22.1-website.patch, commit 16fdf38): website/ (index.html from the Design canvas https://claude.ai/artifact/5HHVXY4QxMawbPrrX9A36o, images from a seeded demo hardware shop, og.png, _headers, robots, sitemap; Start free trial → WhatsApp wa.me/263XXXXXXXXX placeholder until the user gives the number; hello@chimppos.com via Cloudflare Email Routing; price "Ask us"); core servers.ts CHIMPPOS_SERVER/defaultServer → desktop SetupPage and phone ConnectScreen default https://app.chimppos.com in release builds (VITE_DEFAULT_SERVER / EXPO_PUBLIC_DEFAULT_SERVER override); docs/CHIMPPOS_COM.md. ZIMRA wording on the site left as is (user: wait). Also sent: chimppos-printing.zip and PRINTING_58MM_GUIDE.md for another project's 58 mm printer.
 - Next: two-step sign-in (TOTP; explained to the user: owners/admins required on hosted, managers suggested, cashiers optional; backup codes; operator CLI to switch off). Later AWS Terraform; billing for shops.
 - Discussed, not scheduled: moving pure calculations (money, VAT, receipts, ESC/POS) into a shared Rust crate (WASM for desktop/web, uniffi for phone; costs Expo Go). Cheaper first step offered: backend-generated test vectors checked by core tests.
 
@@ -119,6 +121,9 @@ chimppos/
 - axum's own JSON body rejections are plain text (not the {error} shape); test helpers must tolerate that.
 - Dev sandbox: /home/claude/up.sh restart (Postgres + backend; set EXPO_PUSH_URL for the push suite; WEB_DIR for the web suite). Chromium at /opt/pw-browsers/chromium-1243/chrome-linux64/chrome.
 - How the user gets changes: `git am -3` patches; repo folder chimp-pos-ultra. Keep package-lock.json and mobile/app.json out of patches (version bumps in package-lock are left for their npm install).
+
+## Verified on PostgreSQL 16 (v0.22.1, 15 Dec)
+- core 49 + desktop 38 unit tests; desktop run.mjs 28 (incl. default server); web 12; phone 57 unit + 70 browser (incl. default server).
 
 ## Verified on PostgreSQL 16 (v0.22.0, 11 Dec)
 - cargo test; run_all_tests.sh ALL SUITES PASSED (now incl. cost_test, fiscal_auto_close_test, till_customer_test, product_import_test); core 46 + desktop 38 unit tests; desktop browser suites 144 checks in 9 (run 27, selling 21, buying 14, admin 21, fiscal 21, currency 11, transfers 8, catalog 9, offline 12); web 12; phone 57 unit + 70 browser.
