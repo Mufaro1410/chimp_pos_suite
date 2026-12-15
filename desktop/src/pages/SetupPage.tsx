@@ -1,4 +1,4 @@
-import { ApiError, checkHealth, createSetupClient } from '@chimppos/core';
+import { ApiError, checkHealth, createSetupClient, defaultServer } from '@chimppos/core';
 import { useState, type FormEvent } from 'react';
 import { UUID_RE, defaultDeviceLabel, normalizeBaseUrl, saveConfig, type AppConfig, browserLink } from '../lib/config';
 import { errorMessage } from '../lib/errors';
@@ -9,7 +9,11 @@ import { CHIMP_MARK } from '../layout/Brand';
 type Mode = 'join' | 'create';
 
 export function SetupPage({ onDone, initialUrl = '' }: { onDone: (c: AppConfig) => void; initialUrl?: string }) {
-  const [url, setUrl] = useState(initialUrl || 'http://127.0.0.1:3000');
+  // release builds start with the hosted server; development builds with this computer's;
+  // VITE_DEFAULT_SERVER chooses another for a build made for one shop
+  const [url, setUrl] = useState(
+    initialUrl || defaultServer({ dev: import.meta.env.DEV, override: import.meta.env.VITE_DEFAULT_SERVER }) || 'http://127.0.0.1:3000',
+  );
   const web = isWebApp();
   const [connected, setConnected] = useState<string | null>(web ? window.location.origin : null);
   const [mode, setMode] = useState<Mode>('join');
@@ -24,7 +28,7 @@ export function SetupPage({ onDone, initialUrl = '' }: { onDone: (c: AppConfig) 
     e.preventDefault();
     setError(null);
     const base = normalizeBaseUrl(url);
-    if (!base) return setError('Enter the server address, for example 192.168.1.20:3000 or https://api.myshop.com');
+    if (!base) return setError('Enter the server address, for example https://app.chimppos.com or 192.168.1.20:3000');
     setBusy(true);
     const h = await checkHealth(base, platformFetch());
     setBusy(false);

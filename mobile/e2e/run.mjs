@@ -199,6 +199,7 @@ await step('first run asks which server and shop to connect to', async () => {
   await shot('M01-connect');
 });
 await step('an unreachable server is reported clearly', async () => {
+  expectEq(await page.getByLabel('Server address').inputValue(), 'https://app.chimppos.com', 'a new install starts with the hosted server');
   await page.getByLabel('Server address').fill('127.0.0.1:9');
   await page.getByLabel('Shop ID').fill(companyId);
   await button('Connect').click();

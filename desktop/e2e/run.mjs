@@ -70,6 +70,10 @@ await step('first run shows the setup screen', async () => {
   await page.getByRole('heading', { name: 'Welcome to ChimpPOS' }).waitFor(T);
   await shot('01-setup');
 });
+await step('a new install starts with the hosted server address', async () => {
+  const v = await page.getByLabel('Server address').inputValue();
+  if (v !== 'https://app.chimppos.com') throw new Error(`server address starts as "${v}"`);
+});
 await step('unreachable server address is reported clearly', async () => {
   await page.getByLabel('Server address').fill('127.0.0.1:9');
   await page.getByRole('button', { name: 'Connect' }).click();

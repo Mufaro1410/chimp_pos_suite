@@ -1,5 +1,5 @@
 /** First run: which ChimpPOS server and shop this phone works with. Scan the code the desktop app shows, or type it. */
-import { UUID_RE, checkHealth, isLoopback, normalizeBaseUrl, parseConnectCode } from '@chimppos/core';
+import { UUID_RE, checkHealth, defaultServer, isLoopback, normalizeBaseUrl, parseConnectCode } from '@chimppos/core';
 import { useEffect, useState } from 'react';
 import { KeyboardAvoidingView, Linking, Platform, ScrollView, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
@@ -9,7 +9,8 @@ import { Banner, Button, Card, Field, s } from '../ui';
 import { ChimpMark } from '../components/ChimpMark';
 
 export function ConnectScreen({ initial, onConnected }: { initial?: AppConfig | null; onConnected: (c: AppConfig) => void }) {
-  const [server, setServer] = useState(initial?.baseUrl ?? '');
+  // release builds start with the hosted server; EXPO_PUBLIC_DEFAULT_SERVER chooses another
+  const [server, setServer] = useState(initial?.baseUrl ?? defaultServer({ dev: __DEV__, override: process.env.EXPO_PUBLIC_DEFAULT_SERVER }));
   const [company, setCompany] = useState(initial?.companyId ?? '');
   const [label, setLabel] = useState(initial?.deviceLabel ?? defaultDeviceLabel());
   const [error, setError] = useState<string | null>(null);
@@ -99,7 +100,7 @@ export function ConnectScreen({ initial, onConnected }: { initial?: AppConfig | 
           </Card>
           <Card>
             <Text style={s.h2}>Or type it in</Text>
-            <Field label="Server address" value={server} onChangeText={setServer} placeholder="192.168.1.5:3000 or https://…" autoCapitalize="none" keyboardType="url" />
+            <Field label="Server address" value={server} onChangeText={setServer} placeholder="https://app.chimppos.com or 192.168.1.5:3000" autoCapitalize="none" keyboardType="url" />
             <Field label="Shop ID" value={company} onChangeText={setCompany} placeholder="xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx" autoCapitalize="none" />
             <Field label="Name for this phone" value={label} onChangeText={setLabel} hint="Shown in the list of signed-in devices." />
             <View style={{ height: 4 }} />

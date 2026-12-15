@@ -1,0 +1,407 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>ChimpPOS: point of sale for Zimbabwean shops</title>
+<meta name="description" content="Point of sale for shops in Zimbabwe: ZIMRA fiscal receipts, US dollars and ZiG, stock across branches, customer accounts, offline selling, and an app for the owner's phone.">
+<link rel="canonical" href="https://chimppos.com/">
+<link rel="icon" href="favicon.svg" type="image/svg+xml">
+<meta property="og:type" content="website">
+<meta property="og:url" content="https://chimppos.com/">
+<meta property="og:title" content="ChimpPOS: the till that keeps selling, even when the internet doesn’t">
+<meta property="og:description" content="ZIMRA fiscal receipts, USD and ZiG, stock across branches, and your shop on your phone.">
+<meta property="og:image" content="https://chimppos.com/images/og.png">
+<meta name="theme-color" content="#0f2a52">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&amp;family=Space+Grotesk:wght@500;600;700&amp;display=swap" rel="stylesheet">
+<style>
+body{margin:0;background:#ffffff}
+a{color:#1557b0}a:hover{color:#0d3f82}
+h1,h2,h3{font-family:'Space Grotesk',Inter,system-ui,sans-serif}
+img{max-width:100%;height:auto}
+html{scroll-behavior:smooth;scroll-padding-top:84px}
+details summary{cursor:pointer;list-style:none}
+details summary::-webkit-details-marker{display:none}
+details[open] .faq-plus{transform:rotate(45deg)}
+@media (max-width:640px){
+  h1{font-size:40px!important;letter-spacing:-0.5px!important}
+  h2{font-size:30px!important}
+  #top>div{padding-top:48px!important}
+  header nav{display:none!important}
+}
+</style>
+</head>
+<body>
+<div style="font-family: Inter, system-ui, sans-serif; color: #0f1b2d; font-size: 17px; line-height: 1.6">
+
+<!-- Header -->
+<header style="position: sticky; top: 0; z-index: 10; background: rgba(255,255,255,0.96); border-bottom: 1px solid #e3e8ef">
+  <div style="max-width: 1200px; margin: 0 auto; padding: 14px 24px; display: flex; align-items: center; gap: 24px; flex-wrap: wrap">
+    <a href="#top" style="display: flex; align-items: center; gap: 10px; text-decoration: none; color: #0f1b2d">
+      <img src="images/chimppos-mark.svg" alt="" style="width: 40px; height: 40px">
+      <span style="font-family: 'Space Grotesk', Inter, sans-serif; font-weight: 700; font-size: 22px">ChimpPOS</span>
+    </a>
+    <nav aria-label="Main" style="display: flex; gap: 24px; flex-wrap: wrap; flex: 1 1 auto; font-size: 15px; font-weight: 500">
+      <a href="#features" style="color: #33415a; text-decoration: none">Features</a>
+      <a href="#zimra" style="color: #33415a; text-decoration: none">ZIMRA</a>
+      <a href="#offline" style="color: #33415a; text-decoration: none">Offline</a>
+      <a href="#pricing" style="color: #33415a; text-decoration: none">Pricing</a>
+      <a href="#faq" style="color: #33415a; text-decoration: none">Questions</a>
+    </nav>
+    <div style="display: flex; gap: 10px; flex-wrap: wrap">
+      <a href="https://app.chimppos.com" style="padding: 11px 18px; border-radius: 10px; border: 1px solid #c9d3e0; color: #0f1b2d; text-decoration: none; font-weight: 600; font-size: 15px">Open the web app</a>
+      <a href="https://wa.me/263XXXXXXXXX?text=Hi%2C%20I%27d%20like%20to%20try%20ChimpPOS" style="padding: 11px 18px; border-radius: 10px; background: #1d6fdc; color: #ffffff; text-decoration: none; font-weight: 600; font-size: 15px">Start free trial</a>
+    </div>
+  </div>
+</header>
+
+<!-- Hero -->
+<section id="top" style="background: #0f2a52; color: #ffffff; overflow: hidden">
+  <div style="max-width: 1200px; margin: 0 auto; padding: 80px 24px 0; display: flex; flex-wrap: wrap; gap: 48px; align-items: center">
+    <div style="flex: 1 1 440px; min-width: 0; padding-bottom: 64px">
+      <p style="margin: 0 0 18px; display: inline-flex; align-items: center; gap: 8px; background: rgba(243,162,36,0.16); color: #ffd28a; border-radius: 999px; padding: 6px 14px; font-size: 14px; font-weight: 600">Made for shops in Zimbabwe</p>
+      <h1 style="margin: 0; font-size: 60px; line-height: 1.05; letter-spacing: -1.5px; font-weight: 700">The till that keeps selling, even when the internet doesn’t.</h1>
+      <p style="margin: 24px 0 0; font-size: 20px; line-height: 1.55; color: #c9d8ee; max-width: 560px">ChimpPOS is point of sale for your shop: ZIMRA fiscal receipts, US dollars and ZiG, stock across branches, customer accounts, and an app that puts your shop on your phone.</p>
+      <div style="display: flex; gap: 12px; flex-wrap: wrap; margin-top: 32px">
+        <a href="https://wa.me/263XXXXXXXXX?text=Hi%2C%20I%27d%20like%20to%20try%20ChimpPOS" style="padding: 15px 24px; border-radius: 12px; background: #f3a224; color: #1a1205; text-decoration: none; font-weight: 700; font-size: 17px">Start your free trial</a>
+        <a href="https://app.chimppos.com" style="padding: 15px 24px; border-radius: 12px; border: 1px solid rgba(255,255,255,0.4); color: #ffffff; text-decoration: none; font-weight: 600; font-size: 17px">Open the web app</a>
+      </div>
+      <p style="margin: 20px 0 0; font-size: 14px; color: #9fb4d3">Computer, browser and Android phone · Try it free on a demo shop</p>
+    </div>
+    <div style="flex: 1 1 560px; min-width: 0; position: relative; align-self: flex-end">
+      <img src="images/till.webp" alt="The ChimpPOS till with a hardware order in the cart" style="display: block; width: 100%; border-radius: 14px 14px 0 0; box-shadow: 0 -10px 60px rgba(0,0,0,0.35)">
+      <img src="images/phone-overview.webp" alt="The owner's phone showing today's sales" style="position: absolute; right: -12px; bottom: 24px; width: 30%; max-width: 200px; border-radius: 22px; border: 6px solid #0b1424; box-shadow: 0 20px 50px rgba(0,0,0,0.45)">
+    </div>
+  </div>
+</section>
+
+<!-- Proof strip -->
+<section aria-label="At a glance" style="background: #f4f7fb; border-bottom: 1px solid #e3e8ef">
+  <div style="max-width: 1200px; margin: 0 auto; padding: 28px 24px; display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 20px">
+    <div style="display: flex; gap: 12px; align-items: center"><svg aria-hidden="true" width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="#1d6fdc" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 2h12v20l-3-2-3 2-3-2-3 2z"/><path d="M9 7h6M9 11h6M9 15h3"/></svg><span style="font-weight: 600; font-size: 16px">ZIMRA fiscal receipts</span></div>
+    <div style="display: flex; gap: 12px; align-items: center"><svg aria-hidden="true" width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="#1d6fdc" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="8" cy="8" r="5"/><circle cx="16" cy="16" r="5"/></svg><span style="font-weight: 600; font-size: 16px">US dollars and ZiG</span></div>
+    <div style="display: flex; gap: 12px; align-items: center"><svg aria-hidden="true" width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="#1d6fdc" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M2 8.8a15 15 0 0 1 20 0M5 12.6a10 10 0 0 1 14 0M8.5 16.4a5 5 0 0 1 7 0"/><path d="M3 3l18 18"/></svg><span style="font-weight: 600; font-size: 16px">Sells offline</span></div>
+    <div style="display: flex; gap: 12px; align-items: center"><svg aria-hidden="true" width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="#1d6fdc" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="4" width="14" height="10" rx="1.5"/><path d="M6 18h6"/><rect x="17" y="8" width="5" height="12" rx="1"/></svg><span style="font-weight: 600; font-size: 16px">Computer, web and phone</span></div>
+  </div>
+</section>
+
+<!-- Who it's for -->
+<section style="max-width: 1200px; margin: 0 auto; padding: 96px 24px 40px">
+  <h2 style="margin: 0; font-size: 40px; line-height: 1.15; letter-spacing: -0.5px; max-width: 760px">Built for the way Zimbabwean shops really trade</h2>
+  <p style="margin: 16px 0 0; font-size: 19px; color: #4a5872; max-width: 760px">Cash, cards and mobile money in two currencies. Power cuts and patchy data. Goods sold by the metre, the kilo and the box. Customers who buy on account. ChimpPOS handles all of it.</p>
+  <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(250px, 1fr)); gap: 20px; margin-top: 40px">
+    <div style="border: 1px solid #e3e8ef; border-radius: 16px; padding: 24px">
+      <h3 style="margin: 0; font-size: 21px">Hardware &amp; building supplies</h3>
+      <p style="margin: 8px 0 0; color: #4a5872; font-size: 16px">Sell cement by the bag, wire by the kilo, pipe by the metre. Accounts for builders and contractors, deliveries from suppliers, stock in the yard and the shop.</p>
+    </div>
+    <div style="border: 1px solid #e3e8ef; border-radius: 16px; padding: 24px">
+      <h3 style="margin: 0; font-size: 21px">Clothing &amp; menswear</h3>
+      <p style="margin: 8px 0 0; color: #4a5872; font-size: 16px">Every size and colour is its own item with its own stock and barcode. See which sizes sell and which sit on the shelf.</p>
+    </div>
+    <div style="border: 1px solid #e3e8ef; border-radius: 16px; padding: 24px">
+      <h3 style="margin: 0; font-size: 21px">One-stop shops &amp; minimarts</h3>
+      <p style="margin: 8px 0 0; color: #4a5872; font-size: 16px">Groceries, household goods, stationery and airtime accessories at one fast till, with barcode scanning and quick change in USD or ZiG.</p>
+    </div>
+    <div style="border: 1px solid #e3e8ef; border-radius: 16px; padding: 24px">
+      <h3 style="margin: 0; font-size: 21px">Businesses with branches</h3>
+      <p style="margin: 8px 0 0; color: #4a5872; font-size: 16px">One account for the whole business. Each branch has its own tills, stock and fiscal device; staff work only where they are allowed; reports per branch or together.</p>
+    </div>
+  </div>
+</section>
+
+<!-- Features -->
+<section id="features" style="max-width: 1200px; margin: 0 auto; padding: 56px 24px 40px">
+  <p style="margin: 0; color: #1d6fdc; font-weight: 700; font-size: 14px; letter-spacing: 1px; text-transform: uppercase">Everything in one system</p>
+  <h2 style="margin: 8px 0 0; font-size: 40px; line-height: 1.15; letter-spacing: -0.5px">From the till to the back office</h2>
+  <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(320px, 1fr)); gap: 20px; margin-top: 40px">
+    <div style="background: #f4f7fb; border-radius: 16px; padding: 28px">
+      <svg aria-hidden="true" width="32" height="32" viewBox="0 0 24 24" fill="none" stroke="#1d6fdc" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="18" height="12" rx="2"/><path d="M7 19h10M12 15v4"/></svg>
+      <h3 style="margin: 14px 0 10px; font-size: 21px">A fast, simple till</h3>
+      <ul style="margin: 0; padding-left: 20px; color: #33415a; font-size: 16px; display: grid; gap: 6px">
+        <li>Tap products or scan barcodes, with a scanner or the phone’s camera</li>
+        <li>Cash, card, mobile money and split payments; change worked out</li>
+        <li>Park a sale to serve the next customer; returns, refunds and voids</li>
+        <li>Receipt printers and the cash drawer</li>
+      </ul>
+    </div>
+    <div style="background: #f4f7fb; border-radius: 16px; padding: 28px">
+      <svg aria-hidden="true" width="32" height="32" viewBox="0 0 24 24" fill="none" stroke="#1d6fdc" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 2h12v20l-3-2-3 2-3-2-3 2z"/><path d="M9 7h6M9 11h6M9 15h3"/></svg>
+      <h3 style="margin: 14px 0 10px; font-size: 21px">ZIMRA fiscalisation</h3>
+      <ul style="margin: 0; padding-left: 20px; color: #33415a; font-size: 16px; display: grid; gap: 6px">
+        <li>Every sale signed as a fiscal tax invoice, with verification code and QR code</li>
+        <li>Credit notes for returns and voids</li>
+        <li>Z report, and the fiscal day closes by itself at 23:30</li>
+        <li>VAT A, B and C per product, and a VAT report</li>
+      </ul>
+    </div>
+    <div style="background: #f4f7fb; border-radius: 16px; padding: 28px">
+      <svg aria-hidden="true" width="32" height="32" viewBox="0 0 24 24" fill="none" stroke="#1d6fdc" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="8" cy="8" r="5"/><circle cx="16" cy="16" r="5"/></svg>
+      <h3 style="margin: 14px 0 10px; font-size: 21px">US dollars and ZiG</h3>
+      <ul style="margin: 0; padding-left: 20px; color: #33415a; font-size: 16px; display: grid; gap: 6px">
+        <li>Switch the till to ZiG; prices convert at the day’s rate</li>
+        <li>ZiG receipts, and cash counted per currency at cash-up</li>
+        <li>Rate history kept for every day</li>
+      </ul>
+    </div>
+    <div style="background: #f4f7fb; border-radius: 16px; padding: 28px">
+      <svg aria-hidden="true" width="32" height="32" viewBox="0 0 24 24" fill="none" stroke="#1d6fdc" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 8l-9-5-9 5 9 5 9-5z"/><path d="M3 8v8l9 5 9-5V8"/><path d="M12 13v8"/></svg>
+      <h3 style="margin: 14px 0 10px; font-size: 21px">Stock that adds up</h3>
+      <ul style="margin: 0; padding-left: 20px; color: #33415a; font-size: 16px; display: grid; gap: 6px">
+        <li>Purchase orders, and deliveries checked against them</li>
+        <li>Transfers between branches and storerooms</li>
+        <li>Stock counts done on a phone, differences shown at cost</li>
+        <li>Reorder levels, low-stock and cost-rise alerts</li>
+      </ul>
+    </div>
+    <div style="background: #f4f7fb; border-radius: 16px; padding: 28px">
+      <svg aria-hidden="true" width="32" height="32" viewBox="0 0 24 24" fill="none" stroke="#1d6fdc" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="9" cy="8" r="4"/><path d="M2 21c0-4 3-6 7-6s7 2 7 6"/><path d="M17 11h5M19.5 8.5v5"/></svg>
+      <h3 style="margin: 14px 0 10px; font-size: 21px">Customers and suppliers</h3>
+      <ul style="margin: 0; padding-left: 20px; color: #33415a; font-size: 16px; display: grid; gap: 6px">
+        <li>Sell on account with credit limits; statements and payments</li>
+        <li>Customer name and TIN on the receipt</li>
+        <li>Supplier accounts, invoices and what you owe</li>
+      </ul>
+    </div>
+    <div style="background: #f4f7fb; border-radius: 16px; padding: 28px">
+      <svg aria-hidden="true" width="32" height="32" viewBox="0 0 24 24" fill="none" stroke="#1d6fdc" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 3v18h18"/><path d="M7 15l4-4 3 3 5-6"/></svg>
+      <h3 style="margin: 14px 0 10px; font-size: 21px">Reports you can act on</h3>
+      <ul style="margin: 0; padding-left: 20px; color: #33415a; font-size: 16px; display: grid; gap: 6px">
+        <li>Sales, profit, stock, purchasing, cash and VAT</li>
+        <li>True profit: cost is the average of what’s on the shelf</li>
+        <li>Per branch or the whole business; export to Excel</li>
+      </ul>
+    </div>
+    <div style="background: #f4f7fb; border-radius: 16px; padding: 28px">
+      <svg aria-hidden="true" width="32" height="32" viewBox="0 0 24 24" fill="none" stroke="#1d6fdc" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="5" y="11" width="14" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/></svg>
+      <h3 style="margin: 14px 0 10px; font-size: 21px">Staff, roles and control</h3>
+      <ul style="margin: 0; padding-left: 20px; color: #33415a; font-size: 16px; display: grid; gap: 6px">
+        <li>Owner, manager and cashier roles, or your own</li>
+        <li>Staff only see the branches they work at</li>
+        <li>Shifts with a float, cash drops and variances; an audit log</li>
+      </ul>
+    </div>
+    <div style="background: #f4f7fb; border-radius: 16px; padding: 28px">
+      <svg aria-hidden="true" width="32" height="32" viewBox="0 0 24 24" fill="none" stroke="#1d6fdc" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="18" height="18" rx="2"/><path d="M3 9h18M9 3v18"/></svg>
+      <h3 style="margin: 14px 0 10px; font-size: 21px">Bring your products in from Excel</h3>
+      <ul style="margin: 0; padding-left: 20px; color: #33415a; font-size: 16px; display: grid; gap: 6px">
+        <li>Import hundreds of products, prices and opening stock at once</li>
+        <li>See every change before anything is saved</li>
+        <li>Export, change prices in Excel, import again</li>
+      </ul>
+    </div>
+    <div style="background: #f4f7fb; border-radius: 16px; padding: 28px">
+      <svg aria-hidden="true" width="32" height="32" viewBox="0 0 24 24" fill="none" stroke="#1d6fdc" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3l8 3v6c0 5-3.5 8-8 9-4.5-1-8-4-8-9V6z"/><path d="M9 12l2 2 4-4"/></svg>
+      <h3 style="margin: 14px 0 10px; font-size: 21px">Your data, safe</h3>
+      <ul style="margin: 0; padding-left: 20px; color: #33415a; font-size: 16px; display: grid; gap: 6px">
+        <li>Encrypted connections everywhere</li>
+        <li>Nightly encrypted backups, each one checked by restoring it</li>
+        <li>Your shop’s data is yours: export it any time</li>
+      </ul>
+    </div>
+  </div>
+</section>
+
+<!-- Offline -->
+<section id="offline" style="max-width: 1200px; margin: 0 auto; padding: 72px 24px; display: flex; flex-wrap: wrap; gap: 56px; align-items: center">
+  <div style="flex: 1 1 420px; min-width: 0">
+    <p style="margin: 0; color: #1d6fdc; font-weight: 700; font-size: 14px; letter-spacing: 1px; text-transform: uppercase">Works offline</p>
+    <h2 style="margin: 8px 0 0; font-size: 40px; line-height: 1.15; letter-spacing: -0.5px">No data? Keep selling.</h2>
+    <p style="margin: 16px 0 0; font-size: 18px; color: #4a5872">When the connection drops, the desktop till and the phone app keep a copy of your products and prices and carry on. Sales are saved on the device with the time they were made, receipts still print, and everything is sent the moment the connection comes back.</p>
+    <ul style="margin: 24px 0 0; padding: 0; list-style: none; display: grid; gap: 12px; font-size: 16px">
+      <li style="display: flex; gap: 12px"><svg aria-hidden="true" width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="#1b7f4b" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" style="flex: none; margin-top: 2px"><path d="M5 12l5 5L20 7"/></svg>The till says clearly when it’s offline and how many sales are waiting</li>
+      <li style="display: flex; gap: 12px"><svg aria-hidden="true" width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="#1b7f4b" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" style="flex: none; margin-top: 2px"><path d="M5 12l5 5L20 7"/></svg>Nothing is lost if the computer is closed while offline</li>
+      <li style="display: flex; gap: 12px"><svg aria-hidden="true" width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="#1b7f4b" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" style="flex: none; margin-top: 2px"><path d="M5 12l5 5L20 7"/></svg>Fiscal receipts are issued as soon as the sales reach the server</li>
+    </ul>
+  </div>
+  <div style="flex: 1 1 520px; min-width: 0">
+    <img src="images/dashboard.webp" alt="The ChimpPOS dashboard with today’s sales, the last 7 days and open tills" style="display: block; width: 100%; border-radius: 14px; border: 1px solid #e3e8ef; box-shadow: 0 24px 60px rgba(15,27,45,0.14)">
+  </div>
+</section>
+
+<!-- ZIMRA -->
+<section id="zimra" style="background: #0f2a52; color: #ffffff">
+  <div style="max-width: 1200px; margin: 0 auto; padding: 88px 24px; display: flex; flex-wrap: wrap; gap: 56px; align-items: center">
+    <div style="flex: 1 1 300px; min-width: 0; display: flex; justify-content: center">
+      <div role="img" aria-label="An example fiscal tax invoice printed by ChimpPOS" style="width: 300px; background: #ffffff; color: #111111; font-family: ui-monospace, Menlo, Consolas, monospace; font-size: 12.5px; line-height: 1.5; padding: 22px 20px; border-radius: 4px; box-shadow: 0 30px 70px rgba(0,0,0,0.45)">
+        <div style="text-align: center; font-weight: 700; font-size: 14px">Chimp Hardware</div>
+        <div style="text-align: center">118 Lytton Road, Harare</div>
+        <div style="text-align: center">TIN 2000123456 · VAT 220012345</div>
+        <div style="border-top: 1px dashed #777777; margin: 10px 0"></div>
+        <div style="text-align: center; font-weight: 700">FISCAL TAX INVOICE</div>
+        <div style="display: flex; justify-content: space-between"><span>Invoice</span><span>48/1290</span></div>
+        <div style="display: flex; justify-content: space-between"><span>Fiscal day</span><span>214</span></div>
+        <div style="display: flex; justify-content: space-between"><span>Device</span><span>9000579</span></div>
+        <div style="border-top: 1px dashed #777777; margin: 10px 0"></div>
+        <div>IBR Roofing Sheet 3.6m (A)</div>
+        <div style="display: flex; justify-content: space-between"><span>2 × 21.00</span><span>42.00</span></div>
+        <div>Common Bricks per 1000 (A)</div>
+        <div style="display: flex; justify-content: space-between"><span>1 × 95.00</span><span>95.00</span></div>
+        <div style="border-top: 1px dashed #777777; margin: 10px 0"></div>
+        <div style="display: flex; justify-content: space-between; font-weight: 700; font-size: 14px"><span>TOTAL USD</span><span>137.00</span></div>
+        <div style="display: flex; justify-content: space-between"><span>includes VAT 15.5%</span><span>18.38</span></div>
+        <div style="border-top: 1px dashed #777777; margin: 10px 0"></div>
+        <div style="text-align: center">Verification code</div>
+        <div style="text-align: center; font-weight: 700">D834-42EB-360C-7385</div>
+        <svg aria-hidden="true" viewBox="0 0 21 21" width="96" height="96" style="display: block; margin: 10px auto 0" shape-rendering="crispEdges"><path fill="#111111" d="M0 0h7v7H0zM1 1v5h5V1zM2 2h3v3H2zM14 0h7v7h-7zM15 1v5h5V1zM16 2h3v3h-3zM0 14h7v7H0zM1 15v5h5v-5zM2 16h3v3H2zM8 0h1v2H8zM10 1h2v1h-2zM9 3h3v1H9zM8 5h2v3H8zM11 6h2v2h-2zM0 8h2v1H0zM3 8h3v2H3zM14 8h2v1h-2zM17 9h4v1h-4zM9 9h1v3H9zM11 10h3v1h-3zM15 11h2v2h-2zM18 12h3v1h-3zM8 13h2v1H8zM11 13h2v3h-2zM14 14h3v1h-3zM18 15h1v3h-1zM9 16h1v2H9zM13 17h4v1h-4zM8 19h3v2H8zM12 19h2v1h-2zM15 19h2v2h-2zM19 19h2v2h-2zM0 11h1v2H0zM2 11h3v1H2zM5 12h1v1H5z"/></svg>
+      </div>
+    </div>
+    <div style="flex: 1 1 520px; min-width: 0">
+      <p style="margin: 0; color: #ffd28a; font-weight: 700; font-size: 14px; letter-spacing: 1px; text-transform: uppercase">ZIMRA fiscalisation</p>
+      <h2 style="margin: 8px 0 0; font-size: 40px; line-height: 1.15; letter-spacing: -0.5px">Fiscal receipts without a separate fiscal printer</h2>
+      <p style="margin: 16px 0 0; font-size: 18px; color: #c9d8ee">ChimpPOS connects to ZIMRA’s fiscal device system (FDMS) and signs every sale as it happens. The receipt carries your TIN and VAT number, the device and fiscal day, the VAT table, a verification code and a QR code your customer can check.</p>
+      <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 16px; margin-top: 28px">
+        <div style="background: rgba(255,255,255,0.07); border-radius: 14px; padding: 18px"><div style="font-weight: 700">One device per branch</div><div style="font-size: 15px; color: #c9d8ee; margin-top: 4px">Each branch prints its own name and fiscalises on its own device.</div></div>
+        <div style="background: rgba(255,255,255,0.07); border-radius: 14px; padding: 18px"><div style="font-weight: 700">Day closes by itself</div><div style="font-size: 15px; color: #c9d8ee; margin-top: 4px">At 23:30, or the time you choose, so a forgotten Z report never blocks tomorrow.</div></div>
+        <div style="background: rgba(255,255,255,0.07); border-radius: 14px; padding: 18px"><div style="font-weight: 700">Credit notes</div><div style="font-size: 15px; color: #c9d8ee; margin-top: 4px">Returns and voids are reported to ZIMRA properly, not deleted.</div></div>
+        <div style="background: rgba(255,255,255,0.07); border-radius: 14px; padding: 18px"><div style="font-weight: 700">Practice mode</div><div style="font-size: 15px; color: #c9d8ee; margin-top: 4px">Train staff on clearly marked practice receipts before you go live.</div></div>
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- Owner's phone -->
+<section style="max-width: 1200px; margin: 0 auto; padding: 96px 24px 72px; display: flex; flex-wrap: wrap; gap: 56px; align-items: center">
+  <div style="flex: 1 1 420px; min-width: 0">
+    <p style="margin: 0; color: #1d6fdc; font-weight: 700; font-size: 14px; letter-spacing: 1px; text-transform: uppercase">The ChimpPOS phone app</p>
+    <h2 style="margin: 8px 0 0; font-size: 40px; line-height: 1.15; letter-spacing: -0.5px">Your shop in your pocket</h2>
+    <p style="margin: 16px 0 0; font-size: 18px; color: #4a5872">See today’s sales and profit from anywhere, branch by branch. Get an alert when a till is short, stock runs low or a delivery is late. The same app is a till, a stock-taking scanner and a delivery checker for your staff.</p>
+    <ul style="margin: 24px 0 0; padding: 0; list-style: none; display: grid; gap: 12px; font-size: 16px">
+      <li style="display: flex; gap: 12px"><svg aria-hidden="true" width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="#1b7f4b" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" style="flex: none; margin-top: 2px"><path d="M5 12l5 5L20 7"/></svg>Sell and print to a Bluetooth receipt printer</li>
+      <li style="display: flex; gap: 12px"><svg aria-hidden="true" width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="#1b7f4b" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" style="flex: none; margin-top: 2px"><path d="M5 12l5 5L20 7"/></svg>Count stock by scanning shelves with the camera</li>
+      <li style="display: flex; gap: 12px"><svg aria-hidden="true" width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="#1b7f4b" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" style="flex: none; margin-top: 2px"><path d="M5 12l5 5L20 7"/></svg>Connect it in seconds by scanning a code from the computer</li>
+    </ul>
+  </div>
+  <div style="flex: 1 1 480px; min-width: 0; display: flex; gap: 24px; justify-content: center">
+    <img src="images/phone-overview.webp" alt="Phone: today’s sales, the last 7 days and what needs attention" style="width: 46%; max-width: 250px; border-radius: 28px; border: 7px solid #0b1424; box-shadow: 0 24px 50px rgba(15,27,45,0.25)">
+    <img src="images/phone-stock.webp" alt="Phone: look up an item, count stock, receive a delivery, transfers" style="width: 46%; max-width: 250px; border-radius: 28px; border: 7px solid #0b1424; box-shadow: 0 24px 50px rgba(15,27,45,0.25); margin-top: 48px">
+  </div>
+</section>
+
+<!-- Reports + import -->
+<section style="background: #f4f7fb">
+  <div style="max-width: 1200px; margin: 0 auto; padding: 88px 24px">
+    <div style="display: flex; flex-wrap: wrap; gap: 32px">
+      <div style="flex: 1 1 520px; min-width: 0">
+        <h2 style="margin: 0; font-size: 32px; line-height: 1.2">Know what your shop really makes</h2>
+        <p style="margin: 12px 0 20px; font-size: 17px; color: #4a5872">Sales, profit by product and category, cash, purchasing and VAT, for any period and any branch.</p>
+        <img src="images/reports.webp" alt="Reports: a month of sales by day, by payment method and by category" style="display: block; width: 100%; border-radius: 12px; border: 1px solid #dde4ee">
+      </div>
+      <div style="flex: 1 1 420px; min-width: 0">
+        <h2 style="margin: 0; font-size: 32px; line-height: 1.2">Up and running in an afternoon</h2>
+        <p style="margin: 12px 0 20px; font-size: 17px; color: #4a5872">Put your product list in Excel and import it. ChimpPOS shows exactly what it will add or change first.</p>
+        <img src="images/import.webp" alt="Importing products: a preview of new products, new variants and opening stock" style="display: block; width: 100%; border-radius: 12px; border: 1px solid #dde4ee">
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- Getting started -->
+<section id="get-started" style="max-width: 1200px; margin: 0 auto; padding: 96px 24px 40px">
+  <h2 style="margin: 0; font-size: 40px; line-height: 1.15; letter-spacing: -0.5px">Start selling in four steps</h2>
+  <ol style="list-style: none; margin: 40px 0 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 20px">
+    <li style="border-top: 4px solid #1d6fdc; padding-top: 18px"><div style="font-family: 'Space Grotesk', sans-serif; font-weight: 700; font-size: 32px; color: #1d6fdc">1</div><h3 style="margin: 4px 0 6px; font-size: 20px">Get your shop</h3><p style="margin: 0; color: #4a5872; font-size: 16px">Message us on WhatsApp: try a demo shop first, then we set up yours with your branches and VAT details.</p></li>
+    <li style="border-top: 4px solid #1d6fdc; padding-top: 18px"><div style="font-family: 'Space Grotesk', sans-serif; font-weight: 700; font-size: 32px; color: #1d6fdc">2</div><h3 style="margin: 4px 0 6px; font-size: 20px">Add your products</h3><p style="margin: 0; color: #4a5872; font-size: 16px">Import them from Excel, with prices, costs and opening stock.</p></li>
+    <li style="border-top: 4px solid #1d6fdc; padding-top: 18px"><div style="font-family: 'Space Grotesk', sans-serif; font-weight: 700; font-size: 32px; color: #1d6fdc">3</div><h3 style="margin: 4px 0 6px; font-size: 20px">Set up tills and staff</h3><p style="margin: 0; color: #4a5872; font-size: 16px">Install the desktop app, connect phones with a code, add your cashiers.</p></li>
+    <li style="border-top: 4px solid #1d6fdc; padding-top: 18px"><div style="font-family: 'Space Grotesk', sans-serif; font-weight: 700; font-size: 32px; color: #1d6fdc">4</div><h3 style="margin: 4px 0 6px; font-size: 20px">Go live with ZIMRA</h3><p style="margin: 0; color: #4a5872; font-size: 16px">Practise on test receipts, then register your fiscal device.</p></li>
+  </ol>
+  <p style="margin: 32px 0 0; font-size: 16px; color: #4a5872">Want help? We’ll set it up with you: <a href="https://wa.me/263XXXXXXXXX?text=Hi%2C%20I%27d%20like%20to%20try%20ChimpPOS">message us on WhatsApp</a>.</p>
+</section>
+
+<!-- Pricing -->
+<section id="pricing" style="max-width: 1200px; margin: 0 auto; padding: 72px 24px">
+  <div style="border: 1px solid #dde4ee; border-radius: 20px; padding: 40px; display: flex; flex-wrap: wrap; gap: 40px; align-items: center">
+    <div style="flex: 1 1 420px; min-width: 0">
+      <p style="margin: 0; color: #1d6fdc; font-weight: 700; font-size: 14px; letter-spacing: 1px; text-transform: uppercase">Pricing</p>
+      <h2 style="margin: 8px 0 0; font-size: 40px; line-height: 1.15; letter-spacing: -0.5px">One simple monthly price</h2>
+      <p style="margin: 14px 0 0; font-size: 18px; color: #4a5872">Every feature, the desktop, web and phone apps, updates and support. No setup fee.</p>
+      <ul style="margin: 20px 0 0; padding-left: 20px; color: #33415a; font-size: 16px; display: grid; gap: 6px">
+        <li>Unlimited products, sales and staff</li>
+        <li>ZIMRA fiscalisation included</li>
+        <li>Nightly backups</li>
+      </ul>
+    </div>
+    <div style="flex: 0 1 340px; min-width: 0; background: #f4f7fb; border-radius: 16px; padding: 28px">
+      <div style="font-size: 15px; color: #4a5872; font-weight: 600">Per shop, per month</div>
+      <div style="font-family: 'Space Grotesk', sans-serif; font-weight: 700; font-size: 34px; line-height: 1.15; margin-top: 6px">Ask us for a price</div>
+      <div style="font-size: 15px; color: #4a5872; margin-top: 8px">We’ll quote for your shop and branches.</div>
+      <a href="https://wa.me/263XXXXXXXXX?text=Hi%2C%20I%27d%20like%20to%20try%20ChimpPOS" style="display: block; text-align: center; margin-top: 22px; padding: 14px 20px; border-radius: 12px; background: #1d6fdc; color: #ffffff; text-decoration: none; font-weight: 700">Start your free trial</a>
+      <div style="font-size: 14px; color: #4a5872; margin-top: 10px; text-align: center">Free trial on a demo shop, no card needed</div>
+    </div>
+  </div>
+</section>
+
+<!-- FAQ -->
+<section id="faq" style="max-width: 860px; margin: 0 auto; padding: 48px 24px 96px">
+  <h2 style="margin: 0 0 24px; font-size: 40px; line-height: 1.15; letter-spacing: -0.5px">Questions shop owners ask</h2>
+  <details style="border-bottom: 1px solid #e3e8ef; padding: 18px 0">
+    <summary style="display: flex; justify-content: space-between; gap: 16px; font-weight: 600; font-size: 18px">Does it really work without internet?<span class="faq-plus" aria-hidden="true" style="color: #1d6fdc; font-size: 24px; line-height: 1">+</span></summary>
+    <p style="margin: 10px 0 0; color: #4a5872">Yes. The desktop app and the phone app keep selling and printing receipts offline, and send the sales when the connection returns. The web app in a browser needs a connection.</p>
+  </details>
+  <details style="border-bottom: 1px solid #e3e8ef; padding: 18px 0">
+    <summary style="display: flex; justify-content: space-between; gap: 16px; font-weight: 600; font-size: 18px">Do I need a separate fiscal printer for ZIMRA?<span class="faq-plus" aria-hidden="true" style="color: #1d6fdc; font-size: 24px; line-height: 1">+</span></summary>
+    <p style="margin: 10px 0 0; color: #4a5872">No. ChimpPOS signs receipts through ZIMRA’s fiscal device system and prints them on an ordinary receipt printer. You register a fiscal device with ZIMRA for each branch that fiscalises, and we help you do it.</p>
+  </details>
+  <details style="border-bottom: 1px solid #e3e8ef; padding: 18px 0">
+    <summary style="display: flex; justify-content: space-between; gap: 16px; font-weight: 600; font-size: 18px">What equipment do I need?<span class="faq-plus" aria-hidden="true" style="color: #1d6fdc; font-size: 24px; line-height: 1">+</span></summary>
+    <p style="margin: 10px 0 0; color: #4a5872">A computer or an Android phone or tablet. Optional: a USB or network receipt printer (80 mm or 58 mm), a cash drawer, a barcode scanner, or a Bluetooth printer for the phone. The phone’s camera can scan barcodes too.</p>
+  </details>
+  <details style="border-bottom: 1px solid #e3e8ef; padding: 18px 0">
+    <summary style="display: flex; justify-content: space-between; gap: 16px; font-weight: 600; font-size: 18px">Can I sell in ZiG?<span class="faq-plus" aria-hidden="true" style="color: #1d6fdc; font-size: 24px; line-height: 1">+</span></summary>
+    <p style="margin: 10px 0 0; color: #4a5872">Yes. Set the day’s rate and switch the till to ZiG. Prices convert, the receipt shows ZiG, and the cash-up counts each currency separately.</p>
+  </details>
+  <details style="border-bottom: 1px solid #e3e8ef; padding: 18px 0">
+    <summary style="display: flex; justify-content: space-between; gap: 16px; font-weight: 600; font-size: 18px">I have more than one branch. Is that one account?<span class="faq-plus" aria-hidden="true" style="color: #1d6fdc; font-size: 24px; line-height: 1">+</span></summary>
+    <p style="margin: 10px 0 0; color: #4a5872">Yes. Each branch has its own tills, stock and fiscal device. Move stock between branches, choose which staff work where, and see reports per branch or for the whole business.</p>
+  </details>
+  <details style="border-bottom: 1px solid #e3e8ef; padding: 18px 0">
+    <summary style="display: flex; justify-content: space-between; gap: 16px; font-weight: 600; font-size: 18px">How do I move my products from my old system?<span class="faq-plus" aria-hidden="true" style="color: #1d6fdc; font-size: 24px; line-height: 1">+</span></summary>
+    <p style="margin: 10px 0 0; color: #4a5872">Export them to Excel or CSV and import the file into ChimpPOS. It understands most column names, shows you every new item and change first, and saves nothing until it is all correct.</p>
+  </details>
+  <details style="border-bottom: 1px solid #e3e8ef; padding: 18px 0">
+    <summary style="display: flex; justify-content: space-between; gap: 16px; font-weight: 600; font-size: 18px">Is my data safe?<span class="faq-plus" aria-hidden="true" style="color: #1d6fdc; font-size: 24px; line-height: 1">+</span></summary>
+    <p style="margin: 10px 0 0; color: #4a5872">Every connection is encrypted, staff only see what their role allows, and the database is backed up every night to a separate, encrypted copy that is checked by restoring it.</p>
+  </details>
+</section>
+
+<!-- Final call -->
+<section style="background: #1d6fdc; color: #ffffff">
+  <div style="max-width: 1200px; margin: 0 auto; padding: 72px 24px; display: flex; flex-wrap: wrap; gap: 32px; align-items: center; justify-content: space-between">
+    <div style="flex: 1 1 520px; min-width: 0">
+      <h2 style="margin: 0; font-size: 40px; line-height: 1.15; letter-spacing: -0.5px">Ready to give your till a chimp?</h2>
+      <p style="margin: 12px 0 0; font-size: 18px; color: #dce9fb">Try ChimpPOS free on a demo shop: message us on WhatsApp and you’re selling in minutes.</p>
+    </div>
+    <div style="display: flex; gap: 12px; flex-wrap: wrap">
+      <a href="https://wa.me/263XXXXXXXXX?text=Hi%2C%20I%27d%20like%20to%20try%20ChimpPOS" style="padding: 15px 24px; border-radius: 12px; background: #ffffff; color: #0f2a52; text-decoration: none; font-weight: 700; font-size: 17px">Start free trial</a>
+      <a href="https://app.chimppos.com" style="padding: 15px 24px; border-radius: 12px; border: 1px solid rgba(255,255,255,0.6); color: #ffffff; text-decoration: none; font-weight: 600; font-size: 17px">Open the web app</a>
+    </div>
+  </div>
+</section>
+
+<!-- Footer -->
+<footer style="background: #0b1a33; color: #b9c7dc; font-size: 15px">
+  <div style="max-width: 1200px; margin: 0 auto; padding: 56px 24px 32px; display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 32px">
+    <div>
+      <div style="display: flex; align-items: center; gap: 10px"><img src="images/chimppos-mark.svg" alt="" style="width: 36px; height: 36px"><span style="font-family: 'Space Grotesk', sans-serif; font-weight: 700; font-size: 20px; color: #ffffff">ChimpPOS</span></div>
+      <p style="margin: 12px 0 0">Point of sale for shops in Zimbabwe.</p>
+    </div>
+    <div>
+      <div style="color: #ffffff; font-weight: 600; margin-bottom: 10px">Product</div>
+      <div style="display: grid; gap: 6px"><a href="#features" style="color: #b9c7dc">Features</a><a href="#zimra" style="color: #b9c7dc">ZIMRA fiscalisation</a><a href="#offline" style="color: #b9c7dc">Offline selling</a><a href="#pricing" style="color: #b9c7dc">Pricing</a></div>
+    </div>
+    <div>
+      <div style="color: #ffffff; font-weight: 600; margin-bottom: 10px">Contact</div>
+      <div style="display: grid; gap: 6px"><a href="https://wa.me/263XXXXXXXXX?text=Hi%2C%20I%27d%20like%20to%20try%20ChimpPOS" style="color: #b9c7dc">WhatsApp: +263 XX XXX XXXX</a><a href="mailto:hello@chimppos.com" style="color: #b9c7dc">hello@chimppos.com</a><span>Harare, Zimbabwe</span></div>
+    </div>
+    <div>
+      <div style="color: #ffffff; font-weight: 600; margin-bottom: 10px">Company</div>
+      <div style="display: grid; gap: 6px"><a href="https://app.chimppos.com/privacy.html" style="color: #b9c7dc">Privacy</a><a href="https://app.chimppos.com" style="color: #b9c7dc">Open the web app</a></div>
+    </div>
+  </div>
+  <div style="max-width: 1200px; margin: 0 auto; padding: 18px 24px 32px; border-top: 1px solid #1f3355; font-size: 14px">© 2026 ChimpPOS. ZIMRA is the Zimbabwe Revenue Authority; ChimpPOS is not affiliated with ZIMRA.</div>
+</footer>
+
+</div>
+</body>
+</html>

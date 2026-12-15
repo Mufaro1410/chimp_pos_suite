@@ -15,5 +15,6 @@ export * from './receipt';
 export * from './connect';
 export * from './timing';
 export * from './customers';
+export * from './servers';
 export * as escpos from './escpos';
 export * from './offline';
