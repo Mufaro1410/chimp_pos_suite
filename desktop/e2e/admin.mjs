@@ -249,6 +249,15 @@ await step('Settings shows a connect code for the phone app, with the server’s
   if (code !== want) throw new Error(`code ${code} != ${want}`);
   await card.getByTestId('shop-id').getByText(companyId).waitFor(T);
   await shot('C5-connect-phone');
+  await card.getByTestId('qr-larger').click();
+  const large = page.getByTestId('qr-large');
+  await large.waitFor(T);
+  const box = await large.boundingBox();
+  if (!box || box.width < 400) throw new Error(`the larger code is only ${box?.width}px wide`);
+  if ((await large.getAttribute('src')) !== (await img.getAttribute('src'))) throw new Error('the larger code is a different code');
+  await shot('C5b-connect-phone-large');
+  await page.keyboard.press('Escape');
+  await large.waitFor({ state: 'detached', ...T });
 });
 
 section('Cashier view');

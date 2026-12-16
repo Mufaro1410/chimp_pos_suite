@@ -7,13 +7,14 @@ import QRCode from 'qrcode';
 import { useEffect, useState } from 'react';
 import { browserLink } from '../lib/config';
 import { useConfig } from '../lib/session';
-import { Alert, Card, TextField } from '../ui';
+import { Alert, Button, Card, Modal, TextField } from '../ui';
 
 export function ConnectPhoneCard() {
   const config = useConfig();
   const local = isLoopback(config.baseUrl);
   const [address, setAddress] = useState(local ? '' : config.baseUrl);
   const [qr, setQr] = useState<string | null>(null);
+  const [big, setBig] = useState(false);
   const server = normalizeBaseUrl(address);
   const usable = !!server && !isLoopback(server);
   const code = usable ? connectCode(server, config.companyId) : null;
@@ -21,7 +22,7 @@ export function ConnectPhoneCard() {
   useEffect(() => {
     let live = true;
     if (!code) return setQr(null);
-    QRCode.toDataURL(code, { margin: 2, width: 220, errorCorrectionLevel: 'M' }).then((url) => live && setQr(url)).catch(() => live && setQr(null));
+    QRCode.toDataURL(code, { margin: 2, width: 800, errorCorrectionLevel: 'M' }).then((url) => live && setQr(url)).catch(() => live && setQr(null));
     return () => {
       live = false;
     };
@@ -61,10 +62,25 @@ export function ConnectPhoneCard() {
           )}
           <div className="muted" style={{ fontSize: 13 }}>No camera on the phone? Type the server address and shop ID into the app instead.</div>
         </div>
-        <div style={{ width: 220, minHeight: 220, display: 'grid', placeItems: 'center', border: '1px dashed var(--border)', borderRadius: 8 }}>
-          {qr ? <img src={qr} width={220} height={220} alt="Connect code for the phone app" data-code={code ?? ''} /> : <span className="muted" style={{ padding: 12, textAlign: 'center' }}>Enter the server address to show the code</span>}
+        <div className="stack" style={{ width: 280, alignItems: 'center', gap: 8 }}>
+          <div style={{ width: 280, minHeight: 280, display: 'grid', placeItems: 'center', border: '1px dashed var(--border)', borderRadius: 8, background: '#fff' }}>
+            {qr
+              ? <img src={qr} width={264} height={264} alt="Connect code for the phone app" data-code={code ?? ''} title="Click to show larger"
+                  style={{ cursor: 'zoom-in', imageRendering: 'pixelated' }} onClick={() => setBig(true)} />
+              : <span className="muted" style={{ padding: 12, textAlign: 'center' }}>Enter the server address to show the code</span>}
+          </div>
+          {qr && <Button small onClick={() => setBig(true)} data-testid="qr-larger">Show larger</Button>}
         </div>
       </div>
+      {big && qr && (
+        <Modal title="Scan with the ChimpPOS phone app" onClose={() => setBig(false)} wide>
+          <div style={{ display: 'grid', placeItems: 'center', background: '#fff', borderRadius: 8, padding: 12 }}>
+            <img src={qr} alt="Large connect code for scanning" data-testid="qr-large"
+              style={{ width: 'min(70vh, 80vw, 640px)', height: 'auto', aspectRatio: '1', imageRendering: 'pixelated' }} />
+          </div>
+          <p className="muted" style={{ textAlign: 'center', margin: '8px 0 0' }}>Hold the phone about 30 cm from the screen. Press Esc to close.</p>
+        </Modal>
+      )}
     </Card>
   );
 }

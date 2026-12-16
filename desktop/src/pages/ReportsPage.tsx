@@ -2,6 +2,8 @@ import { P, d, formatQty, type ReportQuery } from '@chimppos/core';
 import { keepPreviousData, useQuery } from '@tanstack/react-query';
 import { createContext, useContext, useState, type ReactNode } from 'react';
 import { errorMessage } from '../lib/errors';
+import { downloadFile } from '../lib/sheet';
+import { useToast } from '../ui/toast';
 import { fmtDate, fmtDateTime, useMoney } from '../lib/hooks';
 import { CASH_MOVEMENT_LABEL, PO_STATUS, daysAgo, lastMonth, monthStart, payLabel, today } from '../lib/labels';
 import { useTaxMode } from '../lib/tax';
@@ -73,19 +75,15 @@ function Loading({ q, children }: { q: { isError: boolean; error: unknown; isPen
 /** CSV of what is on screen (permission: reports.export). */
 function ExportButton({ name, columns, rows }: { name: string; columns: Column<Row>[]; rows: Row[] }) {
   const { can } = useAuth();
+  const toast = useToast();
   if (!can(P.reportsExport) || !rows.length) return null;
   const csv = () => {
     const text = (v: ReactNode): string => (typeof v === 'string' || typeof v === 'number' ? String(v) : '');
     const esc = (v: string) => (/[",\n]/.test(v) ? `"${v.replace(/"/g, '""')}"` : v);
     const lines = [columns.map((c) => esc(c.header)).join(','), ...rows.map((r) => columns.map((c) => esc(text(c.render(r)))).join(','))];
-    const url = URL.createObjectURL(new Blob([`﻿${lines.join('\r\n')}`], { type: 'text/csv;charset=utf-8' }));
-    const a = document.createElement('a');
-    a.href = url;
-    a.download = `${name}-${today()}.csv`;
-    document.body.appendChild(a);
-    a.click();
-    a.remove();
-    setTimeout(() => URL.revokeObjectURL(url), 2000);
+    downloadFile(`\uFEFF${lines.join('\r\n')}`, `${name}-${today()}.csv`, 'text/csv;charset=utf-8')
+      .then((where) => where && toast.success(`Saved to ${where}`))
+      .catch((e) => toast.error(errorMessage(e)));
   };
   return <Button small onClick={csv}>Export CSV</Button>;
 }

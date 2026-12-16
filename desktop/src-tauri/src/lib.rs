@@ -4,9 +4,11 @@
 //!  * keeping the long-lived refresh token in the operating system's keychain, and
 //!  * (via tauri-plugin-http) talking to the shop's server without CORS / mixed-content restrictions,
 //!    which matters when the server is a plain-http address on the local network, and
-//!  * printing straight to thermal receipt printers (see `printer`).
+//!  * printing straight to thermal receipt printers (see `printer`), and
+//!  * saving files the app makes into Downloads (see `files`; the webview ignores download links).
 use keyring::Entry;
 
+pub mod files;
 pub mod printer;
 
 /// Namespace for our entries in the OS keychain.
@@ -72,7 +74,7 @@ async fn printer_list() -> Result<Vec<String>, String> {
 pub fn run() {
     tauri::Builder::default()
         .plugin(tauri_plugin_http::init())
-        .invoke_handler(tauri::generate_handler![secret_get, secret_set, secret_delete, printer_send, printer_list])
+        .invoke_handler(tauri::generate_handler![secret_get, secret_set, secret_delete, printer_send, printer_list, files::save_download])
         .run(tauri::generate_context!())
         .expect("error while running ChimpPOS");
 }

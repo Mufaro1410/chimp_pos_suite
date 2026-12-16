@@ -4,6 +4,7 @@
  * text so Excel keeps barcodes and SKUs as typed (a long barcode in a CSV becomes 6.00123E+12).
  */
 import { strFromU8, strToU8, unzipSync, zipSync } from 'fflate';
+import { isTauri } from './platform';
 
 export type Grid = string[][];
 
@@ -183,8 +184,21 @@ export async function readSheetFile(file: File): Promise<Grid> {
 
 export const XLSX_TYPE = 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet';
 
-/** Saves bytes as a download (the same way the report CSVs are saved). */
-export function downloadFile(data: Uint8Array | string, name: string, type: string): void {
+/**
+ * Saves a file the app made. In a browser: an ordinary download. In the desktop app (whose webview ignores
+ * download links): written to the Downloads folder by the Rust side, which then shows it in the file manager.
+ * Resolves to where it went in the desktop app, or null in a browser.
+ */
+export async function downloadFile(data: Uint8Array | string, name: string, type: string): Promise<string | null> {
+  if (isTauri()) {
+    const bytes = typeof data === 'string' ? new TextEncoder().encode(data) : data;
+    const { invoke } = await import('@tauri-apps/api/core');
+    try {
+      return await invoke<string>('save_download', { name, data: Array.from(bytes) });
+    } catch (e) {
+      throw new Error(typeof e === 'string' ? e : e instanceof Error ? e.message : 'The file could not be saved.');
+    }
+  }
   const blob = new Blob([data as BlobPart], { type });
   const url = URL.createObjectURL(blob);
   const a = document.createElement('a');
@@ -194,4 +208,5 @@ export function downloadFile(data: Uint8Array | string, name: string, type: stri
   a.click();
   a.remove();
   setTimeout(() => URL.revokeObjectURL(url), 10_000);
+  return null;
 }

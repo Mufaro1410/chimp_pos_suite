@@ -21,8 +21,8 @@ export function ExportButton() {
     setBusy(true);
     try {
       const { items } = await api.products.export();
-      downloadFile(writeXlsx(exportGrid(items), { sheet: 'Products', widths: exportWidths() }), `products-${today()}.xlsx`, XLSX_TYPE);
-      toast.success(`${n(items.length, 'item')} exported`);
+      const where = await downloadFile(writeXlsx(exportGrid(items), { sheet: 'Products', widths: exportWidths() }), `products-${today()}.xlsx`, XLSX_TYPE);
+      toast.success(`${n(items.length, 'item')} exported${where ? ` to ${where}` : ''}`);
     } catch (e) {
       toast.error(errorMessage(e));
     } finally {
@@ -45,6 +45,14 @@ export function ImportDialog({ onClose }: { onClose: () => void }) {
   const { can } = useAuth();
   const qc = useQueryClient();
   const toast = useToast();
+  async function saveTemplate(data: Uint8Array | string, name: string, type: string) {
+    try {
+      const where = await downloadFile(data, name, type);
+      if (where) toast.success(`Template saved to ${where}`);
+    } catch (e) {
+      toast.error(errorMessage(e));
+    }
+  }
   const locations = useLocations();
   const branches = (locations.data ?? []).filter((l) => l.is_active);
   const fileRef = useRef<HTMLInputElement>(null);
@@ -133,8 +141,8 @@ export function ImportDialog({ onClose }: { onClose: () => void }) {
               <li>Opening stock is only for new items. You see every change before anything is saved.</li>
             </ul>
             <div className="row" style={{ gap: 8, flexWrap: 'wrap' }}>
-              <Button onClick={() => downloadFile(writeXlsx(templateGrid(), { sheet: 'Products', widths: COLUMNS.map((c) => c.width) }), 'chimppos-products-template.xlsx', XLSX_TYPE)}>Download template (Excel)</Button>
-              <Button small variant="ghost" onClick={() => downloadFile(toCsv(templateGrid()), 'chimppos-products-template.csv', 'text/csv;charset=utf-8')}>or CSV</Button>
+              <Button onClick={() => void saveTemplate(writeXlsx(templateGrid(), { sheet: 'Products', widths: COLUMNS.map((c) => c.width) }), 'chimppos-products-template.xlsx', XLSX_TYPE)}>Download template (Excel)</Button>
+              <Button small variant="ghost" onClick={() => void saveTemplate(toCsv(templateGrid()), 'chimppos-products-template.csv', 'text/csv;charset=utf-8')}>or CSV</Button>
             </div>
           </div>
         )}
