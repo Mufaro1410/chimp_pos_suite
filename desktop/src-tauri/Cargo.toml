@@ -1,6 +1,6 @@
 [package]
 name = "chimppos-desktop"
-version = "0.22.1"
+version = "0.22.2"
 description = "ChimpPOS desktop app"
 edition = "2021"
 rust-version = "1.77"
@@ -22,7 +22,7 @@ keyring = { version = "3", features = ["apple-native", "windows-native", "sync-s
 
 # Raw printing through the Windows spooler.
 [target.'cfg(windows)'.dependencies]
-windows-sys = { version = "0.59", features = ["Win32_Foundation", "Win32_Graphics_Printing"] }
+windows-sys = { version = "0.59", features = ["Win32_Foundation", "Win32_Graphics_Gdi", "Win32_Graphics_Printing"] }
 
 [profile.release]
 opt-level = "s"
