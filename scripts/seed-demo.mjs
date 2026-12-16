@@ -4,7 +4,13 @@
 //   node scripts/seed-demo.mjs                 # backend running on 127.0.0.1:3000
 //   node scripts/seed-demo.mjs --days 60 --name "My Test Shop"
 //   node scripts/seed-demo.mjs --no-history    # only today's trading (no database access needed)
-//   node scripts/seed-demo.mjs --kind hardware # or clothing, onestop (default: minimart, a grocery store)
+//   node scripts/seed-demo.mjs --kind hardware # or groceries (= minimart, the default), onestop, clothing,
+//                                              # coffee, bolts, books, gifts
+//   node scripts/seed-demo.mjs --kind coffee --setup-only --name "Client's Coffee"
+//                     # a shop for a client to trade in for real: products, stock, suppliers, customers, staff
+//                     # and tills, but no made-up sales (no database access needed)
+//   --owner "Grace Moyo" --email grace@example.com   the client's own name and email for the owner
+//   --password ...        the first password for every user (at least 15 characters)
 //
 // Everything goes through the API, so stock, cash, accounts, VAT and fiscal receipts are all
 // worked out by the server exactly as in real use. The API always stamps "now", so to build
@@ -21,7 +27,8 @@ import { KINDS } from './demo-profiles.mjs';
 const argv = process.argv.slice(2);
 const opt = (name, dflt) => { const i = argv.indexOf(`--${name}`); return i >= 0 ? argv[i + 1] : dflt; };
 const API = (opt('api', process.env.CHIMP_API ?? 'http://127.0.0.1:3000')).replace(/\/$/, '');
-const DAYS = argv.includes('--no-history') ? 0 : Number(opt('days', '30'));
+const SETUP_ONLY = argv.includes('--setup-only');
+const DAYS = argv.includes('--no-history') || SETUP_ONLY ? 0 : Number(opt('days', '30'));
 const KIND = opt('kind', 'minimart');
 const PASSWORD = opt('password', 'ChimpDemo-2026!');
 const TZ = 'Africa/Harare';
@@ -173,9 +180,10 @@ const minimart = {
   transport: ['Kombi fare to wholesaler', 'Delivery bike fuel', 'Taxi for stock pickup'],
   catalogue: MINIMART_CATALOGUE, suppliers: MINIMART_SUPPLIERS, customers: MINIMART_CUSTOMERS,
 };
-const PROFILE = { minimart, ...KINDS }[KIND];
+const groceries = { ...minimart, shopName: 'Demo: Chimp Groceries', businessType: 'Groceries' };
+const PROFILE = { minimart, groceries, ...KINDS }[KIND];
 if (!PROFILE) {
-  console.error(`Unknown --kind ${KIND}: use minimart, ${Object.keys(KINDS).join(', ')}.`);
+  console.error(`Unknown --kind ${KIND}: use groceries (minimart), ${Object.keys(KINDS).join(', ')}.`);
   process.exit(1);
 }
 const SHOP = opt('name', PROFILE.shopName);
@@ -234,10 +242,12 @@ log(`ChimpPOS demo data (${KIND}) → ${API}${DAYS ? ` (history: ${DAYS} days)` 
 if (!(await fetch(`${API}/health`).then((r) => r.ok).catch(() => false))) { console.error(`The backend is not answering at ${API}/health`); process.exit(1); }
 
 const setupT0 = DB ? clock() : null;
-const ownerEmail = `demo-owner-${Date.now().toString(36)}@example.com`;
+// --owner / --email: the client's own name and email (password resets go to that email)
+const OWNER_NAME = opt('owner', PROFILE.ownerName);
+const ownerEmail = opt('email', `demo-owner-${Date.now().toString(36)}@example.com`);
 const reg = await post(null, '/auth/register', {
   company: { name: SHOP, business_type: PROFILE.businessType, country_code: 'ZW', timezone: TZ, locale: 'en-ZW', default_currency: 'USD' },
-  owner: { name: PROFILE.ownerName, username: 'owner', email: ownerEmail, password: PASSWORD },
+  owner: { name: OWNER_NAME, username: 'owner', email: ownerEmail, password: PASSWORD },
 });
 const company = reg.company_id;
 const login = async (username) => (await post(null, '/auth/login', { company_id: company, username, password: PASSWORD })).access_token;
@@ -285,19 +295,20 @@ for (const [cat, name, variants, code, pop, opening, sup, opts = {}] of CATALOGU
   const mkV = ([vn, unit, price, cost], i) => ({
     name: vn, sku: `${PROFILE.skuPrefix}${++skuNo}`, barcode: `6009${String(skuNo).padStart(9, '0')}`, unit_id: units[unit].id,
     selling_price: money(price), cost_price: money(cost), tax_rate_id: code === 'A' ? null : rateByCode[code],
-    reorder_level: String(Math.max(2, Math.round(opening / (i + 1) / 3))),
+    reorder_level: opts.made ? null : String(Math.max(2, Math.round(opening / (i + 1) / 3))),
   });
-  const p = await post(t.owner, '/products', { name, category_id: catIds[cat], track_inventory: true, variant: mkV(first, 0) });
+  // made to order (a coffee): no stock kept, so it never runs out or needs a delivery
+  const p = await post(t.owner, '/products', { name, category_id: catIds[cat], track_inventory: !opts.made, variant: mkV(first, 0) });
   const pid = p.id ?? p.product?.id;
   for (const [i, v] of rest.entries()) await post(t.owner, `/products/${pid}/variants`, mkV(v, i + 1));
   const vs = await get(t.owner, `/products/${pid}/variants`);
   variants.forEach(([vn, unit, price, cost], i) => {
     const v = vs.find((x) => x.name === vn);
-    const target = Math.max(6, Math.round(opening / (i + 1)));
-    items.push({ id: v.id, name: `${name} ${vn}`, unit, price, cost, code, pop: pop / (i + 1), decimal: units[unit].allows_decimal, sup, target, stock: 0, qty: opts.qty ?? null });
+    const target = opts.made ? 1e9 : Math.max(6, Math.round(opening / (i + 1)));
+    items.push({ id: v.id, name: `${name} ${vn}`, unit, price, cost, code, pop: pop / (i + 1), decimal: units[unit].allows_decimal, sup, target, stock: opts.made ? 1e9 : 0, made: !!opts.made, qty: opts.qty ?? null });
   });
 }
-for (const it of items) {
+for (const it of items.filter((x) => !x.made)) {
   await post(t.owner, '/inventory/adjustments', { location_id: loc, variant_id: it.id, movement_type: 'adjustment_in', quantity_delta: String(it.target), idempotency_key: key(), notes: 'Opening stock' });
   it.stock = it.target;
 }
@@ -322,6 +333,24 @@ const zig = (usd) => { const v = Math.round(usd * 100) * zigRate; return ((Math.
 log(`  ${customers.length} customers, ${registers.length} tills`);
 
 if (DB) moveBatch(company, setupT0, isoDate(-(DAYS + 1)), '08:00', '09:00');
+
+if (SETUP_ONLY) {
+  // a shop to trade in for real: fiscal receipts in practice mode until it registers its ZIMRA device
+  await post(t.owner, '/fiscal/devices/simulation');
+  log(`
+Done in ${((Date.now() - started) / 1000).toFixed(0)}s: a shop ready to trade, with no sales yet.
+
+  Server       ${API}
+  Company ID   ${company}
+  Shop         ${SHOP} (${KIND})
+  Users        owner (${OWNER_NAME}, ${ownerEmail}), manager, chipo and tinashe (cashiers)
+  Password     ${PASSWORD}   (same for every user: have the owner change it, and the staff theirs)
+
+Products, opening stock, suppliers and sample customers come from the ${KIND} profile: the client can edit
+them, add their own (Products → Import takes an Excel list), and delete what they don't sell.
+Fiscal receipts are in practice (simulation) mode until the shop registers its ZIMRA device.`);
+  process.exit(0);
+}
 
 /* ------------------------------------------------------------- trading */
 function isoDate(offsetDays) {
@@ -563,12 +592,12 @@ const today = await tradingDay(DAYS, { live: true });
 const creche = customers.find((c) => c.business);
 await sell(t.chipo, today.s1, { customer: creche, account: true });
 // a parked sale waiting to be finished
-const parked = items.find((x) => x.stock > 5);
+const parked = items.find((x) => x.stock > 5 && !x.made) ?? items[0];
 await post(t.chipo, '/sales', { location_id: loc, customer_id: customers[0].id, notes: 'Customer went to fetch cash', items: [{ variant_id: parked.id, quantity: '2', unit_price: money(parked.price) }] });
 // a storeroom: stock goes in there, one transfer to the shop floor has been received (one item short)
 // and another is on its way
 const storeroom = await post(t.owner, '/locations', { name: 'Storeroom', code: 'STORE', location_type: 'warehouse' });
-const shelf = items.filter((x) => !x.decimal).slice(0, 4);
+const shelf = items.filter((x) => !x.decimal && !x.made).slice(0, 4);
 for (const x of shelf) {
   await post(t.manager, '/inventory/adjustments', { location_id: storeroom.id, variant_id: x.id, movement_type: 'adjustment_in', quantity_delta: '24', idempotency_key: key(), notes: 'Bulk delivery into the storeroom' });
 }
@@ -580,10 +609,10 @@ await post(t.manager, '/inventory/transfers', { from_location_id: storeroom.id, 
 // a draft purchase order and one on order
 // (to the supplier whose goods are lowest against their usual level)
 const draftSup = Object.keys(suppliers).sort((a, b) => {
-  const low = (k) => Math.min(...items.filter((x) => x.sup === k).map((x) => x.stock / x.target));
+  const low = (k) => Math.min(...items.filter((x) => x.sup === k && !x.made).map((x) => x.stock / x.target), 1);
   return low(a) - low(b);
 })[0];
-const lowNow = items.filter((x) => x.sup === draftSup).slice(0, 3);
+const lowNow = items.filter((x) => x.sup === draftSup && !x.made).slice(0, 3);
 await post(t.manager, '/purchases', { supplier_id: suppliers[draftSup].id, notes: 'Check prices before sending', items: lowNow.map((x) => ({ variant_id: x.id, ordered_quantity: '12', unit_cost: money(x.cost) })) });
 await fetch(`${API}/api/v1/fiscal/sync`, { method: 'POST', headers: { authorization: `Bearer ${t.owner}` } });
 

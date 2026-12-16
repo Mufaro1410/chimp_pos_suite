@@ -14,7 +14,11 @@ month of made-up trading so customers can try everything at once.
 | `hardware` | Demo: Chimp Hardware & Building Supplies | Cement, bricks, steel, roofing, plumbing, electrical, paint, tools; nails by the kg, cable, pipe and rope by the metre; builders and contractors on account |
 | `clothing` | Demo: Chimp Menswear | Shirts, trousers, suits, shoes, accessories in sizes and colours (each size is its own item with its own stock); a corporate uniform account |
 | `onestop` | Demo: Chimp One Stop | Groceries, household, a little hardware, school wear, stationery, phone accessories; zero-rated and exempt VAT items |
-| `minimart` | Demo: Chimp Mini Mart | The original grocery demo |
+| `groceries` | Demo: Chimp Groceries | Mealie meal, bread, milk, fresh produce, drinks, household (the original `minimart` demo) |
+| `coffee` | Demo: Chimp Coffee House | Coffees, teas, smoothies and sandwiches **made to order** (no stock kept for them), pastries and cakes on the shelf, coffee beans to take home; office accounts |
+| `bolts` | Demo: Chimp Bolts & Nuts | Bolts, nuts, washers by the piece, the box or the kilo; screws by the box, threaded rod, anchors, tools; engineering firms and a mine on account |
+| `books` | Demo: Chimp Books | School books, novels, children's books, stationery, book vouchers; schools on account |
+| `gifts` | Demo: Chimp Gifts & Crafts | Cards, wrapping, candles, frames, Zimbabwean crafts, toys, hampers, gift vouchers; corporate gift accounts |
 
 Every demo shop has: 4 users (owner, manager, two cashiers), 2 tills, suppliers with purchase orders and
 invoices, customers with accounts, about a month of sales, returns, voids, expenses and cash shifts in USD and
@@ -47,7 +51,7 @@ Follow [AWS.md](AWS.md) steps **1, 2, 4, 5 and 6** with these changes:
 - `.env.aws` in step 6:
 
 ```
-API_DOMAIN=pos-trial.yourdomain.co.zw
+API_DOMAIN=app.chimppos.com
 DATABASE_URL='postgresql://postgres.<project-ref>:<password>@aws-1-eu-central-1.pooler.supabase.com:5432/postgres'
 JWT_SECRET=<openssl rand -base64 48>
 ALLOW_REGISTRATION=true
@@ -57,7 +61,7 @@ DB_MAX_CONNECTIONS=10
 
 Start it as in step 6. `docker compose --env-file .env.aws logs api | grep Database` shows
 `Database: aws-1-eu-central-1.pooler.supabase.com:5432/postgres (hosted, over TLS)`, and
-`https://pos-trial.yourdomain.co.zw/health` answers `{"status":"ok","database":"connected"}`.
+`https://app.chimppos.com/health` answers `{"status":"ok","database":"connected"}`.
 
 ## 3. Make the demo shops (from your computer)
 
@@ -66,7 +70,7 @@ straight into Supabase). Give every shop its **own password** and write it down:
 
 ```bash
 export DB='postgresql://postgres.<project-ref>:<password>@aws-1-eu-central-1.pooler.supabase.com:5432/postgres'
-export API=https://pos-trial.yourdomain.co.zw
+export API=https://app.chimppos.com
 
 node scripts/seed-demo.mjs --kind hardware --allow-hosted --api $API --db "$DB" --password '<password 1>'
 node scripts/seed-demo.mjs --kind clothing --allow-hosted --api $API --db "$DB" --password '<password 2>'
@@ -80,12 +84,27 @@ Running a kind again always makes another, separate shop.
 Then close sign-up, so only your shops exist: set `ALLOW_REGISTRATION=false` in `.env.aws` and on the server
 run `docker compose --env-file .env.aws up -d api`.
 
+### A clean shop for a client to trade in for real
+
+For a client who will enter their own sales, use `--setup-only`: the shop gets the products, opening stock,
+suppliers, sample customers, staff users and two tills of its kind, and **no made-up sales**. It needs no
+database access, so it's quick:
+
+```bash
+node scripts/seed-demo.mjs --kind coffee --setup-only --allow-hosted --api https://app.chimppos.com \
+  --name "Rumbi's Coffee" --owner "Rumbidzai Chari" --email rumbi@example.com --password '<a password of 15+ characters>'
+```
+
+`--owner` and `--email` are the client's own (password resets go to that email). Kinds: `groceries`,
+`onestop`, `hardware`, `clothing`, `coffee`, `bolts`, `books`, `gifts`. The client then edits or deletes the
+sample products, or replaces them with their own list (**Products → Import** takes an Excel file).
+
 ## 4. Hand a shop to a customer
 
 | They use | How they get in |
 |---|---|
-| **Web app** (nothing to install) | `https://pos-trial.yourdomain.co.zw/?shop=<Company ID>` |
-| **Desktop app** | Install it, then **Server address** `pos-trial.yourdomain.co.zw` and the **Company ID** |
+| **Web app** (nothing to install) | `https://app.chimppos.com/?shop=<Company ID>` |
+| **Desktop app** | Install it, then **Server address** `app.chimppos.com` and the **Company ID** |
 | **Phone app** | In the desktop or web app: **Settings → Connect a phone**, scan the code with the phone |
 
 Users: `owner`, `manager`, `chipo`, `tinashe` (cashiers), all with that shop's password. Ask the customer
@@ -97,6 +116,9 @@ Good things to show:
 - **Hardware:** sell 2.5 kg of nails, 25 m of cable, 10 bags of cement on a builder's account.
 - **Clothing:** the same shirt in several sizes and colours, each with its own stock and barcode.
 - **One stop:** a mixed basket with zero-rated and exempt items, and the VAT report.
+- **Coffee shop:** a busy counter: cappuccinos and toasted sandwiches (made to order, never "out of stock") next to croissants that are counted.
+- **Bolts & nuts:** 40 M10 bolts, a box of 100, and 1.5 kg of washers on one sale; a mine workshop's account.
+- **Books / gifts:** school orders on account at the start of term; vouchers (exempt) and gift wrap.
 - Unplug the network on the desktop app and keep selling (offline sales), then plug it back.
 
 ## 5. During the trial

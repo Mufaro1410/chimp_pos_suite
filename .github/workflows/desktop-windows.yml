@@ -1,0 +1,71 @@
+# The Windows installer for the ChimpPOS desktop app.
+#
+# Run it from GitHub: Actions → "Desktop app for Windows" → Run workflow. It also runs by itself when
+# a tag like desktop-v0.22.1 is pushed. About 15–25 minutes; the installer
+# (ChimpPOS_<version>_x64-setup.exe) is attached to the release "ChimpPOS desktop <version>" on the
+# Releases page, and to this run (Artifacts) for 30 days.
+#
+# The installer is not code-signed yet, so Windows shows "Windows protected your PC" the first time:
+# More info → Run anyway. It installs for the current user without needing an administrator.
+# Release builds connect to https://app.chimppos.com by default.
+name: Desktop app for Windows
+
+on:
+  workflow_dispatch:
+  push:
+    tags: ['desktop-v*']
+
+concurrency:
+  group: desktop-windows-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  windows:
+    runs-on: windows-latest
+    timeout-minutes: 60
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - uses: dtolnay/rust-toolchain@stable
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: desktop/src-tauri -> target
+
+      - name: Install dependencies
+        shell: bash
+        # npm ci when the lock file matches package.json; npm install when it has drifted
+        run: npm ci --no-audit --no-fund || npm install --no-audit --no-fund
+
+      - name: Build the installer and attach it to a release
+        uses: tauri-apps/tauri-action@v1
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        with:
+          projectPath: desktop
+          args: --bundles nsis
+          tagName: desktop-v__VERSION__
+          releaseName: ChimpPOS desktop __VERSION__
+          releaseBody: |
+            Windows installer for the ChimpPOS desktop app (Windows 10 and 11, 64-bit).
+
+            1. Download ChimpPOS_*_x64-setup.exe below and open it.
+            2. Windows may say "Windows protected your PC" (the installer is not signed yet): click More info, then Run anyway.
+            3. Open ChimpPOS. The server is already filled in (https://app.chimppos.com): choose your shop and sign in.
+          releaseDraft: false
+          prerelease: true
+
+      - name: Keep the installer with this run too
+        uses: actions/upload-artifact@v4
+        with:
+          name: chimppos-windows-installer
+          path: desktop/src-tauri/target/release/bundle/nsis/*.exe
+          retention-days: 30
+          if-no-files-found: error
