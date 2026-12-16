@@ -14,7 +14,7 @@ use crate::{
     state::SharedState,
 };
 
-fn map_error(error: SalesError) -> (StatusCode, Json<ApiErrorResponse>) {
+pub(crate) fn map_error(error: SalesError) -> (StatusCode, Json<ApiErrorResponse>) {
     if let SalesError::Currency(code, m) = &error {
         let status = if *code == "NO_EXCHANGE_RATE" { StatusCode::CONFLICT } else { StatusCode::BAD_REQUEST };
         return (status, Json(ApiErrorResponse { error: ApiErrorDetail { code: (*code).into(), message: m.clone() } }));

@@ -2,10 +2,11 @@ import type { Api, Customer, Supplier } from '@chimppos/core';
 import { useQuery } from '@tanstack/react-query';
 import { useApi } from './session';
 
-/** The API has no "get customer by id": walk the list (cached by React Query where used through hooks). */
+/** The API has no "get customer by id": walk the list (cached by React Query where used through hooks). Pages of 99:
+ * the page helper asks for one extra row and the list allows at most 100. */
 export async function findCustomer(api: Api, id: number): Promise<Customer | null> {
   for (let page = 0; page < 50; page++) {
-    const p = await api.customers.page({ page, pageSize: 100 });
+    const p = await api.customers.page({ page, pageSize: 99 });
     const hit = p.items.find((c) => c.id === id);
     if (hit) return hit;
     if (!p.hasMore) return null;
@@ -15,7 +16,7 @@ export async function findCustomer(api: Api, id: number): Promise<Customer | nul
 
 export async function findSupplier(api: Api, id: number): Promise<Supplier | null> {
   for (let page = 0; page < 50; page++) {
-    const p = await api.suppliers.page({ page, pageSize: 100 });
+    const p = await api.suppliers.page({ page, pageSize: 99 });
     const hit = p.items.find((c) => c.id === id);
     if (hit) return hit;
     if (!p.hasMore) return null;

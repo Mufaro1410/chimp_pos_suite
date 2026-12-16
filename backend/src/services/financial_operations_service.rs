@@ -1091,8 +1091,10 @@ pub async fn customer_outstanding(
     let rows=sqlx::query_as::<_,OutstandingDocument>(r#"SELECT s.id,s.sale_number::text document_number,s.created_at::date document_date,s.total_amount,
       b.paid_at_sale-b.refunded_amount+b.allocated_amount allocated_amount,
       b.returned_amount+b.credited_amount credited_amount,
-      b.outstanding_amount
+      b.outstanding_amount,
+      (COALESCE(s.completed_at,s.created_at) AT TIME ZONE co.timezone)::date+COALESCE(c.payment_terms_days,30) due_date
       FROM sales s JOIN customer_sale_balances b ON b.sale_id=s.id AND b.company_id=s.company_id
+      JOIN customers c ON c.id=s.customer_id AND c.company_id=s.company_id JOIN companies co ON co.id=s.company_id
       WHERE s.company_id=$1 AND s.customer_id=$2 AND s.status='completed' AND b.outstanding_amount>0
       ORDER BY s.created_at,s.id LIMIT $3 OFFSET $4"#).bind(company).bind(customer).bind(limit).bind(offset).fetch_all(db).await?;
     if sqlx::query_scalar::<_, i64>("SELECT id FROM customers WHERE id=$1 AND company_id=$2")
@@ -1124,6 +1126,7 @@ pub async fn supplier_outstanding(
       COALESCE((SELECT SUM(a.amount) FROM supplier_payment_allocations a WHERE a.company_id=i.company_id AND a.invoice_id=i.id),0) allocated_amount,
       COALESCE((SELECT SUM(n.amount) FROM supplier_credit_notes n WHERE n.company_id=i.company_id AND n.invoice_id=i.id),0) credited_amount,
       i.total_amount-COALESCE((SELECT SUM(a.amount) FROM supplier_payment_allocations a WHERE a.company_id=i.company_id AND a.invoice_id=i.id),0)-COALESCE((SELECT SUM(n.amount) FROM supplier_credit_notes n WHERE n.company_id=i.company_id AND n.invoice_id=i.id),0) outstanding_amount
+,i.due_date
       FROM supplier_invoices i WHERE i.company_id=$1 AND i.supplier_id=$2 AND i.status='posted'
       AND i.total_amount-COALESCE((SELECT SUM(a.amount) FROM supplier_payment_allocations a WHERE a.company_id=i.company_id AND a.invoice_id=i.id),0)-COALESCE((SELECT SUM(n.amount) FROM supplier_credit_notes n WHERE n.company_id=i.company_id AND n.invoice_id=i.id),0)>0
       ORDER BY i.due_date NULLS LAST,i.invoice_date,i.id LIMIT $3 OFFSET $4"#).bind(company).bind(supplier).bind(limit).bind(offset).fetch_all(db).await?;

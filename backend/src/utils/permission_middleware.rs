@@ -162,6 +162,14 @@ fn required_permission(method: &Method, path: &str) -> Option<&'static str> {
         (&Method::GET, "/api/v1/reports") => Some("reports.view"),
         (&Method::GET, p) if p.starts_with("/api/v1/reports/") => Some("reports.view"),
         (&Method::GET, "/api/v1/sales") => Some("sales.view"),
+        // Quotes: anyone who sells may price a quote; turning one into a sale follows the sale rules
+        (&Method::GET, "/api/v1/quotes") => Some("sales.view"),
+        (&Method::GET, p) if p.starts_with("/api/v1/quotes/") => Some("sales.view"),
+        (&Method::POST, "/api/v1/quotes") => Some("sales.create"),
+        (&Method::PUT, p) if p.starts_with("/api/v1/quotes/") => Some("sales.create"),
+        (&Method::POST, p) if p.starts_with("/api/v1/quotes/") && (p.ends_with("/cancel") || p.ends_with("/convert")) => {
+            Some("sales.create")
+        }
         (&Method::POST, "/api/v1/sales") => Some("sales.create"),
 
         (&Method::GET, p)
@@ -231,6 +239,7 @@ fn required_permission(method: &Method, path: &str) -> Option<&'static str> {
 
         // Customer and supplier management
         (&Method::GET, "/api/v1/customers") => Some("customers.view"),
+        (&Method::GET, "/api/v1/customers/overdue") => Some("customers.view"),
         // a cashier adding a customer at the till (only where the shop allows it: checked in the handler)
         (&Method::POST, "/api/v1/customers/till") => Some("sales.create"),
         (&Method::PUT, "/api/v1/shop/till-customers") => Some("settings.manage"),

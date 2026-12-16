@@ -4,10 +4,11 @@ import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tansta
 import { useState } from 'react';
 import { errorMessage } from '../lib/errors';
 import { fmtDate, fmtDateTime, useMoney } from '../lib/hooks';
-import { STATEMENT_LABEL, payLabel } from '../lib/labels';
+import { STATEMENT_LABEL, payLabel, today } from '../lib/labels';
+import { InvoiceButton } from './Invoice';
 import { useApi, useAuth } from '../lib/session';
 import { useOpenSession, useTill } from '../lib/till';
-import { Alert, Button, DataTable, EmptyState, ErrorBox, Modal, Pager, SelectField, Stat, TextAreaField, TextField } from '../ui';
+import { Alert, Badge, Button, DataTable, EmptyState, ErrorBox, Modal, Pager, SelectField, Stat, TextAreaField, TextField } from '../ui';
 import { useToast } from '../ui/toast';
 
 export type PartyKind = 'customer' | 'supplier';
@@ -74,6 +75,8 @@ export function PartyAccount({ kind, id, name }: { kind: PartyKind; id: number; 
             { key: 't', header: 'Total', align: 'right', render: (o) => money(o.total_amount) },
             { key: 'p', header: 'Paid / credited', align: 'right', render: (o) => money(d(o.allocated_amount).plus(d(o.credited_amount)).toFixed()) },
             { key: 'o', header: 'Outstanding', align: 'right', render: (o) => <strong>{money(o.outstanding_amount)}</strong> },
+            { key: 'due', header: 'Due', render: (o) => (o.due_date ? <>{fmtDate(o.due_date)} {o.due_date < today() && <Badge tone="danger">Overdue</Badge>}</> : '—') },
+            ...(kind === 'customer' ? [{ key: 'inv', header: '', render: (o: OutstandingSale) => <InvoiceButton sale={{ id: o.id, status: 'completed' }} /> }] : []),
           ]} />
       </div>
       <Statement kind={kind} id={id} onReversePayment={can(p.pay) ? (pid) => setDialog({ reversePayment: pid }) : undefined}

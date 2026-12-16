@@ -1,4 +1,5 @@
 import { TIMING, P, d } from '@chimppos/core';
+import { Link } from 'react-router-dom';
 import { keepPreviousData, useQuery } from '@tanstack/react-query';
 import { fmtDateTime, useMoney } from '../lib/hooks';
 import { useMoneyIn } from '../lib/currency';
@@ -29,6 +30,8 @@ export function DashboardPage() {
     placeholderData: keepPreviousData,
     queryFn: () => api.reports.salesSummary({ from: isoDay(-6), to: isoDay(0), interval: 'day', location_id: branch }),
   });
+  // customers whose invoices are past their due date (whole business)
+  const overdue = useQuery({ queryKey: ['overdue-invoices'], enabled: can(P.customersView), queryFn: () => api.customers.overdue(1), refetchInterval: TIMING.dashboard });
 
   if (dash.isPending) return <div className="row"><Spinner label="Loading dashboard" /> <span className="muted">Loading…</span></div>;
   if (dash.isError) return <ErrorBox message={errorMessage(dash.error)} requestId={requestIdOf(dash.error)} forbidden={isForbidden(dash.error)} onRetry={() => dash.refetch()} />;
@@ -47,6 +50,10 @@ export function DashboardPage() {
         <Stat label="Out of stock" value={r.out_of_stock_product_count} tone={r.out_of_stock_product_count > 0 ? 'danger' : undefined} sub={`of ${r.active_products} active products`} />
         {r.low_stock_product_count !== null && (
           <Stat label="Low stock" value={r.low_stock_product_count} tone={r.low_stock_product_count > 0 ? 'warn' : undefined} sub={r.low_stock_threshold ? `at or below ${d(r.low_stock_threshold).toFixed()}` : undefined} />
+        )}
+        {overdue.data && overdue.data.count > 0 && (
+          <Stat label="Overdue invoices" value={money(overdue.data.total)} tone="danger"
+            sub={<Link to="/customers" data-testid="overdue-link">{overdue.data.count} unpaid past the due date</Link>} />
         )}
       </div>
 

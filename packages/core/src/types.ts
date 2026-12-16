@@ -34,6 +34,11 @@ export interface CompanyBasics {
   logo_version?: number;
   /** Cashiers may add customers at the till. */
   till_can_add_customers?: boolean;
+  /** For the letterhead on quotes and invoices. */
+  address?: string | null;
+  city?: string | null;
+  phone?: string | null;
+  email?: string | null;
 }
 
 /** The shop's own logo (GET /shop/logo). */
@@ -342,6 +347,8 @@ export interface OutstandingSale {
   allocated_amount: Dec;
   credited_amount: Dec;
   outstanding_amount: Dec;
+  /** When it must be paid (customer sales: sale date + the customer's payment terms, 30 days if not set). */
+  due_date?: string | null;
 }
 
 export interface PurchaseItem {
@@ -1243,3 +1250,98 @@ export interface ProductImportReport {
   rows: ProductImportRowResult[];
 }
 export type ProductExportRow = Omit<ProductImportRow, 'line' | 'opening_stock'> & { on_hand: string };
+
+/* ---------------------------------------------------------- quotes and invoices */
+
+export type QuoteStatus = 'open' | 'accepted' | 'cancelled';
+
+export interface QuoteLineInput {
+  variant_id: number;
+  quantity: Dec;
+  unit_price: Dec;
+  discount_amount?: Dec | null;
+}
+
+export interface QuoteInput {
+  location_id: number;
+  customer_id?: number | null;
+  /** someone not in the customer list (ignored when customer_id is set) */
+  customer_name?: string | null;
+  /** YYYY-MM-DD */
+  valid_until: string;
+  notes?: string | null;
+  items: QuoteLineInput[];
+}
+
+export interface QuoteSummary {
+  id: number;
+  quote_number: number;
+  location_id: number;
+  location_name: string;
+  customer_id: number | null;
+  customer_name: string | null;
+  status: QuoteStatus;
+  /** open and past its valid-until date */
+  expired: boolean;
+  valid_until: string;
+  currency_code: string;
+  total_amount: Dec;
+  sale_id: number | null;
+  sale_number: number | null;
+  sale_status: string | null;
+  created_at: string;
+}
+
+export interface QuoteItem {
+  id: number;
+  line_no: number;
+  variant_id: number;
+  product_name: string;
+  variant_name: string;
+  sku: string | null;
+  unit_code: string;
+  quantity: Dec;
+  unit_price: Dec;
+  discount_amount: Dec;
+  tax_rate: Dec;
+  tax_code: string | null;
+  tax_exempt: boolean;
+  tax_amount: Dec;
+  line_subtotal: Dec;
+  line_total: Dec;
+  /** the product's selling price now; null when it is no longer sold */
+  current_price: Dec | null;
+}
+
+export interface Quote extends QuoteSummary {
+  notes: string | null;
+  subtotal: Dec;
+  discount_total: Dec;
+  tax_total: Dec;
+  tax_inclusive: boolean;
+  accepted_at: string | null;
+  cancelled_at: string | null;
+  created_by: string;
+  created_by_name: string | null;
+  updated_at: string;
+  version: number;
+  items: QuoteItem[];
+}
+
+export interface OverdueInvoice {
+  sale_id: number;
+  sale_number: number;
+  customer_id: number;
+  customer_name: string;
+  sale_date: string;
+  due_date: string;
+  days_overdue: number;
+  total_amount: Dec;
+  outstanding_amount: Dec;
+}
+
+export interface OverdueSummary {
+  count: number;
+  total: Dec;
+  items: OverdueInvoice[];
+}

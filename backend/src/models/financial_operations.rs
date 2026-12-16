@@ -148,6 +148,9 @@ pub struct OutstandingDocument {
     pub allocated_amount: Decimal,
     pub credited_amount: Decimal,
     pub outstanding_amount: Decimal,
+    /// When it must be paid: a customer sale's date + the customer's payment terms (30 days when
+    /// not set); a supplier invoice's own due date.
+    pub due_date: Option<NaiveDate>,
 }
 
 #[derive(Debug, Serialize, sqlx::FromRow)]

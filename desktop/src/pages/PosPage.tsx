@@ -1,7 +1,7 @@
 import { ApiError, NetworkError, P, addCustomerAtTill, browseCatalog, canAddCustomerAtTill, catalogAllowsDecimal, cents, d, findLocal, formatQty, isDecimalString, offlineReceipt, uuid, type Customer, type PaymentMethod, type Product, type ReceiptDoc, type Sale, type SaleLineInput, type SalePaymentInput, type Variant } from '@chimppos/core';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent, type KeyboardEvent } from 'react';
-import { Link } from 'react-router-dom';
+import { Link, useLocation, useNavigate } from 'react-router-dom';
 import { errorMessage } from '../lib/errors';
 import { fmtDateTime, useLocations, useMoney, useShopBasics, useUnits } from '../lib/hooks';
 import { payLabel } from '../lib/labels';
@@ -10,6 +10,7 @@ import { useApi, useAuth, useOffline } from '../lib/session';
 import { useOpenSession, useRegisters, useTill } from '../lib/till';
 import { Alert, Badge, Button, DataTable, EmptyState, ErrorBox, Modal, SearchInput, Spinner, TextField } from '../ui';
 import { Receipt, ReceiptView, printDocument, printReceipt } from '../ui/Receipt';
+import { InvoiceButton } from './Invoice';
 import { loadPrinter, openCashDrawer, targetOf } from '../lib/printer';
 import { useSaleInvoice } from '../lib/fiscal';
 import { convertPrice, rateText, useCurrencies, useMoneyIn } from '../lib/currency';
@@ -347,6 +348,28 @@ export function PosPage() {
     if (other && d(r!).toFixed() !== d(s.exchange_rate ?? 1).toFixed()) toast.success(`Re-priced at today's ${s.currency_code} rate (${d(r!).toFixed()})`);
   }
 
+  // Opened from a quote ("Turn into a sale"): load that draft sale into the till.
+  const routeState = useLocation().state as { resumeSaleId?: number } | null;
+  const navigate = useNavigate();
+  const resumeId = routeState?.resumeSaleId;
+  useEffect(() => {
+    if (!resumeId || offline) return;
+    let live = true;
+    void (async () => {
+      try {
+        const s = await api.sales.get(resumeId);
+        const c = s.customer_id ? await findCustomer(api, s.customer_id) : null;
+        if (live && s.status === 'draft') await resume(s, c);
+      } catch (e) {
+        if (live) toast.error(errorMessage(e));
+      } finally {
+        if (live) navigate('/pos', { replace: true, state: null });
+      }
+    })();
+    return () => { live = false; };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [resumeId, offline]);
+
   // F2 focuses the search box, F9 opens payment: quick for keyboard and scanner users.
   useEffect(() => {
     const onKey = (e: globalThis.KeyboardEvent) => {
@@ -514,7 +537,7 @@ function DoneDialog({ sale, customerName, onClose }: { sale: Sale; customerName:
   }, [fiscal.isLoading]);
   return (
     <Modal title={`Sale #${sale.sale_number} complete`} onClose={onClose}
-      footer={<><Button disabled={fiscal.isLoading} onClick={() => void print(false)}>Print receipt</Button><Button variant="primary" onClick={onClose}>New sale</Button></>}>
+      footer={<><Button disabled={fiscal.isLoading} onClick={() => void print(false)}>Print receipt</Button><InvoiceButton sale={sale} /><Button variant="primary" onClick={onClose}>New sale</Button></>}>
       <div className="stack">
         {change.gt(0) && (
           <div className="center" style={{ textAlign: 'center' }}>
@@ -727,7 +750,7 @@ function checkoutMessage(e: unknown, money: (v: string) => string): string {
 
 /* ------------------------------------------------------------------- pickers */
 
-function CustomerPicker({ onPick, onClose }: { onPick: (c: Customer) => void; onClose: () => void }) {
+export function CustomerPicker({ onPick, onClose }: { onPick: (c: Customer) => void; onClose: () => void }) {
   const api = useApi();
   const money = useMoney();
   const { user, can } = useAuth();

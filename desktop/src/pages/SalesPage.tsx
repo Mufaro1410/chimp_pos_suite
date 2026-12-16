@@ -9,6 +9,7 @@ import { useApi, useAuth } from '../lib/session';
 import { useOpenSession, useTill } from '../lib/till';
 import { Alert, Badge, Button, DataTable, EmptyState, ErrorBox, Modal, PageHeader, Pager, SelectField, Spinner, Tabs, TextAreaField, TextField } from '../ui';
 import { printCreditNote, printReceipt } from '../ui/Receipt';
+import { InvoiceButton } from './Invoice';
 import { useSaleInvoice } from '../lib/fiscal';
 import { useMoneyIn } from '../lib/currency';
 import { useToast } from '../ui/toast';
@@ -109,6 +110,7 @@ function SaleDetail({ id, onClose }: { id: number; onClose: () => void }) {
         <div className="row wrap" style={{ width: '100%', justifyContent: 'space-between' }}>
           <div className="row wrap">
             {s.status !== 'draft' && <Button onClick={() => printReceipt({ sale: s, shop: { name: shop?.name ?? '', currency: shop?.default_currency ?? 'USD', locale: shop?.locale?.replace('_', '-') }, customerName: customer.data?.name, cashier: users.data?.[s.completed_by ?? ''], fiscal: fiscal.invoice }).catch((e) => toast.error(errorMessage(e)))} disabled={fiscal.isLoading}>Print receipt</Button>}
+            {completed && <InvoiceButton sale={s} />}
             {completed && can(P.salesReturn) && anyReturnable && <Button onClick={() => setDialog('return')}>Return items</Button>}
             {completed && can(P.salesVoid) && !hasReturns && <Button variant="danger" onClick={() => setDialog('void')}>Void sale</Button>}
             {s.status === 'draft' && can(P.salesCancel) && <Button variant="danger" loading={cancel.isPending} onClick={() => cancel.mutate()}>Cancel draft</Button>}

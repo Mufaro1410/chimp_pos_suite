@@ -2,11 +2,12 @@ import { P, d, isDecimalString, type Customer } from '@chimppos/core';
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useState } from 'react';
 import { errorMessage } from '../lib/errors';
-import { useMoney } from '../lib/hooks';
+import { fmtDate, useMoney } from '../lib/hooks';
 import { useApi, useAuth } from '../lib/session';
 import { Alert, Badge, Button, CheckField, DataTable, EmptyState, ErrorBox, Modal, PageHeader, Pager, SearchInput, Tabs, TextAreaField, TextField } from '../ui';
 import { useToast } from '../ui/toast';
 import { PartyAccount } from './party';
+import { InvoiceButton } from './Invoice';
 
 export function CustomersPage() {
   const api = useApi();
@@ -27,6 +28,7 @@ export function CustomersPage() {
     <>
       <PageHeader title="Customers" subtitle="Contact details, credit accounts, payments and statements."
         actions={can(P.customersProfile) && <Button variant="primary" onClick={() => setCreating(true)}>New customer</Button>} />
+      <OverdueCard />
       <div className="filters">
         <SearchInput value={search} onChange={(v) => { setSearch(v); setPage(0); }} label="Search customers" placeholder="Name, phone or email" />
         <CheckField label="Show inactive" checked={showInactive} onChange={(e) => { setShowInactive(e.target.checked); setPage(0); }} />
@@ -167,5 +169,31 @@ function CreditPolicy({ customer, onSaved }: { customer: Customer; onSaved: (c: 
         m.mutate();
       }}>Save credit terms</Button></div>
     </div>
+  );
+}
+
+/** Unpaid customer sales past their due date (sale date + the customer's payment terms). */
+function OverdueCard() {
+  const api = useApi();
+  const money = useMoney();
+  const q = useQuery({ queryKey: ['overdue-invoices', 'list'], queryFn: () => api.customers.overdue(50) });
+  if (!q.data || q.data.count === 0) return null;
+  return (
+    <section className="card" style={{ marginBottom: 16 }} aria-label="Overdue invoices">
+      <div className="card-pad spread" style={{ paddingBottom: 0 }}>
+        <strong>Overdue invoices</strong>
+        <span><Badge tone="danger">{q.data.count} overdue · {money(q.data.total)}</Badge></span>
+      </div>
+      <DataTable caption="Overdue invoices" rows={q.data.items} rowKey={(o) => o.sale_id}
+        columns={[
+          { key: 'c', header: 'Customer', render: (o) => <strong>{o.customer_name}</strong> },
+          { key: 'n', header: 'Invoice', render: (o) => `#${o.sale_number}` },
+          { key: 'd', header: 'Due', render: (o) => fmtDate(o.due_date) },
+          { key: 'l', header: 'Late', render: (o) => `${o.days_overdue} day${o.days_overdue === 1 ? '' : 's'}` },
+          { key: 'o', header: 'Unpaid', align: 'right', render: (o) => money(o.outstanding_amount) },
+          { key: 'i', header: '', render: (o) => <InvoiceButton sale={{ id: o.sale_id, status: 'completed' }} /> },
+        ]} />
+      {q.data.count > q.data.items.length && <div className="card-pad muted">Showing the oldest {q.data.items.length}.</div>}
+    </section>
   );
 }

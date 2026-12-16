@@ -311,6 +311,11 @@ pub fn create_routes(state: SharedState) -> Router {
         ));
 
     let sales_routes = Router::new()
+        .route("/api/v1/quotes", get(crate::handlers::quotes::list).post(crate::handlers::quotes::create))
+        .route("/api/v1/quotes/{id}", get(crate::handlers::quotes::get).put(crate::handlers::quotes::update))
+        .route("/api/v1/quotes/{id}/cancel", post(crate::handlers::quotes::cancel))
+        .route("/api/v1/quotes/{id}/convert", post(crate::handlers::quotes::convert))
+        .route("/api/v1/customers/overdue", get(crate::handlers::quotes::overdue))
         .route("/api/v1/sales", get(list_sales).post(create_sale))
         .route("/api/v1/sales/{id}", get(get_sale).put(update_sale))
         .route("/api/v1/sales/{id}/checkout", post(checkout_sale))

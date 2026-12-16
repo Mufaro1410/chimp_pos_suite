@@ -14,6 +14,7 @@ import type {
   SaleReturn, SaleRefund, SaleVoid, PaymentMethod, ExpenseInput, ExpenseSummary, CashSession, CashSessionSummary, CurrencyAmount, CurrencySettings, ExchangeRate, StockTransfer, StockTransferSummary, TransferStatus,
   CashMovement, CashMovementType, ReportData, ReportQuery, ShopInput, SyncOperation, TaxSettings, TaxRate, SaleAccount,
   FiscalStatus, FiscalDaySummary, FiscalDayReport, FiscalReceiptRow, FiscalDocument,
+  Quote, QuoteInput, QuoteSummary, OverdueSummary,
 } from './types';
 
 export interface PageArgs {
@@ -135,6 +136,8 @@ export function createApi(http: HttpClient) {
       statement: (id: number, a: PageArgs) => fetchPage<StatementLine>(http, `/customers/${id}/statement`, {}, ...pg(a)),
       outstanding: (id: number, a: PageArgs) =>
         fetchPage<OutstandingSale>(http, `/customers/${id}/outstanding-sales`, {}, ...pg(a)),
+      /** Unpaid customer sales past their due date (every customer), oldest first. */
+      overdue: (limit = 50) => http.get<OverdueSummary>('/customers/overdue', { limit }),
       pay: (id: number, b: PartyPaymentInput) =>
         http.post<PostingResult>(`/customers/${id}/payments`, { ...b, idempotency_key: b.idempotency_key ?? uuid() }),
       /** Apply money already received (`unapplied_amount` from `account`) to unpaid sales. */
@@ -212,6 +215,19 @@ export function createApi(http: HttpClient) {
       getVoid: (id: number) => http.get<SaleVoid>(`/sales/${id}/void`),
       void: (id: number, b: { idempotency_key: string; reason: string; notes?: string | null; register_id?: number | null; refunds: { payment_method: PaymentMethod; amount: Dec; reference?: string | null }[] }) =>
         http.post<SaleVoid>(`/sales/${id}/void`, b),
+    },
+
+    quotes: {
+      /** status: open (still valid) | expired | accepted | cancelled */
+      page: (a: PageArgs & { status?: string; customerId?: number; search?: string }) =>
+        fetchPage<QuoteSummary>(http, '/quotes', { status: a.status, customer_id: a.customerId, search: a.search || undefined }, ...pg(a)),
+      get: (id: number) => http.get<Quote>(`/quotes/${id}`),
+      create: (b: QuoteInput) => http.post<Quote>('/quotes', b),
+      update: (id: number, b: QuoteInput & { expected_version: number }) => http.put<Quote>(`/quotes/${id}`, b),
+      cancel: (id: number, expected_version: number) => http.post<Quote>(`/quotes/${id}/cancel`, { expected_version }),
+      /** Accepts the quote: a draft sale with these prices (quantities from the quote), finished at the till. */
+      convert: (id: number, b: { expected_version: number; location_id?: number | null; lines: { line_no: number; unit_price: Dec; discount_amount?: Dec | null }[] }) =>
+        http.post<{ quote: Quote; sale: Sale }>(`/quotes/${id}/convert`, b),
     },
 
     expenses: {

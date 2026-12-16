@@ -18,6 +18,7 @@ pub mod platform_service;
 pub mod product_import_service;
 pub mod product_service;
 pub mod purchasing_service;
+pub mod quote_service;
 pub mod reporting_service;
 pub mod sales_returns_service;
 pub mod sales_service;
