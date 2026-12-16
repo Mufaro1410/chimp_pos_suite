@@ -26,7 +26,7 @@
       },
       "predictiveBackGestureEnabled": false
     },
-    "web": { "favicon": "./assets/favicon.png", "name": "Chimp-POS-Ultra" },
+    "web": { "favicon": "./assets/favicon.png" },
     "plugins": [
       ["expo-camera", {
         "cameraPermission": "ChimpPOS uses the camera to scan product barcodes.",
