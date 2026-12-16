@@ -77,7 +77,8 @@ node scripts/seed-demo.mjs --kind clothing --allow-hosted --api $API --db "$DB" 
 node scripts/seed-demo.mjs --kind onestop  --allow-hosted --api $API --db "$DB" --password '<password 3>'
 ```
 
-Each takes a few minutes from Harare (every step crosses to Frankfurt) and ends with the shop's **Company
+`--from 2026-11-01` fills every day from 1 November to today instead of the last 30 days (a few shops are
+closed on some Sundays, as real ones are). Each takes a few minutes from Harare (every step crosses to Frankfurt) and ends with the shop's **Company
 ID**: copy it. `--name "Demo: Mbare Hardware"` gives a shop its own name, for example one per customer.
 Running a kind again always makes another, separate shop.
 

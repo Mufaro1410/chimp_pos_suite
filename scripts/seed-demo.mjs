@@ -3,6 +3,7 @@
 //
 //   node scripts/seed-demo.mjs                 # backend running on 127.0.0.1:3000
 //   node scripts/seed-demo.mjs --days 60 --name "My Test Shop"
+//   node scripts/seed-demo.mjs --from 2026-11-01   # every day from 1 November to today
 //   node scripts/seed-demo.mjs --no-history    # only today's trading (no database access needed)
 //   node scripts/seed-demo.mjs --kind hardware # or groceries (= minimart, the default), onestop, clothing,
 //                                              # coffee, bolts, books, gifts
@@ -28,7 +29,17 @@ const argv = process.argv.slice(2);
 const opt = (name, dflt) => { const i = argv.indexOf(`--${name}`); return i >= 0 ? argv[i + 1] : dflt; };
 const API = (opt('api', process.env.CHIMP_API ?? 'http://127.0.0.1:3000')).replace(/\/$/, '');
 const SETUP_ONLY = argv.includes('--setup-only');
-const DAYS = argv.includes('--no-history') || SETUP_ONLY ? 0 : Number(opt('days', '30'));
+// --from 2026-11-01: trade every day from that date up to today (instead of --days)
+function daysSince(from) {
+  const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(from ?? '');
+  if (!m) { console.error(`--from needs a date like 2026-11-01, not ${from}`); process.exit(1); }
+  const today = new Date(new Date().toLocaleString('en-US', { timeZone: 'Africa/Harare' }));
+  const start = new Date(Number(m[1]), Number(m[2]) - 1, Number(m[3]));
+  const d = Math.round((new Date(today.getFullYear(), today.getMonth(), today.getDate()) - start) / 86400000);
+  if (d < 1 || d > 120) { console.error(`--from must be 1 to 120 days ago (it is ${d})`); process.exit(1); }
+  return d;
+}
+const DAYS = argv.includes('--no-history') || SETUP_ONLY ? 0 : opt('from') ? daysSince(opt('from')) : Number(opt('days', '30'));
 const KIND = opt('kind', 'minimart');
 const PASSWORD = opt('password', 'ChimpDemo-2026!');
 const TZ = 'Africa/Harare';
