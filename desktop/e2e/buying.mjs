@@ -111,6 +111,8 @@ await step('reverse the payment (bounced): balance goes back up', async () => {
   await page.getByRole('button', { name: 'Reverse payment' }).click();
   await page.locator('.toast', { hasText: 'Payment reversed' }).waitFor(T);
   await page.getByTestId('party-balance').getByText('$80.00').waitFor(T);
+  // the invoice is unpaid again: total 80, paid 0, outstanding 80
+  await page.getByRole('row', { name: new RegExp(`OL-${sfx} .*\\S*80\\.00 \\S*0\\.00 \\S*80\\.00`) }).waitFor(T);
   await shot('B2-supplier-account');
 });
 await step('pay from the office safe: "Cash (back office)" needs no till, and Reports → Cash shows it apart', async () => {

@@ -98,6 +98,34 @@ check(D(o.get("received_from_customers", "0")) == 100 and D(o.get("paid_to_suppl
 check(D(b.get("net", "0")) == 65, f"…bank: 100 − 30 − 5 = 65 ({b.get('net')})")
 check(D(c.get("paid_to_suppliers", "0")) == 20 and D(c.get("net", "0")) == -20, "…till cash: 20 to the supplier")
 
+print("\n== A reversed supplier payment leaves its invoice unpaid again")
+sup2 = call("POST", "/suppliers", {"name": "Paint Co"}, token=T, expect=201, quiet=True)[1]
+inv = call("POST", f"/suppliers/{sup2['id']}/invoices", {"idempotency_key": key(), "invoice_number": f"PC-{SUFFIX}", "invoice_date": str(datetime.date.today()),
+     "currency_code": "USD", "additional_charges": "0", "lines": [{"description": "Paint", "quantity": "4", "unit_cost": "20.00", "tax_amount": "0", "discount_amount": "0"}]},
+     token=T, expect=[200, 201], label="supplier invoice of 80")[1]
+outstanding = lambda: {r["id"]: D(r["outstanding_amount"]) for r in call("GET", f"/suppliers/{sup2['id']}/outstanding-invoices", token=T, quiet=True)[1]["items"]}
+pay = call("POST", f"/suppliers/{sup2['id']}/payments", {"amount": "50.00", "payment_method": "bank_transfer", "idempotency_key": key(), "allocations": [{"document_id": inv["id"], "amount": "50.00"}]},
+           token=T, expect=201, label="pay 50 against it")[1]
+check(outstanding().get(inv["id"]) == 30, "…30 left on the invoice")
+detail = call("GET", f"/supplier-payments/{pay['id']}", token=T, quiet=True)[1]
+call("POST", f"/supplier-payments/{pay['id']}/reversals", {"idempotency_key": key(), "amount": "50.00", "reason": "bounced", "payment_method": "bank_transfer",
+     "allocations": [{"allocation_id": a["allocation_id"], "amount": a["amount"], "idempotency_key": key()} for a in detail["allocations"]]},
+     token=T, expect=[200, 201], label="the payment bounces and is reversed")
+check(outstanding().get(inv["id"]) == 80, f"…the invoice shows 80 unpaid again ({outstanding().get(inv['id'])})")
+bal = call("GET", f"/suppliers/{sup2['id']}/account", token=T, quiet=True)[1]
+check(D(bal.get("balance", bal.get("outstanding_amount", "0"))) == 80, f"…and the balance agrees ({bal})")
+call("POST", f"/suppliers/{sup2['id']}/payments", {"amount": "80.00", "payment_method": "cash_office", "idempotency_key": key(), "allocations": [{"document_id": inv["id"], "amount": "80.00"}]},
+     token=T, expect=201, label="it can be paid in full again (80)")
+check(inv["id"] not in outstanding(), "…and is no longer unpaid")
+inv2 = call("POST", f"/suppliers/{sup2['id']}/invoices", {"idempotency_key": key(), "invoice_number": f"PC2-{SUFFIX}", "invoice_date": str(datetime.date.today()),
+     "currency_code": "USD", "additional_charges": "0", "lines": [{"description": "Brushes", "quantity": "1", "unit_cost": "10.00", "tax_amount": "0", "discount_amount": "0"}]},
+     token=T, expect=[200, 201], quiet=True)[1]
+cn = call("POST", f"/suppliers/{sup2['id']}/credit-notes", {"idempotency_key": key(), "document_id": inv2["id"], "amount": "10.00", "reason": "damaged"}, token=T, expect=[200, 201], label="a credit note clears a 10 invoice")[1]
+check(inv2["id"] not in outstanding(), "…nothing left on it")
+call("POST", f"/supplier-credit-notes/{cn['id']}/reversals", {"idempotency_key": key(), "amount": "10.00", "reason": "issued in error"}, token=T, expect=[200, 201], label="the credit note is reversed")
+check(outstanding().get(inv2["id"]) == 10, "…the invoice is unpaid again")
+call("POST", f"/suppliers/{sup2['id']}/credit-notes", {"idempotency_key": key(), "document_id": inv2["id"], "amount": "10.00", "reason": "damaged, again"}, token=T, expect=[200, 201], label="…and can take a new credit note")
+
 print("\n== Till sales are unchanged")
 each = [u for u in call("GET", "/units", token=T, quiet=True)[1] if u["code"] == "each"][0]
 p = call("POST", "/products", {"name": "Nails", "variant": {"name": "Each", "sku": f"N-{SUFFIX}", "unit_id": each["id"], "selling_price": "2.00"}}, token=T, expect=201, quiet=True)[1]

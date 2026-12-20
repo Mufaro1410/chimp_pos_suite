@@ -405,7 +405,7 @@ pub async fn post_supplier_payment(
             ));
         }
         let total: Decimal = invoice.try_get("total_amount")?;
-        let applied:Decimal=sqlx::query_scalar("SELECT COALESCE((SELECT SUM(a.amount) FROM supplier_payment_allocations a WHERE a.company_id=$1 AND a.invoice_id=$2),0)+COALESCE((SELECT SUM(n.amount) FROM supplier_credit_notes n WHERE n.company_id=$1 AND n.invoice_id=$2),0)").bind(company).bind(invoice_id).fetch_one(&mut *tx).await?;
+        let applied:Decimal=sqlx::query_scalar("SELECT allocated_amount+credited_amount FROM supplier_invoice_balances WHERE company_id=$1 AND invoice_id=$2").bind(company).bind(invoice_id).fetch_one(&mut *tx).await?;
         let requested = allocations
             .iter()
             .find(|(id, _)| id == invoice_id)
@@ -929,7 +929,7 @@ pub async fn post_supplier_credit_note(
         ));
     }
     let total: Decimal = invoice.try_get("total_amount")?;
-    let applied:Decimal=sqlx::query_scalar("SELECT COALESCE((SELECT SUM(a.amount) FROM supplier_payment_allocations a WHERE a.company_id=$1 AND a.invoice_id=$2),0)+COALESCE((SELECT SUM(n.amount) FROM supplier_credit_notes n WHERE n.company_id=$1 AND n.invoice_id=$2),0)").bind(company).bind(invoice_id).fetch_one(&mut *tx).await?;
+    let applied:Decimal=sqlx::query_scalar("SELECT allocated_amount+credited_amount FROM supplier_invoice_balances WHERE company_id=$1 AND invoice_id=$2").bind(company).bind(invoice_id).fetch_one(&mut *tx).await?;
     if q.amount > total - applied {
         return Err(FinanceError::Conflict(
             "Credit note exceeds the outstanding invoice amount",
@@ -1123,12 +1123,9 @@ pub async fn supplier_outstanding(
     let limit = limit.clamp(1, 100);
     let offset = offset.max(0);
     let rows=sqlx::query_as::<_,OutstandingDocument>(r#"SELECT i.id,i.invoice_number document_number,i.invoice_date document_date,i.total_amount,
-      COALESCE((SELECT SUM(a.amount) FROM supplier_payment_allocations a WHERE a.company_id=i.company_id AND a.invoice_id=i.id),0) allocated_amount,
-      COALESCE((SELECT SUM(n.amount) FROM supplier_credit_notes n WHERE n.company_id=i.company_id AND n.invoice_id=i.id),0) credited_amount,
-      i.total_amount-COALESCE((SELECT SUM(a.amount) FROM supplier_payment_allocations a WHERE a.company_id=i.company_id AND a.invoice_id=i.id),0)-COALESCE((SELECT SUM(n.amount) FROM supplier_credit_notes n WHERE n.company_id=i.company_id AND n.invoice_id=i.id),0) outstanding_amount
-,i.due_date
-      FROM supplier_invoices i WHERE i.company_id=$1 AND i.supplier_id=$2 AND i.status='posted'
-      AND i.total_amount-COALESCE((SELECT SUM(a.amount) FROM supplier_payment_allocations a WHERE a.company_id=i.company_id AND a.invoice_id=i.id),0)-COALESCE((SELECT SUM(n.amount) FROM supplier_credit_notes n WHERE n.company_id=i.company_id AND n.invoice_id=i.id),0)>0
+      b.allocated_amount,b.credited_amount,b.outstanding_amount,i.due_date
+      FROM supplier_invoices i JOIN supplier_invoice_balances b ON b.invoice_id=i.id AND b.company_id=i.company_id
+      WHERE i.company_id=$1 AND i.supplier_id=$2 AND i.status='posted' AND b.outstanding_amount>0
       ORDER BY i.due_date NULLS LAST,i.invoice_date,i.id LIMIT $3 OFFSET $4"#).bind(company).bind(supplier).bind(limit).bind(offset).fetch_all(db).await?;
     Ok(Page {
         items: rows,
