@@ -99,7 +99,7 @@ await step('balance shows what we owe; pay part by bank transfer', async () => {
   await page.getByTestId('party-balance').getByText('$80.00').waitFor(T);
   await page.getByRole('button', { name: 'Pay supplier' }).click();
   await page.getByLabel('Amount').fill('50');
-  await page.getByLabel('Method').selectOption('other');
+  await page.getByLabel('Method').selectOption('bank_transfer');
   await page.getByLabel('Reference').fill('EFT 123');
   await page.getByRole('button', { name: 'Record payment' }).click();
   await page.getByText('Payment to Olivine Industries recorded').waitFor(T);
@@ -112,6 +112,24 @@ await step('reverse the payment (bounced): balance goes back up', async () => {
   await page.locator('.toast', { hasText: 'Payment reversed' }).waitFor(T);
   await page.getByTestId('party-balance').getByText('$80.00').waitFor(T);
   await shot('B2-supplier-account');
+});
+await step('pay from the office safe: "Cash (back office)" needs no till, and Reports → Cash shows it apart', async () => {
+  await page.getByRole('button', { name: 'Pay supplier' }).click();
+  await page.getByLabel('Amount').fill('20');
+  await page.getByLabel('Method').selectOption('cash_office');
+  await page.getByText('Cash from or into the office or safe: no till.').waitFor(T);
+  await page.getByRole('button', { name: 'Record payment' }).click();
+  await page.getByText('Payment to Olivine Industries recorded').waitFor(T);
+  await page.getByTestId('party-balance').getByText('$60.00').waitFor(T);
+  await page.keyboard.press('Escape');
+  await nav('Reports');
+  await page.getByRole('tab', { name: 'Cash' }).click();
+  const t = page.getByRole('table', { name: /Money in and out by method/ });
+  await t.getByRole('row', { name: /Cash \(back office\) USD \S*0\.00 \S*20\.00 \S*0\.00 [-−]\S*20\.00/ }).waitFor(T);
+  await t.getByRole('row', { name: /Bank transfer USD \S*0\.00 \S*0\.00 \S*0\.00 \S*0\.00/ }).waitFor(T);
+  await shot('B2b-money-by-method');
+  await nav('Suppliers');
+  await page.getByRole('cell', { name: 'Olivine Industries' }).click();
 });
 await step('the invoice is listed on the Invoices tab', async () => {
   await page.getByRole('tab', { name: 'Invoices' }).click();

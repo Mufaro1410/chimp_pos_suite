@@ -622,6 +622,12 @@ export interface Page<T> {
 /* ======================================================================== selling */
 
 export type PaymentMethod = 'cash' | 'card' | 'mobile_money' | 'other';
+/**
+ * Money received from customers, paid to suppliers or spent on expenses (not at the till): also
+ * bank transfers and back-office cash (cash_office: from or into the office / safe, no till shift).
+ * "cash" is always till cash and needs an open shift.
+ */
+export type AccountMethod = PaymentMethod | 'bank_transfer' | 'cash_office';
 
 export interface SaleLineInput {
   variant_id: number;
@@ -819,7 +825,7 @@ export interface Allocation {
 export interface PartyPaymentInput {
   idempotency_key?: string;
   amount: Dec;
-  payment_method: PaymentMethod;
+  payment_method: AccountMethod;
   cash_session_id?: number | null;
   reference?: string | null;
   notes?: string | null;
@@ -914,7 +920,7 @@ export interface GoodsReceipt {
 
 /* ========================================================================= expenses */
 
-export type ExpenseMethod = PaymentMethod | 'bank_transfer';
+export type ExpenseMethod = AccountMethod;
 
 export interface ExpenseInput {
   idempotency_key?: string;

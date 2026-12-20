@@ -46,7 +46,7 @@ async fn lock_idempotency(
     Ok(())
 }
 fn validate_method(method: &str, session: Option<i64>) -> Result<(), FinanceError> {
-    if !["cash", "card", "mobile_money", "other"].contains(&method)
+    if !["cash", "card", "mobile_money", "bank_transfer", "cash_office", "other"].contains(&method)
         || ((method == "cash") != session.is_some())
     {
         return Err(FinanceError::Invalid(

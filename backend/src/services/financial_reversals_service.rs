@@ -160,7 +160,7 @@ async fn reverse_payment(
 ) -> Result<ReversalOutcome, ReversalError> {
     if request.amount <= Decimal::ZERO
         || request.reason.trim().is_empty()
-        || !["cash", "card", "mobile_money", "other"].contains(&request.payment_method.as_str())
+        || !["cash", "card", "mobile_money", "bank_transfer", "cash_office", "other"].contains(&request.payment_method.as_str())
         || ((request.payment_method == "cash") != request.cash_session_id.is_some())
     {
         return Err(ReversalError::Invalid);

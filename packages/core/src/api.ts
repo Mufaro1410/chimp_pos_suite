@@ -11,7 +11,7 @@ import type {
   SalesSummaryReport, StatementLine, StockMovement, StockRow, Supplier, Unit, UserRow, Variant, VariantInput,
   OutstandingSale, CustomerInput, SupplierInput, PartyPaymentInput, PostingResult, PaymentDetail, SupplierInvoice,
   SupplierInvoiceInput, PurchaseOrderInput, GoodsReceipt, SaleLineInput, SalePaymentInput, ItemCondition,
-  SaleReturn, SaleRefund, SaleVoid, PaymentMethod, ExpenseInput, ExpenseSummary, CashSession, CashSessionSummary, CurrencyAmount, CurrencySettings, ExchangeRate, StockTransfer, StockTransferSummary, TransferStatus,
+  SaleReturn, SaleRefund, SaleVoid, PaymentMethod, AccountMethod, ExpenseInput, ExpenseSummary, CashSession, CashSessionSummary, CurrencyAmount, CurrencySettings, ExchangeRate, StockTransfer, StockTransferSummary, TransferStatus,
   CashMovement, CashMovementType, ReportData, ReportQuery, ShopInput, SyncOperation, TaxSettings, TaxRate, SaleAccount,
   FiscalStatus, FiscalDaySummary, FiscalDayReport, FiscalReceiptRow, FiscalDocument,
   Quote, QuoteInput, QuoteSummary, OverdueSummary,
@@ -385,7 +385,7 @@ export function createApi(http: HttpClient) {
 export interface PaymentReversalInput {
   idempotency_key: string;
   amount: Dec;
-  payment_method: PaymentMethod;
+  payment_method: AccountMethod;
   cash_session_id?: number | null;
   reason: string;
   allocations: { allocation_id: number; amount: Dec; idempotency_key: string }[];

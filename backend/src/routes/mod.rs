@@ -38,7 +38,7 @@ use crate::{
             list_purchase_orders, receive_goods, submit_purchase_order, update_purchase_order,
         },
         reporting::{
-            cash_movements as report_cash_movements, cash_registers as report_cash_registers,
+            cash_movements as report_cash_movements, cash_registers as report_cash_registers, money_by_method as report_money_by_method,
             alerts as report_alerts, cash_sessions as report_cash_sessions, dashboard as report_dashboard,
             goods_received as report_goods_received, gross_profit as report_gross_profit, vat_return as report_vat_return,
             inventory_activity as report_inventory_activity,
@@ -301,6 +301,7 @@ pub fn create_routes(state: SharedState) -> Router {
         .route("/api/v1/reports/cash/registers", get(report_cash_registers))
         .route("/api/v1/reports/cash/sessions", get(report_cash_sessions))
         .route("/api/v1/reports/cash/movements", get(report_cash_movements))
+        .route("/api/v1/reports/cash/by-method", get(report_money_by_method))
         .route_layer(middleware::from_fn_with_state(
             state.clone(),
             permission_middleware,

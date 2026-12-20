@@ -1,5 +1,5 @@
 /* Shared account screens for customers (receivables) and suppliers (payables). */
-import { P, d, isDecimalString, uuid, type OutstandingSale, type PaymentMethod, type StatementLine } from '@chimppos/core';
+import { P, d, isDecimalString, uuid, type OutstandingSale, type AccountMethod, type StatementLine } from '@chimppos/core';
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useState } from 'react';
 import { errorMessage } from '../lib/errors';
@@ -127,7 +127,8 @@ function Statement({ kind, id, onReversePayment, onReverseCredit }: { kind: Part
   );
 }
 
-const METHODS: PaymentMethod[] = ['cash', 'card', 'mobile_money', 'other'];
+const METHODS: AccountMethod[] = ['cash', 'cash_office', 'bank_transfer', 'card', 'mobile_money', 'other'];
+const methodLabel = (m: AccountMethod) => (m === 'cash' ? 'Cash (till)' : m === 'other' ? 'Other (cheque…)' : payLabel(m));
 
 function useCashSession() {
   const { registerId } = useTill();
@@ -205,8 +206,8 @@ function PaymentDialog({ kind, id, name, owes, unapplied, outstanding, onClose, 
   // Start at what they really owe: the unpaid sales can add up to more when earlier money is not applied.
   const total = owes !== undefined && d(owes).lt(unpaidTotal) ? (d(owes).gt(0) ? d(owes) : d(0)) : unpaidTotal;
   const [amount, setAmount] = useState(total.gt(0) ? total.toFixed() : '');
-  const [picked, setMethod] = useState<PaymentMethod | null>(null);
-  const method: PaymentMethod = picked ?? (session ? 'cash' : 'other');
+  const [picked, setMethod] = useState<AccountMethod | null>(null);
+  const method: AccountMethod = picked ?? (session ? 'cash' : 'cash_office');
   const [reference, setReference] = useState('');
   const [notes, setNotes] = useState('');
   const [alloc, setAlloc] = useState<Record<number, string>>(() => autoAllocate(total.toFixed(), outstanding));
@@ -230,7 +231,7 @@ function PaymentDialog({ kind, id, name, owes, unapplied, outstanding, onClose, 
       if (v && (!isDecimalString(v) || d(v).gt(d(o.outstanding_amount)))) return setError(`At most ${money(o.outstanding_amount)} can go to ${docWord(kind)} ${o.document_number}.`);
     }
     if (allocated.gt(d(amount))) return setError('You have allocated more than the payment amount.');
-    if (method === 'cash' && !session) return setError('Cash goes through the till: open a cash register on this computer first (Cash registers page).');
+    if (method === 'cash' && !session) return setError('Till cash needs an open cash register on this computer (Cash registers page). For money from the office or safe, choose “Cash (back office)”.');
     m.mutate();
   }
   return (
@@ -246,8 +247,9 @@ function PaymentDialog({ kind, id, name, owes, unapplied, outstanding, onClose, 
         )}
         <div className="form-grid">
           <TextField label="Amount" inputMode="decimal" value={amount} onChange={(e) => { setAmount(e.target.value); setAlloc(autoAllocate(e.target.value, outstanding)); }} />
-          <SelectField label="Method" value={method} onChange={(e) => setMethod(e.target.value as PaymentMethod)}>
-            {METHODS.map((x) => <option key={x} value={x}>{x === 'other' ? 'Other (bank transfer, cheque…)' : payLabel(x)}</option>)}
+          <SelectField label="Method" value={method} onChange={(e) => setMethod(e.target.value as AccountMethod)}
+            hint={method === 'cash' ? 'Taken from / put into this computer’s open till.' : method === 'cash_office' ? 'Cash from or into the office or safe: no till.' : undefined}>
+            {METHODS.map((x) => <option key={x} value={x}>{methodLabel(x)}</option>)}
           </SelectField>
           <TextField label="Reference" value={reference} onChange={(e) => setReference(e.target.value)} />
           <TextField label="Notes" value={notes} onChange={(e) => setNotes(e.target.value)} />
@@ -316,7 +318,7 @@ function ReversePaymentDialog({ kind, paymentId, onClose }: { kind: PartyKind; p
   const left = p ? d(p.amount).minus(d(p.reversed_amount)) : d(0);
   const m = useMutation({
     mutationFn: () => party.reversePayment(paymentId, {
-      idempotency_key: key, amount: left.toFixed(), reason: reason.trim(), payment_method: p!.payment_method as PaymentMethod,
+      idempotency_key: key, amount: left.toFixed(), reason: reason.trim(), payment_method: p!.payment_method as AccountMethod,
       cash_session_id: p!.payment_method === 'cash' ? session : null,
       allocations: p!.allocations.filter((a) => d(a.amount).gt(d(a.reversed_amount))).map((a) => ({ allocation_id: a.allocation_id, amount: d(a.amount).minus(d(a.reversed_amount)).toFixed(), idempotency_key: uuid() })),
     }),

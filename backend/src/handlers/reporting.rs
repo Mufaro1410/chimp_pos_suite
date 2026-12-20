@@ -95,6 +95,7 @@ report_handler!(goods_received, goods_received);
 report_handler!(outstanding_purchase_orders, outstanding_purchase_orders);
 report_handler!(cash_sessions, cash_sessions);
 report_handler!(cash_movements, cash_movements);
+report_handler!(money_by_method, money_by_method);
 
 pub async fn dashboard(
     State(state): State<SharedState>,

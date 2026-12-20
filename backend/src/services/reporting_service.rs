@@ -436,6 +436,35 @@ pub async fn cash_sessions(
     )
 }
 
+/// Money received from customers and paid to suppliers and for expenses, by payment method and
+/// currency (reversals and voided expenses taken off): shows what went through the tills ("cash")
+/// against the back office ("cash_office"), the bank and the rest. Whole business.
+pub async fn money_by_method(db: &PgPool, company: Uuid, q: &ReportQuery) -> Result<Value, ReportingError> {
+    let (from, to) = bounds(q)?;
+    let row: Value = sqlx::query_scalar(
+        r#"WITH x AS (
+             SELECT payment_method m, btrim(currency_code) c, amount received, 0::numeric suppliers, 0::numeric expenses
+               FROM customer_payments WHERE company_id=$1 AND received_at >= $2 AND received_at < $3
+             UNION ALL SELECT payment_method, btrim(currency_code), -amount, 0, 0
+               FROM customer_payment_reversals WHERE company_id=$1 AND created_at >= $2 AND created_at < $3
+             UNION ALL SELECT payment_method, btrim(currency_code), 0, amount, 0
+               FROM supplier_payments WHERE company_id=$1 AND paid_at >= $2 AND paid_at < $3
+             UNION ALL SELECT payment_method, btrim(currency_code), 0, -amount, 0
+               FROM supplier_payment_reversals WHERE company_id=$1 AND created_at >= $2 AND created_at < $3
+             UNION ALL SELECT payment_method, btrim(currency_code), 0, 0, amount
+               FROM expenses WHERE company_id=$1 AND status <> 'voided' AND created_at >= $2 AND created_at < $3)
+           SELECT COALESCE(jsonb_agg(jsonb_build_object('payment_method',m,'currency_code',c,'received_from_customers',r::text,
+                    'paid_to_suppliers',s::text,'expenses',e::text,'net',(r-s-e)::text) ORDER BY c, m),'[]'::jsonb)
+             FROM (SELECT m, c, SUM(received) r, SUM(suppliers) s, SUM(expenses) e FROM x GROUP BY m, c) g"#,
+    )
+    .bind(company)
+    .bind(from)
+    .bind(to)
+    .fetch_one(db)
+    .await?;
+    Ok(json!({ "items": row, "from": from.date_naive().to_string(), "to": (to.date_naive() - Duration::days(1)).to_string() }))
+}
+
 pub async fn cash_movements(
     db: &PgPool,
     company: Uuid,

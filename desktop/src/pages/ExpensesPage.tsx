@@ -9,7 +9,7 @@ import { useOpenSession, useTill } from '../lib/till';
 import { Alert, Badge, Button, Card, DataTable, EmptyState, ErrorBox, Modal, PageHeader, Pager, SelectField, Stat, TextAreaField, TextField } from '../ui';
 import { useToast } from '../ui/toast';
 
-const METHODS: ExpenseMethod[] = ['cash', 'bank_transfer', 'card', 'mobile_money', 'other'];
+const METHODS: ExpenseMethod[] = ['cash', 'cash_office', 'bank_transfer', 'card', 'mobile_money', 'other'];
 const COMMON = ['Rent', 'Electricity', 'Water', 'Wages', 'Transport', 'Airtime & data', 'Repairs', 'Cleaning', 'Stationery', 'Bank charges'];
 
 export function ExpensesPage() {
@@ -100,7 +100,7 @@ function ExpenseForm({ categories, onClose }: { categories: string[]; onClose: (
   const session = useOpenSession(registerId);
   const [f, setF] = useState({ category: '', description: '', amount: '', date: today(), method: null as ExpenseMethod | null, reference: '', notes: '' });
   // Until the user picks, the method follows the till: cash when this computer's register is open.
-  const method: ExpenseMethod = f.method ?? (session.data ? 'cash' : 'bank_transfer');
+  const method: ExpenseMethod = f.method ?? (session.data ? 'cash' : 'cash_office');
   const [error, setError] = useState<string | null>(null);
   const [key] = useState(uuid);
   const m = useMutation({
@@ -116,7 +116,7 @@ function ExpenseForm({ categories, onClose }: { categories: string[]; onClose: (
     if (!f.category.trim()) return setError('Choose or type a category.');
     if (!f.description.trim()) return setError('Describe the expense.');
     if (!isDecimalString(f.amount) || d(f.amount).lte(0)) return setError('Enter the amount.');
-    if (method === 'cash' && !session.data) return setError('Cash expenses come out of the till: open a cash register on this computer first, or choose another payment method.');
+    if (method === 'cash' && !session.data) return setError('Cash from the till needs an open cash register on this computer. For cash from the office or safe, choose “Cash (back office)”.');
     m.mutate();
   }
   return (

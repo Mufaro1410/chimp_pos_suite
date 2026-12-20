@@ -150,7 +150,7 @@ pub async fn create_expense(
         ));
     }
     let method = req.payment_method.trim().to_string();
-    if !["cash", "card", "mobile_money", "bank_transfer", "other"].contains(&method.as_str()) {
+    if !["cash", "card", "mobile_money", "bank_transfer", "cash_office", "other"].contains(&method.as_str()) {
         return Err(ApiError::bad_request(
             "INVALID_PAYMENT_METHOD",
             "payment_method must be cash, card, mobile_money, bank_transfer or other",

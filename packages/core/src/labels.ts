@@ -1,6 +1,6 @@
 /** Words shown to people, shared by every app. */
 export const PAYMENT_LABEL: Record<string, string> = {
-  cash: 'Cash', card: 'Card', mobile_money: 'Mobile money', other: 'Other', bank_transfer: 'Bank transfer',
+  cash: 'Cash', card: 'Card', mobile_money: 'Mobile money', other: 'Other', bank_transfer: 'Bank transfer', cash_office: 'Cash (back office)',
 };
 export const payLabel = (m: string) => PAYMENT_LABEL[m] ?? m;
 
