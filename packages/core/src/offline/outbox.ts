@@ -13,6 +13,10 @@ export interface OutboxOp extends SyncPushOperation {
   /** for the phone's own lists */
   total: string;
   currency: string;
+  /** for the lists: who it is for (a sale to a customer, a quote) */
+  customer_name?: string | null;
+  /** what this device needs to show or print it again (names, VAT); never sent to the server */
+  meta?: Record<string, unknown> | null;
   /** a draft the server may hold from an online attempt that lost its connection: cancelled once this is in */
   draft_sale_id?: number | null;
   status: 'pending' | 'rejected' | 'done';

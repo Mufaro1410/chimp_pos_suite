@@ -54,10 +54,41 @@ describe('offline engine traffic', () => {
     await engine.load();
     await engine.pull();
     expect(pullMany).toHaveBeenCalledTimes(2);
-    expect(Object.keys(pullMany.mock.calls[0]![0]).sort()).toEqual(['locations', 'products', 'registers', 'stock', 'variants']);
+    expect(Object.keys(pullMany.mock.calls[0]![0]).sort()).toEqual(['customers', 'locations', 'products', 'registers', 'stock', 'variants']);
     expect(pullMany.mock.calls[0]![1]).toEqual({ taxRates: true });
     expect(pullMany.mock.calls[1]![0]).toEqual({ products: 'p1' });
     expect(pullMany.mock.calls[1]![1]).toEqual({ taxRates: false });
+  });
+
+  it('also keeps the currencies with their rates and today\'s sales, and parked carts and shift ids on the device', async () => {
+    const store = memoryStore();
+    const { api: base } = setup();
+    const sale = { id: 9, sale_number: 41, status: 'completed', customer_id: 3, location_id: 1, currency_code: 'USD', total_amount: '12.00', completed_at: '2026-12-24T08:00:00Z', created_at: '2026-12-24T07:59:00Z', payments: [{ payment_method: 'cash' }, { payment_method: 'cash' }], items: [{}] };
+    const api = {
+      ...base,
+      currencies: { get: vi.fn(async () => ({ base_currency: 'USD', currencies: [{ currency_code: 'ZWG', is_base: false, is_active: true, rate: '26.50', rate_effective_at: '2026-12-24T06:00:00Z' }] })) },
+      sales: { page: vi.fn(async () => ({ items: [sale], hasMore: false })) },
+    };
+    const auth = { getState: () => ({ status: 'signed_in', offline: false, user: { id: 'u1', company: { vat_registered: false } } }), can: () => true, restore: vi.fn() };
+    const engine = new OfflineEngine(api as never, auth as never, 'http://server', 'co', 'test', store);
+    await engine.load();
+    await engine.pull();
+    expect(api.sales.page).toHaveBeenCalledWith(expect.objectContaining({ today: true, status: 'completed' }));
+    const c = engine.getCatalog();
+    expect(c.currencies?.items[0]?.rate).toBe('26.50');
+    expect(c.todaySales?.items).toEqual([{ id: 9, sale_number: 41, status: 'completed', customer_id: 3, location_id: 1, currency_code: 'USD', total_amount: '12.00', completed_at: '2026-12-24T08:00:00Z', created_at: '2026-12-24T07:59:00Z', payment_methods: ['cash'] }]);
+    engine.noteShift(5, true, 77);
+    const p = await engine.park({ user_name: 'Chipo', label: '2 items', total: '4.00', currency: 'USD', cart: { lines: [1, 2] } });
+    // a fresh start on the same device finds all of it
+    const again = new OfflineEngine(api as never, auth as never, 'http://server', 'co', 'test', store);
+    await again.load();
+    expect(again.getCatalog().currencies?.base).toBe('USD');
+    expect(again.getState().sessions).toEqual({ 5: 77 });
+    expect(again.getState().parked.map((x) => x.id)).toEqual([p.id]);
+    await again.unpark(p.id);
+    expect(again.getState().parked).toEqual([]);
+    again.noteShift(5, false);
+    expect(again.getState().sessions).toEqual({});
   });
 
   it('checks the server only after two minutes without other contact, and stays quiet while paused', async () => {

@@ -10,7 +10,7 @@ import { Alert, Badge, Button, CheckField, DataTable, EmptyState, ErrorBox, Moda
 import { useToast } from '../ui/toast';
 
 const OP_LABEL: Record<string, string> = {
-  'sale.checkout': 'Sale', 'expense.create': 'Expense', 'stock.adjust': 'Stock adjustment', 'customer.payment': 'Customer payment', 'cash.movement': 'Cash in/out',
+  'sale.checkout': 'Sale', 'expense.create': 'Expense', 'stock.adjust': 'Stock adjustment', 'customer.payment': 'Customer payment', 'cash.movement': 'Cash in/out', 'quote.create': 'Quote',
 };
 const STATUS_TONE: Record<string, 'neutral' | 'success' | 'danger' | 'warn' | 'info'> = { rejected: 'danger', applied: 'success', dismissed: 'neutral', processing: 'info' };
 

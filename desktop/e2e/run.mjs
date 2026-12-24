@@ -58,6 +58,7 @@ async function startApp() {
 
 const browser = await (async () => { await startApp(); return chromium.launch({ ...(CHROME ? { executablePath: CHROME } : {}), args: ['--no-sandbox'] }); })();
 const context = await browser.newContext({ viewport: { width: 1280, height: 800 } });
+await context.addInitScript(() => { window.__CHIMPPOS_TIMING__ = { engineTick: 15_000, catalogRefresh: 60_000, serverCheckWhenIdle: 0 }; });
 page = await context.newPage();
 page.setDefaultTimeout(8000);
 page.on('pageerror', (e) => pageErrors.push(`pageerror: ${e.message}`));
@@ -268,16 +269,17 @@ await step('an expired access token is refreshed transparently mid-use', async (
     await page.unroute('**/api/v1/products?*');
   }
 });
-await step('losing the connection shows a friendly error and recovers on retry', async () => {
+await step('losing the connection: Products switches to this computer’s copy, and back when it returns', async () => {
   try {
     await context.setOffline(true);
     await page.getByLabel('Search products').fill('cola');
-    await page.getByText('Cannot reach the server').first().waitFor({ timeout: 20000 });
+    await page.getByText(/Offline: products and prices from this computer’s copy/).waitFor({ timeout: 20000 });
     await shot('09-offline');
   } finally {
     await context.setOffline(false);
   }
-  await page.getByRole('button', { name: 'Try again' }).click();
+  await page.getByLabel('Search products').waitFor({ timeout: 40000 });
+  await page.getByLabel('Search products').fill('cola');
   await page.getByRole('cell', { name: /Cola/ }).first().waitFor(T);
   await page.getByLabel('Search products').fill('');
 });

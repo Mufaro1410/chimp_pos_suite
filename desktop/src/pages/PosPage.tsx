@@ -1,4 +1,4 @@
-import { ApiError, NetworkError, P, addCustomerAtTill, browseCatalog, canAddCustomerAtTill, catalogAllowsDecimal, cents, d, findLocal, formatQty, isDecimalString, offlineReceipt, uuid, type Customer, type PaymentMethod, type Product, type ReceiptDoc, type Sale, type SaleLineInput, type SalePaymentInput, type Variant } from '@chimppos/core';
+import { ApiError, NetworkError, P, addCustomerAtTill, searchCustomers, uuid as newKey, type ParkedCart, browseCatalog, canAddCustomerAtTill, catalogAllowsDecimal, cents, d, findLocal, formatQty, isDecimalString, offlineReceipt, uuid, type Customer, type PaymentMethod, type Product, type ReceiptDoc, type Sale, type SaleLineInput, type SalePaymentInput, type Variant } from '@chimppos/core';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent, type KeyboardEvent } from 'react';
 import { Link, useLocation, useNavigate } from 'react-router-dom';
@@ -17,6 +17,14 @@ import { convertPrice, rateText, useCurrencies, useMoneyIn } from '../lib/curren
 import { lineVat, taxFor, useTaxMode, useTaxRates, type LineTaxInfo } from '../lib/tax';
 import type { TaxRate } from '@chimppos/core';
 import { useToast } from '../ui/toast';
+
+/** A cart parked on this computer (offline, or kept here): restored as it was. */
+interface LocalCart {
+  lines: Line[];
+  customer: Customer | null;
+  currency: string | null;
+  rate: string | null;
+}
 
 interface Line {
   key: string;
@@ -83,7 +91,7 @@ export function PosPage() {
   const session = useOpenSession(offline ? undefined : register?.id);
   // remember whether the shift is open, so cash can still be taken offline
   useEffect(() => {
-    if (register && !offline && !session.isPending && !session.isError) off.engine.noteShift(register.id, !!session.data);
+    if (register && !offline && !session.isPending && !session.isError) off.engine.noteShift(register.id, !!session.data, session.data?.id ?? null);
   }, [register?.id, offline, session.isPending, session.isError, session.data]); // eslint-disable-line react-hooks/exhaustive-deps
   const shiftOpen = offline ? !!(register && off.shifts[register.id]) : !!session.data;
 
@@ -92,7 +100,7 @@ export function PosPage() {
   const [customer, setCustomer] = useState<Customer | null>(null);
   const [draft, setDraft] = useState<Draft | null>(null);
   const [paying, setPaying] = useState(false);
-  const [picking, setPicking] = useState<'customer' | 'drafts' | null>(null);
+  const [picking, setPicking] = useState<'customer' | 'drafts' | 'cash' | null>(null);
   const [done, setDone] = useState<{ sale: Sale; customerName: string | null } | null>(null);
   const [offlineDone, setOfflineDone] = useState<{ number: string; doc: ReceiptDoc; cash: boolean; change: string | null } | null>(null);
   const searchRef = useRef<HTMLDivElement>(null);
@@ -171,15 +179,8 @@ export function PosPage() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [rate, currency]);
 
-  // Offline sales are recorded in the shop's own currency (the rate cannot be checked with the server).
-  useEffect(() => {
-    if (offline && currency) {
-      setCurrency(null);
-      reprice('1');
-      toast.error(`Offline: the sale is back in ${cur.base}`);
-    }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [offline]);
+  // Offline, a sale in another currency uses the rate last seen online (the server accepts it at that
+  // rate later); without a known rate the currency simply cannot be chosen.
 
   /** Enter in the search box: an exact barcode/SKU match (scanner) or a single result goes straight into the cart. */
   async function onSearchKey(e: KeyboardEvent<HTMLDivElement>) {
@@ -284,14 +285,17 @@ export function PosPage() {
     await off.engine.record({
       client_op_id: key, op_type: 'sale.checkout', client_created_at: at,
       payload: {
-        location_id: locationId, register_id: cash ? register?.id ?? null : null, customer_id: null,
+        location_id: locationId, register_id: cash ? register?.id ?? null : null, customer_id: customer?.id ?? null,
+        currency_code: currency, exchange_rate: currency ? rate : null,
         notes: `Sold offline: receipt ${number}`, items, payments,
       },
-      user_id: user.user_id, user_name: user.name, local_number: number, total: total.toFixed(2), currency: cur.base,
+      user_id: user.user_id, user_name: user.name, local_number: number, total: total.toFixed(2), currency: saleCurrency,
+      customer_name: customer?.name ?? null,
       draft_sale_id: draft?.id ?? null, status: 'pending', attempts: 0,
     });
     const doc = offlineReceipt({
-      shop: { name: shop?.name ?? '', currency: cur.base, locale: shop?.locale?.replace('_', '-') }, number, at, cashier: user.name,
+      shop: { name: shop?.name ?? '', currency: saleCurrency, locale: shop?.locale?.replace('_', '-') }, number, at, cashier: user.name,
+      customer: customer?.name ?? null, onAccount: total.minus(payments.reduce((a, p) => a.plus(d(p.amount)), d(0))).toFixed(2),
       lines: lines.map((l) => ({ name: `${l.name}${l.variantName && l.variantName !== 'Default' ? ` ${l.variantName}` : ''}`, quantity: d(l.qty).toFixed(), unitPrice: d(l.unitPrice).toFixed(), total: lineTotal(l).toFixed(2) })),
       total: total.toFixed(2), vat: taxMode.vatRegistered ? { inclusive: taxMode.inclusive, amount: vat.tax.toFixed(4) } : null,
       payments: payments.map((p, i) => ({ method: p.payment_method, amount: p.amount, tendered: p.tendered_amount ?? p.amount, change: changes[i]!.toFixed(2), reference: p.reference })),
@@ -302,10 +306,39 @@ export function PosPage() {
   }
 
   const park = useMutation({
-    mutationFn: saveDraft,
-    onSuccess: (dr) => { toast.success(`Sale parked as draft #${dr.number}`); void qc.invalidateQueries({ queryKey: ['sales'] }); reset(); },
+    mutationFn: async (): Promise<string> => {
+      if (offline) {
+        if (draft) throw new Error('This sale is a draft on the server: park it again when the connection is back, or finish it now.');
+        const n = lines.length;
+        await off.engine.park({
+          user_name: user?.name ?? '', total: total.toFixed(2), currency: saleCurrency,
+          label: `${n} item${n === 1 ? '' : 's'}${customer ? ` · ${customer.name}` : ''}`,
+          cart: { lines, customer, currency, rate } satisfies LocalCart,
+        });
+        return 'Sale parked on this computer';
+      }
+      const dr = await saveDraft();
+      return `Sale parked as draft #${dr.number}`;
+    },
+    onSuccess: (msg) => { toast.success(msg); void qc.invalidateQueries({ queryKey: ['sales'] }); reset(); },
     onError: (e) => toast.error(errorMessage(e)),
   });
+
+  /** Takes up a sale parked on this computer. A sale in another currency whose rate moved goes back to the shop's own. */
+  function resumeLocal(p: ParkedCart) {
+    const c = p.cart as LocalCart;
+    const r = c.currency ? cur.rateOf(c.currency) : '1';
+    const same = !c.currency || r === c.rate;
+    setLines(same ? c.lines : c.lines.map((l) => ({ ...l, listPrice: l.basePrice, unitPrice: l.basePrice })));
+    setCustomer(c.customer);
+    setCurrency(same ? c.currency : null);
+    lastRate.current = same ? r : '1';
+    setDraft(null);
+    setPicking(null);
+    void off.engine.unpark(p.id);
+    if (!same) toast.error(`The ${c.currency} rate has changed since this sale was parked: it is back in ${cur.base}`);
+    setTimeout(focusSearch, 0);
+  }
 
   const cancelDraft = useMutation({
     mutationFn: () => api.sales.cancel(draft!.id),
@@ -393,14 +426,15 @@ export function PosPage() {
               : !offline && session.isPending ? <Spinner /> : <Badge tone="warn">{register.name}: closed</Badge>
           ) : <Badge tone="warn">No register chosen for this computer</Badge>}
           {can(P.cashView) && !offline && <Link to="/cash" className="btn small ghost">Cash registers</Link>}
-          <Button small disabled={offline} onClick={() => setPicking('drafts')}>Parked sales</Button>
+          {offline && register && off.sessions[register.id] && can(P.cashMovement) && <Button small onClick={() => setPicking('cash')}>Cash in / out</Button>}
+          <Button small onClick={() => setPicking('drafts')}>Parked sales{off.parked.length ? ` (${off.parked.length} here)` : ''}</Button>
         </div>
       </div>
       {offline && (
         <div style={{ marginBottom: 12 }} data-testid="pos-offline">
           <Alert tone="info">
             {off.catalogAt
-              ? `Selling offline from this computer’s copy of the products. Sales are saved here and sent when the connection is back. ${cur.base} only; customers and parked sales need the connection.`
+              ? `Selling offline from this computer’s copy of the products and customers. Sales are saved here and sent when the connection is back.`
               : 'Offline, and this computer has no copy of the products yet: connect once so it can make one.'}
           </Alert>
         </div>
@@ -435,7 +469,7 @@ export function PosPage() {
             <div className="spread card-pad" style={{ borderBottom: '1px solid var(--border)', paddingTop: 8, paddingBottom: 8 }}>
               <div className="pay-methods" role="group" aria-label="Sale currency">
                 {[cur.base, ...cur.sellable.map((c) => c.currency_code)].map((code) => (
-                  <Button key={code} small aria-pressed={saleCurrency === code} disabled={offline && code !== cur.base} onClick={() => switchCurrency(code)}>{code}</Button>
+                  <Button key={code} small aria-pressed={saleCurrency === code} onClick={() => switchCurrency(code)}>{code}</Button>
                 ))}
               </div>
               {currency && rate && <span className="muted" style={{ fontSize: 12 }} data-testid="sale-rate">{rateText(cur.base, currency, rate)}</span>}
@@ -448,7 +482,7 @@ export function PosPage() {
             </div>
             <div className="row">
               {customer && <Button small variant="ghost" onClick={() => setCustomer(null)} aria-label="Remove customer">✕</Button>}
-              {can(P.customersView) && <Button small disabled={offline} onClick={() => setPicking('customer')}>{customer ? 'Change' : 'Customer'}</Button>}
+              {can(P.customersView) && <Button small onClick={() => setPicking('customer')}>{customer ? 'Change' : 'Customer'}</Button>}
             </div>
           </div>
           <div className="pos-cart">
@@ -483,7 +517,7 @@ export function PosPage() {
             <div className="spread"><span className="muted">{lines.length} line{lines.length === 1 ? '' : 's'}</span><span style={{ fontSize: 24, fontWeight: 700 }} data-testid="cart-total">{money(total.toFixed())}</span></div>
             <Button variant="primary" className="charge" disabled={!itemsValid || !can(P.salesCheckout)} onClick={() => setPaying(true)}>Charge {money(total.toFixed())} (F9)</Button>
             <div className="row">
-              <Button className="grow" disabled={!itemsValid || park.isPending || offline} loading={park.isPending} onClick={() => park.mutate()}>Park sale</Button>
+              <Button className="grow" disabled={!itemsValid || park.isPending} loading={park.isPending} onClick={() => park.mutate()}>Park sale</Button>
               {draft && can(P.salesCancel) && !offline ? (
                 <Button className="grow" variant="ghost" loading={cancelDraft.isPending} onClick={() => cancelDraft.mutate()}>Cancel draft</Button>
               ) : <Button className="grow" variant="ghost" disabled={!lines.length && !customer} onClick={reset}>Clear</Button>}
@@ -494,7 +528,7 @@ export function PosPage() {
 
       {paying && (
         <PaymentDialog total={total.toFixed()} currency={saleCurrency} baseCurrency={cur.base} customer={customer} registerId={shiftOpen ? register?.id ?? null : null}
-          offline={offline} canSaveOffline={off.capable && !!off.catalogAt && !customer && !currency} saveOffline={saveOffline}
+          offline={offline} canSaveOffline={off.capable && !!off.catalogAt} saveOffline={saveOffline}
           onRateChanged={() => void qc.invalidateQueries({ queryKey: ['currencies'] })}
           registerName={register?.name ?? null}
           onClose={() => setPaying(false)}
@@ -507,7 +541,8 @@ export function PosPage() {
           }} />
       )}
       {picking === 'customer' && <CustomerPicker onClose={() => setPicking(null)} onPick={(c) => { setCustomer(c); setPicking(null); }} />}
-      {picking === 'drafts' && <DraftsDialog onClose={() => setPicking(null)} onResume={resume} />}
+      {picking === 'drafts' && <DraftsDialog onClose={() => setPicking(null)} onResume={resume} offline={offline} local={off.parked} onResumeLocal={resumeLocal} onDropLocal={(id) => void off.engine.unpark(id)} />}
+      {picking === 'cash' && register && off.sessions[register.id] && <OfflineCashDialog sessionId={off.sessions[register.id]!} registerName={register.name} onClose={() => setPicking(null)} />}
       {done && <DoneDialog sale={done.sale} customerName={done.customerName} onClose={() => setDone(null)} />}
       {offlineDone && <OfflineDoneDialog {...offlineDone} onClose={() => { setOfflineDone(null); setTimeout(focusSearch, 0); }} />}
     </div>
@@ -620,12 +655,11 @@ function PaymentDialog({ total, currency, baseCurrency, customer, registerId, re
   const paid = pays.reduce((a, p) => a.plus(isDecimalString(p.amount) ? d(p.amount) : 0), d(0));
   const remaining = d(total).minus(paid);
   // customer accounts are kept in the shop's own currency
-  const canCredit = !offline && !!customer && customer.credit_enabled && can(P.customersCredit) && !inOther;
+  const canCredit = !!customer && customer.credit_enabled && can(P.customersCredit) && !inOther;
   const change = pays.reduce((a, p) => (p.method === 'cash' && isDecimalString(p.tendered) && d(p.tendered).gt(d(p.amount || 0)) ? a.plus(d(p.tendered).minus(d(p.amount || 0))) : a), d(0));
   const set = (k: string, patch: Partial<PayLine>) => setPays((ps) => ps.map((p) => (p.key === k ? { ...p, ...patch } : p)));
 
   function validate(): string | null {
-    if (offline && customer) return 'Sales to a customer need the connection. Remove the customer to sell offline.';
     if (offline && !canSaveOffline) return 'Offline, and this computer has no copy of the products yet. Connect once so it can make one.';
     for (const p of pays) {
       if (!isDecimalString(p.amount, 4) || d(p.amount).lte(0)) return 'Every payment needs an amount above zero.';
@@ -634,7 +668,6 @@ function PaymentDialog({ total, currency, baseCurrency, customer, registerId, re
     }
     if (remaining.isNegative()) return `The payments add up to more than the total. Reduce them by ${money(remaining.abs().toFixed())}.`;
     if (remaining.gt(0) && !canCredit) {
-      if (offline) return `${money(remaining.toFixed())} is still unpaid. Offline sales must be paid in full.`;
       if (!customer) return `${money(remaining.toFixed())} is still unpaid. Walk-in sales must be paid in full.`;
       if (!customer.credit_enabled) return `${customer.name} does not have an account with credit. Take the remaining ${money(remaining.toFixed())}.`;
       if (inOther) return `Sales on account are in ${baseCurrency} only. Take the remaining ${money(remaining.toFixed())}, or sell in ${baseCurrency}.`;
@@ -680,7 +713,7 @@ function PaymentDialog({ total, currency, baseCurrency, customer, registerId, re
   /** The connection dropped while paying: keep the sale here, under the same checkout key. */
   async function keepHere() {
     setError(null);
-    const v = remaining.gt(0) ? `${money(remaining.toFixed())} is still unpaid. Offline sales must be paid in full.` : null;
+    const v = remaining.gt(0) && !canCredit ? `${money(remaining.toFixed())} is still unpaid. Walk-in sales must be paid in full.` : null;
     if (v) return setError(v);
     setBusy(true);
     try {
@@ -698,7 +731,7 @@ function PaymentDialog({ total, currency, baseCurrency, customer, registerId, re
         {lost && !offline && <Button disabled={busy} onClick={() => void keepHere()}>Save on this computer instead</Button>}
         <Button variant="primary" loading={busy} onClick={() => void confirm()}>{offline ? 'Complete sale offline' : 'Complete sale'}</Button></>}>
       <div className="stack" aria-label="Payment">
-        {offline && <Alert tone="info">Offline: the sale is saved on this computer and sent when the connection is back.</Alert>}
+        {offline && <Alert tone="info">Offline: the sale is saved on this computer and sent when the connection is back.{remaining.gt(0) && canCredit ? ` ${customer!.name}’s credit limit is checked then: if it is over the limit, the sale waits in Sync issues for a manager.` : ''}</Alert>}
         {error && <Alert>{error}</Alert>}
         {pays.map((p, i) => (
           <div key={p.key} className="card card-pad stack" style={{ boxShadow: 'none' }}>
@@ -756,8 +789,12 @@ export function CustomerPicker({ onPick, onClose }: { onPick: (c: Customer) => v
   const { user, can } = useAuth();
   const [search, setSearch] = useState('');
   const [adding, setAdding] = useState(false);
-  const mayAdd = canAddCustomerAtTill(user, can);
-  const q = useQuery({ queryKey: ['customers', { search, page: 0, size: 20, active: true }], queryFn: ({ signal }) => api.customers.page({ search: search || undefined, active: true, pageSize: 20, signal }) });
+  const off = useOffline();
+  const offline = off.capable && !off.online;
+  // offline: new customers need the connection; the list comes from this computer's copy
+  const mayAdd = canAddCustomerAtTill(user, can) && !offline;
+  const q = useQuery({ queryKey: ['customers', { search, page: 0, size: 20, active: true }], enabled: !offline, queryFn: ({ signal }) => api.customers.page({ search: search || undefined, active: true, pageSize: 20, signal }) });
+  const localRows = useMemo(() => (offline ? searchCustomers(off.engine.getCatalog(), search) : []), [offline, search, off.catalogAt]); // eslint-disable-line react-hooks/exhaustive-deps
   if (adding) return <NewCustomerDialog name={search} onAdded={onPick} onBack={() => setAdding(false)} />;
   return (
     <Modal title="Choose customer" onClose={onClose}>
@@ -766,9 +803,10 @@ export function CustomerPicker({ onPick, onClose }: { onPick: (c: Customer) => v
           <div style={{ flex: 1 }}><SearchInput value={search} onChange={setSearch} label="Find a customer" placeholder="Name, phone or email" /></div>
           {mayAdd && <Button onClick={() => setAdding(true)}>New customer</Button>}
         </div>
-        {q.isError ? <ErrorBox message={errorMessage(q.error)} onRetry={() => q.refetch()} /> : (
-          <DataTable caption="Customers" loading={q.isPending} rows={q.data?.items} rowKey={(c) => c.id} onRowClick={onPick}
-            empty={<EmptyState title="No customers found">{mayAdd ? 'Use “New customer” to add them.' : 'Ask a manager to add the customer.'}</EmptyState>}
+        {offline && <div className="muted" style={{ fontSize: 13 }}>Offline: from this computer’s copy of the customer list. New customers need the connection.</div>}
+        {!offline && q.isError ? <ErrorBox message={errorMessage(q.error)} onRetry={() => q.refetch()} /> : (
+          <DataTable caption="Customers" loading={!offline && q.isPending} rows={offline ? localRows : q.data?.items} rowKey={(c) => c.id} onRowClick={onPick}
+            empty={<EmptyState title="No customers found">{offline ? 'Customers added since this computer was last online are not in its copy.' : mayAdd ? 'Use “New customer” to add them.' : 'Ask a manager to add the customer.'}</EmptyState>}
             columns={[
               { key: 'n', header: 'Name', render: (c) => <strong>{c.name}</strong> },
               { key: 'p', header: 'Phone', render: (c) => c.phone ?? '' },
@@ -812,11 +850,15 @@ function NewCustomerDialog({ name, onAdded, onBack }: { name: string; onAdded: (
   );
 }
 
-function DraftsDialog({ onResume, onClose }: { onResume: (s: Sale, c: Customer | null) => void; onClose: () => void }) {
+function DraftsDialog({ onResume, onClose, offline, local, onResumeLocal, onDropLocal }: {
+  onResume: (s: Sale, c: Customer | null) => void; onClose: () => void;
+  offline: boolean; local: ParkedCart[]; onResumeLocal: (p: ParkedCart) => void; onDropLocal: (id: string) => void;
+}) {
   const api = useApi();
   const money = useMoney();
+  const moneyIn = useMoneyIn();
   const toast = useToast();
-  const q = useQuery({ queryKey: ['sales', { status: 'draft' }], queryFn: () => api.sales.page({ status: 'draft', pageSize: 50 }) });
+  const q = useQuery({ queryKey: ['sales', { status: 'draft' }], enabled: !offline, queryFn: () => api.sales.page({ status: 'draft', pageSize: 50 }) });
   async function open(s: Sale) {
     let c: Customer | null = null;
     if (s.customer_id) {
@@ -830,16 +872,78 @@ function DraftsDialog({ onResume, onClose }: { onResume: (s: Sale, c: Customer |
   }
   return (
     <Modal title="Parked sales" onClose={onClose} wide>
-      {q.isError ? <ErrorBox message={errorMessage(q.error)} onRetry={() => q.refetch()} /> : (
-        <DataTable caption="Parked sales" loading={q.isPending} rows={q.data?.items} rowKey={(s) => s.id} onRowClick={(s) => void open(s)}
-          empty={<EmptyState title="No parked sales" />}
-          columns={[
-            { key: 'n', header: 'Draft', render: (s) => `#${s.sale_number}` },
-            { key: 't', header: 'Started', render: (s) => fmtDateTime(s.created_at) },
-            { key: 'i', header: 'Items', render: (s) => s.items.map((i) => `${formatQty(i.quantity)} × ${i.product_name}`).join(', ') },
-            { key: 'a', header: 'Total', align: 'right', render: (s) => money(s.total_amount) },
-          ]} />
-      )}
+      <div className="stack">
+        {local.length > 0 && (
+          <DataTable caption="Parked on this computer" rows={local} rowKey={(p) => p.id} onRowClick={onResumeLocal}
+            columns={[
+              { key: 'w', header: 'On this computer', render: (p) => <strong>{p.label}</strong> },
+              { key: 't', header: 'Parked', render: (p) => `${fmtDateTime(p.at)}${p.user_name ? ` · ${p.user_name}` : ''}` },
+              { key: 'a', header: 'Total', align: 'right', render: (p) => moneyIn(p.total, p.currency) },
+              { key: 'x', header: '', render: (p) => <Button small variant="ghost" aria-label={`Throw away ${p.label}`} onClick={(e) => { e.stopPropagation(); onDropLocal(p.id); }}>✕</Button> },
+            ]} />
+        )}
+        {offline ? (
+          local.length === 0 && <EmptyState title="Nothing parked on this computer">Sales parked on the server show here when the connection is back.</EmptyState>
+        ) : q.isError ? <ErrorBox message={errorMessage(q.error)} onRetry={() => q.refetch()} /> : (
+          <DataTable caption="Parked sales" loading={q.isPending} rows={q.data?.items} rowKey={(s) => s.id} onRowClick={(s) => void open(s)}
+            empty={<EmptyState title={local.length ? 'No sales parked on the server' : 'No parked sales'} />}
+            columns={[
+              { key: 'n', header: 'Draft', render: (s) => `#${s.sale_number}` },
+              { key: 't', header: 'Started', render: (s) => fmtDateTime(s.created_at) },
+              { key: 'i', header: 'Items', render: (s) => s.items.map((i) => `${formatQty(i.quantity)} × ${i.product_name}`).join(', ') },
+              { key: 'a', header: 'Total', align: 'right', render: (s) => money(s.total_amount) },
+            ]} />
+        )}
+      </div>
+    </Modal>
+  );
+}
+
+/** Cash in or out of the till while offline: kept on this computer and sent with the rest. */
+function OfflineCashDialog({ sessionId, registerName, onClose }: { sessionId: number; registerName: string; onClose: () => void }) {
+  const off = useOffline();
+  const { user } = useAuth();
+  const toast = useToast();
+  const cur = useCurrencies();
+  const [type, setType] = useState<'cash_in' | 'cash_out'>('cash_in');
+  const [amount, setAmount] = useState('');
+  const [notes, setNotes] = useState('');
+  const [error, setError] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+  async function save() {
+    setError(null);
+    if (!isDecimalString(amount.trim(), 2) || d(amount.trim()).lte(0)) return setError('Enter an amount above zero.');
+    if (!notes.trim()) return setError('Say what it is for.');
+    if (!user) return setError('Not signed in.');
+    setBusy(true);
+    try {
+      await off.engine.record({
+        client_op_id: newKey(), op_type: 'cash.movement', client_created_at: new Date().toISOString(),
+        payload: { session_id: sessionId, movement_type: type, amount: d(amount.trim()).toFixed(2), currency_code: null, reference: null, notes: notes.trim() },
+        user_id: user.user_id, user_name: user.name, local_number: type === 'cash_in' ? 'Cash in' : 'Cash out', total: d(amount.trim()).toFixed(2), currency: cur.base,
+        status: 'pending', attempts: 0,
+      });
+      toast.success(`${type === 'cash_in' ? 'Cash in' : 'Cash out'} saved on this computer: it is sent when the connection is back`);
+      onClose();
+    } catch (e) {
+      setError(errorMessage(e));
+    } finally {
+      setBusy(false);
+    }
+  }
+  return (
+    <Modal title={`Cash in / out: ${registerName}`} onClose={onClose}
+      footer={<><Button onClick={onClose}>Cancel</Button><Button variant="primary" loading={busy} onClick={() => void save()}>Save offline</Button></>}>
+      <div className="stack" aria-label="Cash in or out">
+        {error && <Alert>{error}</Alert>}
+        <div className="row" role="group" aria-label="Cash in or out" style={{ gap: 8 }}>
+          <Button aria-pressed={type === 'cash_in'} onClick={() => setType('cash_in')}>Cash in</Button>
+          <Button aria-pressed={type === 'cash_out'} onClick={() => setType('cash_out')}>Cash out</Button>
+        </div>
+        <TextField label={`Amount (${cur.base})`} inputMode="decimal" value={amount} onChange={(e) => setAmount(e.target.value)} />
+        <TextField label="What for" value={notes} onChange={(e) => setNotes(e.target.value)} placeholder={type === 'cash_in' ? 'e.g. more change from the safe' : 'e.g. banked at lunchtime'} />
+        <Alert tone="info">Offline: this is saved on this computer and added to the shift when the connection is back. For small purchases from the drawer, use Expenses.</Alert>
+      </div>
     </Modal>
   );
 }

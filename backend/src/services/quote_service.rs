@@ -250,6 +250,24 @@ async fn write_lines(tx: &mut Transaction<'_, Postgres>, company: Uuid, quote: i
 }
 
 pub async fn create(db: &PgPool, company: Uuid, user: Uuid, r: SaveQuoteRequest) -> ApiResult<Quote> {
+    create_inner(db, company, user, r, None).await
+}
+
+/// A quote made offline (sync `quote.create`): the operation id is kept on the quote, so sending
+/// it again returns the same quote instead of a second one.
+pub async fn create_once(db: &PgPool, company: Uuid, user: Uuid, r: SaveQuoteRequest, key: Uuid) -> ApiResult<Quote> {
+    let existing: Option<i64> = sqlx::query_scalar("SELECT id FROM quotes WHERE company_id = $1 AND idempotency_key = $2")
+        .bind(company)
+        .bind(key)
+        .fetch_optional(db)
+        .await?;
+    if let Some(id) = existing {
+        return load(db, company, id).await;
+    }
+    create_inner(db, company, user, r, Some(key)).await
+}
+
+async fn create_inner(db: &PgPool, company: Uuid, user: Uuid, r: SaveQuoteRequest, key: Option<Uuid>) -> ApiResult<Quote> {
     validate(&r)?;
     let mut tx = db.begin().await?;
     check_refs(&mut tx, company, &r).await?;
@@ -262,8 +280,8 @@ pub async fn create(db: &PgPool, company: Uuid, user: Uuid, r: SaveQuoteRequest)
     .await?;
     let name = if r.customer_id.is_some() { None } else { clean(r.customer_name.clone(), 200) };
     let id: i64 = sqlx::query_scalar(
-        "INSERT INTO quotes (company_id, quote_number, location_id, customer_id, customer_name, valid_until, notes, currency_code, created_by) \
-         SELECT $1, $2, $3, $4, $5, $6, $7, default_currency, $8 FROM companies WHERE id = $1 RETURNING id",
+        "INSERT INTO quotes (company_id, quote_number, location_id, customer_id, customer_name, valid_until, notes, currency_code, created_by, idempotency_key) \
+         SELECT $1, $2, $3, $4, $5, $6, $7, default_currency, $8, $9 FROM companies WHERE id = $1 RETURNING id",
     )
     .bind(company)
     .bind(number)
@@ -273,6 +291,7 @@ pub async fn create(db: &PgPool, company: Uuid, user: Uuid, r: SaveQuoteRequest)
     .bind(r.valid_until)
     .bind(clean(r.notes.clone(), 2000))
     .bind(user)
+    .bind(key)
     .fetch_one(&mut *tx)
     .await?;
     write_lines(&mut tx, company, id, &r.items).await?;
@@ -431,6 +450,7 @@ pub async fn convert(db: &PgPool, company: Uuid, user: Uuid, id: i64, location: 
             exchange_rate: None,
             notes: Some(format!("From quote #{number}")),
             items,
+            offline_rate_at: None,
         },
     )
     .await

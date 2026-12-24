@@ -603,10 +603,14 @@ pub async fn create_sale(
 
     validate_location(&mut tx, company_id, request.location_id).await?;
 
-    let (currency, rate) =
+    let (currency, mut rate) =
         crate::services::currency_service::sale_currency(&mut tx, company_id, request.currency_code.as_deref()).await?;
-    if request.exchange_rate.is_some_and(|r| r != rate) {
-        return Err(SalesError::RateChanged);
+    if let Some(asked) = request.exchange_rate.filter(|r| *r != rate) {
+        // offline: the rate the till priced the sale at, if the shop had really set it then
+        match request.offline_rate_at {
+            Some(at) if rate != Decimal::ONE && crate::services::currency_service::known_rate(&mut tx, company_id, &currency, asked, at).await? => rate = asked,
+            _ => return Err(SalesError::RateChanged),
+        }
     }
 
     let sale_number = allocate_sale_number(&mut tx, company_id).await?;
@@ -1123,7 +1127,14 @@ pub async fn checkout_sale(
     let sale_rate: Decimal = row.try_get("exchange_rate").map_err(SalesError::Database)?;
     let (_, current_rate) =
         crate::services::currency_service::sale_currency(&mut tx, company_id, Some(&currency_code)).await?;
-    if current_rate != sale_rate {
+    // a sale recorded offline keeps the (real) rate of the moment it was made
+    let offline_rate_ok = match request.sold_at {
+        Some(at) if current_rate != sale_rate && sale_rate != Decimal::ONE => {
+            crate::services::currency_service::known_rate(&mut tx, company_id, &currency_code, sale_rate, at).await?
+        }
+        _ => false,
+    };
+    if current_rate != sale_rate && !offline_rate_ok {
         return Err(SalesError::RateChanged);
     }
     if payments_total < total && sale_rate != Decimal::ONE {

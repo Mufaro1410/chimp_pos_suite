@@ -8,10 +8,16 @@ import { fmtDateTime, useLocations } from '../lib/hooks';
 import { useApi, useAuth } from '../lib/session';
 import { Alert, Badge, Button, DataTable, EmptyState, ErrorBox, Modal, PageHeader, Pager, SearchInput, SelectField, Tabs, TextAreaField, TextField } from '../ui';
 import { useToast } from '../ui/toast';
+import { OfflineStock, useIsOffline } from './OfflineViews';
 
 type Tab = 'stock' | 'movements' | 'transfers' | 'counts' | 'locations';
 
+/** Online: the full page. Offline (desktop app): a read-only look-up from this computer's copy. */
 export function InventoryPage() {
+  return useIsOffline() ? <OfflineStock /> : <InventoryPageOnline />;
+}
+
+function InventoryPageOnline() {
   const { can } = useAuth();
   const [tab, setTab] = useState<Tab>('stock');
   const [locationId, setLocationId] = useState('');

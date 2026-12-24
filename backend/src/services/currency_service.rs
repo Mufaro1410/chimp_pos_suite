@@ -108,6 +108,29 @@ pub async fn sale_currency(
     }
 }
 
+/// For a sale recorded offline: whether `rate` was a rate the shop had set for `code` at or before
+/// `at` (and the currency is still accepted), so a till that priced a sale from its last known rate
+/// is not refused because the rate moved since.
+pub async fn known_rate(
+    tx: &mut Transaction<'_, Postgres>,
+    company: Uuid,
+    code: &str,
+    rate: Decimal,
+    at: chrono::DateTime<chrono::Utc>,
+) -> Result<bool, CurrencyError> {
+    sqlx::query_scalar(
+        "SELECT EXISTS(SELECT 1 FROM exchange_rates x JOIN company_currencies cc ON cc.company_id = x.company_id AND cc.currency_code = x.currency_code \
+         WHERE x.company_id=$1 AND x.currency_code=$2 AND x.rate=$3 AND x.effective_at <= $4 AND cc.is_active)",
+    )
+    .bind(company)
+    .bind(code.trim().to_uppercase())
+    .bind(rate)
+    .bind(at + chrono::Duration::minutes(5))
+    .fetch_one(&mut **tx)
+    .await
+    .map_err(CurrencyError::Database)
+}
+
 #[derive(Debug)]
 pub enum CurrencyError {
     Database(sqlx::Error),

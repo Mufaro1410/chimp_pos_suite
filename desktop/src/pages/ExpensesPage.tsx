@@ -4,7 +4,7 @@ import { useState } from 'react';
 import { errorMessage } from '../lib/errors';
 import { fmtDate, fmtDateTime, useMoney } from '../lib/hooks';
 import { monthStart, payLabel, today } from '../lib/labels';
-import { useApi, useAuth } from '../lib/session';
+import { useApi, useAuth, useOffline } from '../lib/session';
 import { useOpenSession, useTill } from '../lib/till';
 import { Alert, Badge, Button, Card, DataTable, EmptyState, ErrorBox, Modal, PageHeader, Pager, SelectField, Stat, TextAreaField, TextField } from '../ui';
 import { useToast } from '../ui/toast';
@@ -23,6 +23,10 @@ export function ExpensesPage() {
   const [creating, setCreating] = useState(false);
   const [open, setOpen] = useState<Expense | null>(null);
   const range = from && to && from <= to;
+  // offline (desktop app): expenses can still be recorded; they wait on this computer
+  const off = useOffline();
+  const offline = off.capable && !off.online;
+  const waiting = off.outbox.filter((o) => o.op_type === 'expense.create' && o.status !== 'done');
   const summary = useQuery({ queryKey: ['expense-summary', from, to], enabled: !!range, queryFn: () => api.expenses.summary({ from, to }) });
   const q = useQuery({
     queryKey: ['expenses', { from, to, status, page }],
@@ -44,6 +48,20 @@ export function ExpensesPage() {
       </div>
       {!range && <Alert>“From” must be on or before “To”.</Alert>}
       <div className="stack">
+        {offline && <Alert tone="info">Offline: the list below needs the connection, but you can still record expenses. They are saved on this computer and sent when the connection is back.</Alert>}
+        {waiting.length > 0 && (
+          <Card title="Waiting to be sent from this computer">
+            <DataTable caption="Expenses waiting to be sent" rows={waiting} rowKey={(o) => o.client_op_id}
+              columns={[
+                { key: 'd', header: 'Recorded', render: (o) => fmtDateTime(o.client_created_at ?? '') },
+                { key: 'c', header: 'Category', render: (o) => String((o.payload as { category?: string }).category ?? '') },
+                { key: 'x', header: 'Description', render: (o) => String((o.payload as { description?: string }).description ?? '') },
+                { key: 'm', header: 'Paid by', render: (o) => payLabel(String((o.payload as { payment_method?: string }).payment_method ?? '')) },
+                { key: 's', header: '', render: (o) => (o.status === 'rejected' ? <Badge tone="danger">Refused: {o.error?.message}</Badge> : <Badge tone="warn">Waiting</Badge>) },
+                { key: 'a', header: 'Amount', align: 'right', render: (o) => money(o.total) },
+              ]} />
+          </Card>
+        )}
         <div className="grid stats">
           <Stat label="Total spent" value={<span data-testid="expense-total">{summary.data ? money(summary.data.total) : '…'}</span>} sub={summary.data ? `${summary.data.count} expense${summary.data.count === 1 ? '' : 's'}` : undefined} />
           <Stat label="Biggest category" value={top ? top.category : '—'} sub={top ? money(top.total) : undefined} />
@@ -64,7 +82,7 @@ export function ExpensesPage() {
           </Card>
         )}
         <div className="card">
-          {q.isError ? <ErrorBox message={errorMessage(q.error)} onRetry={() => q.refetch()} /> : (
+          {offline && q.isError ? null : q.isError ? <ErrorBox message={errorMessage(q.error)} onRetry={() => q.refetch()} /> : (
             <>
               <DataTable caption="Expenses" loading={q.isPending} rows={q.data?.items} rowKey={(e) => e.id} onRowClick={setOpen}
                 empty={<EmptyState title="No expenses in this period" />}
@@ -97,18 +115,36 @@ function ExpenseForm({ categories, onClose }: { categories: string[]; onClose: (
   const toast = useToast();
   const invalidate = useInvalidate();
   const { registerId } = useTill();
-  const session = useOpenSession(registerId);
+  const off = useOffline();
+  const offline = off.capable && !off.online;
+  const { user } = useAuth();
+  const session = useOpenSession(offline ? undefined : registerId);
+  // offline, the till's shift as last seen online
+  const sessionId = offline ? (registerId ? off.sessions[registerId] ?? null : null) : session.data?.id ?? null;
   const [f, setF] = useState({ category: '', description: '', amount: '', date: today(), method: null as ExpenseMethod | null, reference: '', notes: '' });
   // Until the user picks, the method follows the till: cash when this computer's register is open.
-  const method: ExpenseMethod = f.method ?? (session.data ? 'cash' : 'cash_office');
+  const method: ExpenseMethod = f.method ?? (sessionId ? 'cash' : 'cash_office');
   const [error, setError] = useState<string | null>(null);
   const [key] = useState(uuid);
+  const body = () => ({
+    category: f.category.trim(), description: f.description.trim(), amount: d(f.amount).toFixed(), expense_date: f.date,
+    payment_method: method, cash_session_id: method === 'cash' ? sessionId : null, reference: f.reference.trim() || null, notes: f.notes.trim() || null,
+  });
   const m = useMutation({
-    mutationFn: () => api.expenses.create({
-      idempotency_key: key, category: f.category.trim(), description: f.description.trim(), amount: d(f.amount).toFixed(), expense_date: f.date,
-      payment_method: method, cash_session_id: method === 'cash' ? session.data!.id : null, reference: f.reference.trim() || null, notes: f.notes.trim() || null,
-    }),
-    onSuccess: () => { toast.success('Expense recorded'); invalidate(); onClose(); },
+    mutationFn: async () => {
+      if (offline) {
+        if (!user) throw new Error('Not signed in.');
+        await off.engine.record({
+          client_op_id: key, op_type: 'expense.create', client_created_at: new Date().toISOString(), payload: body(),
+          user_id: user.user_id, user_name: user.name, local_number: 'Expense', total: d(f.amount).toFixed(2), currency: '',
+          status: 'pending', attempts: 0,
+        });
+        return 'Expense saved on this computer: it is sent when the connection is back';
+      }
+      await api.expenses.create({ idempotency_key: key, ...body() });
+      return 'Expense recorded';
+    },
+    onSuccess: (msg) => { toast.success(msg); invalidate(); onClose(); },
     onError: (e) => setError(errorMessage(e)),
   });
   function submit() {
@@ -116,14 +152,15 @@ function ExpenseForm({ categories, onClose }: { categories: string[]; onClose: (
     if (!f.category.trim()) return setError('Choose or type a category.');
     if (!f.description.trim()) return setError('Describe the expense.');
     if (!isDecimalString(f.amount) || d(f.amount).lte(0)) return setError('Enter the amount.');
-    if (method === 'cash' && !session.data) return setError('Cash from the till needs an open cash register on this computer. For cash from the office or safe, choose “Cash (back office)”.');
+    if (method === 'cash' && !sessionId) return setError('Cash from the till needs an open cash register on this computer. For cash from the office or safe, choose “Cash (back office)”.');
     m.mutate();
   }
   return (
     <Modal title="Record expense" onClose={onClose}
-      footer={<><Button onClick={onClose}>Cancel</Button><Button variant="primary" loading={m.isPending} onClick={submit}>Record expense</Button></>}>
+      footer={<><Button onClick={onClose}>Cancel</Button><Button variant="primary" loading={m.isPending} onClick={submit}>{offline ? 'Save offline' : 'Record expense'}</Button></>}>
       <div className="stack" aria-label="Expense">
         {error && <Alert>{error}</Alert>}
+        {offline && <Alert tone="info">Offline: the expense is saved on this computer and sent when the connection is back.</Alert>}
         <div className="form-grid">
           <div className="field">
             <label htmlFor="exp-cat">Category</label>

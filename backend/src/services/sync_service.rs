@@ -326,7 +326,7 @@ pub async fn bootstrap(db: &PgPool, company: Uuid, user: Uuid) -> ApiResult<Valu
         "units": units,
         "permissions": permissions,
         "entities": ENTITIES,
-        "operation_types": ["sale.checkout","expense.create","stock.adjust","customer.payment","cash.movement"],
+        "operation_types": ["sale.checkout","expense.create","stock.adjust","customer.payment","cash.movement","quote.create"],
         "max_operations_per_push": MAX_OPS_PER_PUSH,
     }))
 }
@@ -395,6 +395,7 @@ fn required_permissions(op_type: &str) -> Option<&'static [&'static str]> {
         "stock.adjust" => &["inventory.adjust"],
         "customer.payment" => &["customers.payment"],
         "cash.movement" => &["cash_register.movement"],
+        "quote.create" => &["sales.create"],
         _ => return None,
     })
 }
@@ -411,6 +412,11 @@ struct SalePayload {
     location_id: i64,
     #[serde(default)]
     customer_id: Option<i64>,
+    /// another accepted currency (e.g. ZWG) and the rate the till priced it at
+    #[serde(default)]
+    currency_code: Option<String>,
+    #[serde(default)]
+    exchange_rate: Option<rust_decimal::Decimal>,
     notes: Option<String>,
     items: Vec<SaleItemRequest>,
     register_id: Option<i64>,
@@ -466,11 +472,11 @@ async fn execute(
                 CreateSaleRequest {
                     location_id: p.location_id,
                     customer_id: p.customer_id,
-                    // offline sales are in the shop's own currency
-                    currency_code: None,
-                    exchange_rate: None,
+                    currency_code: p.currency_code,
+                    exchange_rate: p.exchange_rate,
                     notes: p.notes,
                     items: p.items,
+                    offline_rate_at: Some(client_created_at.unwrap_or_else(Utc::now)),
                 },
             )
             .await
@@ -554,6 +560,14 @@ async fn execute(
                 .await
                 .map_err(|e| from_debug(&format!("{e:?}"), "cash movement"))?;
             serde_json::to_value(r).map_err(|_| OpFailure::rule("INTERNAL", "serialisation"))
+        }
+        "quote.create" => {
+            let req: crate::models::quotes::SaveQuoteRequest = serde_json::from_value(payload).map_err(bad_payload)?;
+            at_branch(req.location_id)?;
+            let q = crate::services::quote_service::create_once(db, company, actor, req, op_id)
+                .await
+                .map_err(from_api)?;
+            Ok(json!({ "quote_id": q.summary.id, "quote_number": q.summary.quote_number }))
         }
         other => Err(OpFailure::rule(
             "UNKNOWN_OP_TYPE",

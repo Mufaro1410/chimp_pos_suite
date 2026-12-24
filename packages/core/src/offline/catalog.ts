@@ -2,7 +2,7 @@
  * The till's local copy (phone and desktop) of what it needs to sell without a connection, kept up to date from the
  * server's change feeds (GET /sync/pull/{entity}). Plain data and functions: easy to store and test.
  */
-import type { Product, SyncBootstrap, TaxRate, Variant } from '../types';
+import type { AcceptedCurrency, Customer, Product, SyncBootstrap, TaxRate, Variant } from '../types';
 import { matchCode, sellable, type Pick } from './picks';
 
 export interface FeedProduct { id: number; category_id: number | null; name: string; description: string | null; track_inventory: boolean; is_active: boolean; version: number }
@@ -13,9 +13,18 @@ export interface FeedVariant {
 export interface FeedLocation { id: number; name: string; code: string; is_default: boolean; is_active: boolean }
 export interface FeedRegister { id: number; location_id: number; code: string; name: string; is_active: boolean }
 export interface FeedStock { location_id: number; variant_id: number; quantity_on_hand: string; reserved_quantity: string }
+export interface FeedCustomer {
+  id: number; customer_number: number; name: string; email: string | null; phone: string | null; address: string | null; tax_number: string | null;
+  credit_enabled: boolean; credit_limit: string; payment_terms_days: number; is_active: boolean; currency_code: string; version: number; updated_at?: string;
+}
+/** A sale from today's list on the server, kept light for looking up while offline. */
+export interface TodaySale {
+  id: number; sale_number: number; status: string; customer_id: number | null; location_id: number; currency_code: string;
+  total_amount: string; completed_at: string | null; created_at: string; payment_methods: string[];
+}
 
-/** The feeds the till needs (customers are not sold to offline yet). */
-export const FEEDS = ['locations', 'products', 'variants', 'stock', 'registers'] as const;
+/** The feeds the till needs (customers: to sell to them, also on account, while offline). */
+export const FEEDS = ['locations', 'products', 'variants', 'stock', 'registers', 'customers'] as const;
 export type Feed = (typeof FEEDS)[number];
 
 export interface Catalog {
@@ -29,18 +38,24 @@ export interface Catalog {
   /** key `${location_id}:${variant_id}` */
   stock: Record<string, FeedStock>;
   taxRates: TaxRate[];
+  /** absent in copies made before customers were kept */
+  customers?: Record<string, FeedCustomer>;
+  /** accepted currencies and their rates when last seen online (selling in ZiG offline) */
+  currencies?: { base: string; items: AcceptedCurrency[]; at: string } | null;
+  /** today's sales on the server when last seen online (looking things up offline) */
+  todaySales?: { day: string; at: string; items: TodaySale[] } | null;
   cursors: Partial<Record<Feed, string>>;
   /** when the last complete pull finished (ISO), null until the first one */
   syncedAt: string | null;
 }
 
 export const emptyCatalog = (): Catalog => ({
-  version: 1, units: [], currency: 'USD', products: {}, variants: {}, locations: {}, registers: {}, stock: {}, taxRates: [], cursors: {}, syncedAt: null,
+  version: 1, units: [], currency: 'USD', products: {}, variants: {}, locations: {}, registers: {}, stock: {}, taxRates: [], customers: {}, currencies: null, todaySales: null, cursors: {}, syncedAt: null,
 });
 
 /** Upserts one feed page (feeds re-send recent rows, so this must be idempotent). */
 export function applyPage(c: Catalog, feed: Feed, items: Record<string, unknown>[]): Catalog {
-  const next = { ...c, [feed]: { ...(c[feed] as Record<string, unknown>) } } as Catalog;
+  const next = { ...c, [feed]: { ...((c[feed] ?? {}) as Record<string, unknown>) } } as Catalog;
   const table = next[feed] as Record<string, unknown>;
   for (const it of items) {
     const key = feed === 'stock' ? `${it.location_id}:${it.variant_id}` : String(it.id);
@@ -97,3 +112,21 @@ export function findLocal(products: Product[], code: string): Pick | null {
 
 export const allowsDecimal = (c: Catalog, unitId: number) => c.units.find((u) => u.id === unitId)?.allows_decimal ?? true;
 export const counts = (c: Catalog) => ({ products: Object.keys(c.products).length, variants: Object.keys(c.variants).length });
+
+/** Customers from the copy, shaped like the API's, active ones first by name. */
+export function localCustomers(c: Catalog): Customer[] {
+  return Object.values(c.customers ?? {})
+    .map((x) => ({ ...x, notes: null, created_at: x.updated_at ?? '', updated_at: x.updated_at ?? '' }))
+    .sort((a, b) => Number(b.is_active) - Number(a.is_active) || a.name.localeCompare(b.name));
+}
+
+/** Customer search like the server's: name, phone or email contain the text (any case). */
+export function searchCustomers(c: Catalog, text: string, limit = 20): Customer[] {
+  const t = text.trim().toLowerCase();
+  const all = localCustomers(c).filter((x) => x.is_active);
+  const hits = t ? all.filter((x) => x.name.toLowerCase().includes(t) || (x.phone ?? '').toLowerCase().includes(t) || (x.email ?? '').toLowerCase().includes(t)) : all;
+  return hits.slice(0, limit);
+}
+
+/** The stock on hand in the copy for one variant at one branch (null when not tracked there). */
+export const localStock = (c: Catalog, locationId: number, variantId: number) => c.stock[`${locationId}:${variantId}`]?.quantity_on_hand ?? null;

@@ -8,6 +8,7 @@ import { ExportButton, ImportDialog } from './ProductImport';
 import { Alert, Badge, Button, CheckField, ConfirmDialog, DataTable, EmptyState, ErrorBox, Modal, PageHeader, Pager, SearchInput, SelectField, Tabs, TextAreaField, TextField } from '../ui';
 import { useToast } from '../ui/toast';
 import { taxLabel, useTaxMode, useTaxRates } from '../lib/tax';
+import { OfflineProducts, useIsOffline } from './OfflineViews';
 
 function TaxSelect({ value, onChange, disabled }: { value: string; onChange: (v: string) => void; disabled?: boolean }) {
   const rates = useTaxRates();
@@ -20,7 +21,12 @@ function TaxSelect({ value, onChange, disabled }: { value: string; onChange: (v:
   );
 }
 
+/** Online: the full page. Offline (desktop app): a read-only look-up from this computer's copy. */
 export function ProductsPage() {
+  return useIsOffline() ? <OfflineProducts /> : <ProductsPageOnline />;
+}
+
+function ProductsPageOnline() {
   const api = useApi();
   const { can } = useAuth();
   const money = useMoney();

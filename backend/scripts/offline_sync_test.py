@@ -247,6 +247,52 @@ same = op("stock.adjust", {"location_id": loc, "variant_id": v, "movement_type":
 s, x = call("POST", "/sync/push", {"operations": [same]}, token=OT, expect=200)
 check(x["results"][0]["status"] != "duplicate", "same client_op_id in another company is independent")
 
+print("\n== Offline: a customer sale on account, ZiG at the rate of the moment, a quote, expenses")
+def push1(o, label):
+    s, r = call("POST", "/sync/push", {"device_id": "desk-1", "operations": [o]}, token=T, expect=200, label=label)
+    return r["results"][0]
+stamp = lambda: time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())
+owed = lambda: float(call("GET", f"/customers/{cust['id']}/account", token=T, expect=200, label="Carl's account")[1]["balance"])
+before = owed()
+r = push1(op("sale.checkout", {"location_id": loc, "register_id": None, "customer_id": cust["id"], "notes": "offline account",
+         "items": [{"variant_id": v, "quantity": "1", "unit_price": "2.00"}], "payments": []}), "offline sale to Credit Carl, all on account")
+check(r["status"] == "applied", f"…applied ({r.get('error')})")
+after = owed()
+check(after - before == 2.0, f"…owes 2.00 more ({before} → {after})")
+call("POST", "/currencies", {"currency_code": "ZWG"}, token=T, expect=[200, 201], label="the shop accepts ZiG")
+call("POST", "/currencies/ZWG/rates", {"rate": "26.50"}, token=T, expect=[200, 201], label="ZiG rate 26.50")
+priced_at = stamp()
+time.sleep(1.2)
+call("POST", "/currencies/ZWG/rates", {"rate": "27.00"}, token=T, expect=[200, 201], label="…then the rate moves to 27.00 (the offline till did not see it)")
+zig = op("sale.checkout", {"location_id": loc, "register_id": None, "customer_id": None, "currency_code": "ZWG", "exchange_rate": "26.50", "notes": "offline ZiG",
+         "items": [{"variant_id": v, "quantity": "1", "unit_price": "53.00"}], "payments": [{"payment_method": "card", "amount": "53.00", "tendered_amount": "53.00"}]})
+zig["client_created_at"] = priced_at
+r = push1(zig, "an offline ZiG sale priced at 26.50 arrives later")
+check(r["status"] == "applied", f"…applied at the rate it was priced at ({r.get('error')})")
+if r["status"] == "applied":
+    zs = call("GET", f"/sales/{r['result']['sale_id']}", token=T, expect=200, label="the ZiG sale")[1]
+    check(zs["currency_code"] == "ZWG" and float(zs["exchange_rate"]) == 26.5 and float(zs["total_amount"]) == 53.0, "…ZWG 53.00 at 26.50")
+bad = op("sale.checkout", {"location_id": loc, "register_id": None, "customer_id": None, "currency_code": "ZWG", "exchange_rate": "30.00", "notes": "made-up rate",
+         "items": [{"variant_id": v, "quantity": "1", "unit_price": "60.00"}], "payments": [{"payment_method": "card", "amount": "60.00", "tendered_amount": "60.00"}]})
+r = push1(bad, "a ZiG rate the shop never set")
+check(r["status"] == "rejected", f"…rejected ({r.get('error')})")
+qop = op("quote.create", {"location_id": loc, "customer_id": cust["id"], "valid_until": time.strftime("%Y-%m-%d", time.gmtime(time.time() + 14 * 86400)),
+         "notes": "made offline", "items": [{"variant_id": v, "quantity": "3", "unit_price": "2.00"}]})
+r = push1(qop, "a quote made offline")
+check(r["status"] == "applied" and r["result"]["quote_number"] >= 1, f"…quote #{(r.get('result') or {}).get('quote_number')}")
+r2 = push1(qop, "…sent again")
+check(r2["status"] == "duplicate" and r2["result"]["quote_id"] == r["result"]["quote_id"], "…the same quote, not a second one")
+quotes = call("GET", "/quotes", token=T, expect=200, label="quotes list")[1]["items"]
+check(len([q for q in quotes if q["customer_id"] == cust["id"]]) == 1 and float(quotes[0]["total_amount"]) == 6.0, "…one quote, 6.00")
+r = push1(op("expense.create", {"category": "Transport", "description": "Fuel (offline)", "amount": "7.50", "payment_method": "cash_office"}), "an offline expense from back-office cash")
+check(r["status"] == "applied", f"…applied ({r.get('error')})")
+r = push1(op("expense.create", {"category": "Cleaning", "description": "Soap (offline, till)", "amount": "1.50", "payment_method": "cash", "cash_session_id": sess["id"]}), "an offline expense from the till")
+check(r["status"] == "applied", f"…applied ({r.get('error')})")
+r = push1(op("cash.movement", {"session_id": sess["id"], "movement_type": "cash_out", "amount": "5.00", "reason": "change run (offline)"}), "offline cash out of the till")
+check(r["status"] == "applied", f"…applied ({r.get('error')})")
+b2 = call("GET", "/sync/bootstrap", token=T, expect=200, label="bootstrap")[1]
+check("quote.create" in b2["operation_types"], "…lists quote.create")
+
 print("\n" + "=" * 60)
 if failures:
     print(f"{len(failures)} FAILED:"); [print("  -", f) for f in failures]; sys.exit(1)

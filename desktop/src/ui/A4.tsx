@@ -100,7 +100,7 @@ function Totals({ rows }: { rows: [string, string, boolean?][] }) {
 const name = (p: string, v: string) => (v && v.toLowerCase() !== 'default' && v.toLowerCase() !== 'each' ? `${p} (${v})` : p);
 const vatLabel = (code: string | null, rate: string, exempt: boolean) => (exempt ? `${code ?? ''} exempt`.trim() : code ? `${code} ${d(rate).toFixed()}%` : `${d(rate).toFixed()}%`);
 
-export function QuoteDocument({ quote: q, customer, lh, money }: { quote: Quote; customer?: Customer | null; lh: Letterhead; money: Money }) {
+export function QuoteDocument({ quote: q, customer, lh, money, number }: { quote: Quote; customer?: Customer | null; lh: Letterhead; money: Money; number?: string }) {
   const vat = !!lh.shop?.vat_registered;
   const lines: Line[] = q.items.map((i) => ({
     n: i.line_no, name: name(i.product_name, i.variant_name), sku: i.sku, qty: i.quantity, unit: i.unit_code, price: i.unit_price,
@@ -112,7 +112,7 @@ export function QuoteDocument({ quote: q, customer, lh, money }: { quote: Quote;
   totals.push(['Total', money(q.total_amount), true]);
   return (
     <div className="a4" data-testid="quote-document">
-      <Head lh={lh} title="QUOTATION" rows={[['Quote no.', `Q-${String(q.quote_number).padStart(4, '0')}`], ['Date', day(q.created_at)], ['Valid until', day(q.valid_until)]]} />
+      <Head lh={lh} title="QUOTATION" rows={[['Quote no.', number ?? `Q-${String(q.quote_number).padStart(4, '0')}`], ['Date', day(q.created_at)], ['Valid until', day(q.valid_until)]]} />
       <To label="Quotation for" name={q.customer_name} customer={customer} />
       <Lines lines={lines} money={money} vat={vat} />
       <Totals rows={totals} />

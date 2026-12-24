@@ -30,6 +30,11 @@ pub struct CreateSaleRequest {
     pub exchange_rate: Option<Decimal>,
     pub notes: Option<String>,
     pub items: Vec<SaleItemRequest>,
+    /// A sale recorded offline (sync): `exchange_rate` is accepted when it is a rate the shop had set
+    /// for that currency at or before this time (the rate the till priced the sale at), not only
+    /// today's rate. Never taken from a request body.
+    #[serde(skip)]
+    pub offline_rate_at: Option<chrono::DateTime<chrono::Utc>>,
 }
 
 #[derive(Debug, Deserialize)]

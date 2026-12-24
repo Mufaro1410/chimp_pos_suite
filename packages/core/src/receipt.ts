@@ -162,6 +162,9 @@ export interface OfflineReceiptInput {
   payment?: OfflinePayment;
   /** … or several (the desktop's split payments) */
   payments?: OfflinePayment[];
+  /** the customer, and what goes on their account (sold offline on account) */
+  customer?: string | null;
+  onAccount?: string | null;
 }
 
 /**
@@ -177,6 +180,7 @@ export function offlineReceipt(r: OfflineReceiptInput): ReceiptDoc {
     center(formatDateTime(r.at)),
   ];
   if (r.cashier) b.push(center(`Served by ${r.cashier}`));
+  if (r.customer) b.push(center(`Customer: ${r.customer}`));
   b.push(rule);
   for (const l of r.lines) {
     b.push(text(l.name));
@@ -195,6 +199,7 @@ export function offlineReceipt(r: OfflineReceiptInput): ReceiptDoc {
   }
   const change = pays.reduce((a, p) => a.plus(d(p.change)), d(0));
   if (change.gt(0)) b.push(pair('Change', money(change.toFixed(2))));
+  if (r.onAccount && d(r.onAccount).gt(0)) b.push(pair('To customer account', money(r.onAccount)));
   b.push(rule, center('Thank you!'));
   return { testId: 'receipt', blocks: b };
 }

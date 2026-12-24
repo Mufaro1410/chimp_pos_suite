@@ -34,11 +34,14 @@ export function OfflineBanner() {
   if (!off.capable || off.online) return null;
   return (
     <div className="offline-banner" role="status" data-testid="offline-banner">
-      No connection to the server. The till keeps selling from this computer’s copy of the products
-      {off.catalogAt ? ` (updated ${formatDateTime(off.catalogAt)})` : ''}; sales are sent when the connection is back. Other pages need the connection.
+      No connection to the server. Working from this computer’s copy{off.catalogAt ? ` (updated ${formatDateTime(off.catalogAt)})` : ''}: selling,
+      parked sales, cash in/out, expenses and new quotes are saved here and sent when the connection is back; products, stock and today’s
+      sales can be looked up. Other pages need the connection.
     </div>
   );
 }
+
+const OP_LABEL: Record<string, string> = { 'sale.checkout': 'Sale', 'expense.create': 'Expense', 'cash.movement': 'Cash in/out', 'quote.create': 'Quote', 'stock.adjust': 'Stock', 'customer.payment': 'Payment' };
 
 export function WorkingOfflineCard() {
   const off = useOffline();
@@ -49,29 +52,32 @@ export function WorkingOfflineCard() {
   const stuck = rejected(off.outbox);
   const copy = off.engine.getCatalog();
   const products = Object.keys(copy.products).length;
+  const customers = Object.keys(copy.customers ?? {}).length;
   return (
     <Card title="Working offline">
       <div className="stack">
         <p className="muted" style={{ margin: 0 }}>
-          If the server cannot be reached, the till carries on from a copy of the products kept on this computer, and the sales are sent
-          when the connection is back. Cash needs the register’s shift to have been open when the server was last reached.
+          If the server cannot be reached, this computer carries on from its own copy of the products, stock, customers and exchange
+          rates: selling (also to customers on account, and in other currencies), parking sales, cash in and out, expenses and new
+          quotes. Products, stock and today’s sales can be looked up. Everything is sent when the connection is back. Cash needs the
+          register’s shift to have been open when the server was last reached.
         </p>
         <div className="form-grid">
           <div><div className="muted">Connection</div><strong data-testid="offline-connection">{off.online ? 'Connected' : 'Offline'}</strong></div>
-          <div><div className="muted">Copy of the products</div><strong data-testid="offline-copy">{off.catalogAt ? `${products} product${products === 1 ? '' : 's'}, updated ${formatDateTime(off.catalogAt)}` : 'Not made yet'}</strong></div>
+          <div><div className="muted">Copy of the products</div><strong data-testid="offline-copy">{off.catalogAt ? `${products} product${products === 1 ? '' : 's'}${customers ? `, ${customers} customer${customers === 1 ? '' : 's'}` : ''}, updated ${formatDateTime(off.catalogAt)}` : 'Not made yet'}</strong></div>
         </div>
         {off.lastError && off.online && <Alert tone="info">Last attempt: {off.lastError}</Alert>}
         <div className="spread">
-          <strong data-testid="offline-waiting">{waiting.length ? `${waiting.length} sale${waiting.length === 1 ? '' : 's'} waiting to be sent` : 'Nothing waiting to be sent'}</strong>
+          <strong data-testid="offline-waiting">{waiting.length ? `${waiting.length} ${waiting.every((o) => o.op_type === 'sale.checkout') ? `sale${waiting.length === 1 ? '' : 's'}` : `item${waiting.length === 1 ? '' : 's'}`} waiting to be sent` : 'Nothing waiting to be sent'}</strong>
           <Button small loading={off.syncing} onClick={() => void off.engine.tick(true)}>{off.online ? 'Send and update now' : 'Try now'}</Button>
         </div>
         {waiting.length > 0 && (
           <table className="table">
-            <thead><tr><th>Receipt</th><th>Made</th><th>By</th><th className="right">Total</th></tr></thead>
+            <thead><tr><th>What</th><th>Receipt</th><th>Made</th><th>By</th><th className="right">Total</th></tr></thead>
             <tbody>
               {waiting.map((o) => (
                 <tr key={o.client_op_id}>
-                  <td className="mono">{o.local_number}</td><td>{formatDateTime(o.client_created_at)}</td>
+                  <td>{OP_LABEL[o.op_type] ?? o.op_type}</td><td className="mono">{o.local_number}</td><td>{formatDateTime(o.client_created_at)}</td>
                   <td>{o.user_name}{o.user_id !== user?.user_id ? ' (sent when they sign in)' : ''}</td><td className="right">{moneyIn(o.total, o.currency)}</td>
                 </tr>
               ))}

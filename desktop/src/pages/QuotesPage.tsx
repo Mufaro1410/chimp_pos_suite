@@ -3,14 +3,15 @@
  * customer accepts, "Turn into a sale" keeps the quoted prices or uses today's, makes a draft sale
  * and opens it at the till to take payment (or put it on the customer's account).
  */
-import { P, cents, d, isDecimalString, type Customer, type Product, type Quote, type QuoteSummary, type Variant } from '@chimppos/core';
+import { P, cents, d, isDecimalString, lineVat, localCustomers, searchCatalog, taxFor, uuid, type Catalog, type Customer, type OutboxOp, type Product, type Quote, type QuoteItem, type QuoteSummary, type Variant } from '@chimppos/core';
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { errorMessage } from '../lib/errors';
 import { fmtDate, useLocations, useMoney, useShopBasics, useUnits } from '../lib/hooks';
 import { useCustomer } from '../lib/lookup';
-import { useApi, useAuth } from '../lib/session';
+import { useApi, useAuth, useOffline } from '../lib/session';
+import { useTaxMode } from '../lib/tax';
 import { useShopLogo } from '../layout/Brand';
 import { A4Preview, QuoteDocument } from '../ui/A4';
 import { Alert, Badge, Button, ConfirmDialog, DataTable, EmptyState, ErrorBox, Modal, PageHeader, Pager, SearchInput, SelectField, Spinner, Tabs, TextAreaField, TextField } from '../ui';
@@ -38,6 +39,12 @@ export function QuotesPage() {
   const [page, setPage] = useState(0);
   const [pageSize, setPageSize] = useState(25);
   const [open, setOpen] = useState<number | 'new' | null>(null);
+  const off = useOffline();
+  const offline = off.capable && !off.online;
+  const mine = off.outbox.filter((o) => o.op_type === 'quote.create');
+  const [printing, setPrinting] = useState<OutboxOp | null>(null);
+  const shop = useShopBasics();
+  const logo = useShopLogo();
   const q = useQuery({
     queryKey: ['quotes', { filter, search, page, pageSize }],
     placeholderData: keepPreviousData,
@@ -47,7 +54,24 @@ export function QuotesPage() {
     <>
       <PageHeader title="Quotes" subtitle="Prices for a customer, valid until a date. Print them or save as PDF; turn one into a sale when the customer accepts."
         actions={can(P.salesCreate) && <Button variant="primary" onClick={() => setOpen('new')}>New quote</Button>} />
-      <div className="card">
+      {mine.length > 0 && (
+        <div className="card" style={{ marginBottom: 16 }}>
+          <div className="card-pad stack">
+            <strong>Made on this computer{offline ? ' while offline' : ''}</strong>
+            <DataTable caption="Quotes made on this computer" rows={mine} rowKey={(o) => o.client_op_id} onRowClick={setPrinting}
+              columns={[
+                { key: 'n', header: 'Quote', render: (o) => <strong>{localQuoteNumber(o)}</strong> },
+                { key: 'c', header: 'Customer', render: (o) => o.customer_name ?? <span className="muted">—</span> },
+                { key: 'd', header: 'Made', render: (o) => fmtDate(o.client_created_at ?? '') },
+                { key: 't', header: 'Total', align: 'right', render: (o) => money(o.total) },
+                { key: 's', header: 'Status', render: (o) => (o.status === 'done' ? <Badge tone="success">Sent</Badge> : o.status === 'rejected' ? <Badge tone="danger">Refused: {o.error?.message}</Badge> : <Badge tone="warn">Waiting to be sent</Badge>) },
+                { key: 'p', header: '', render: (o) => <Button small onClick={(e) => { e.stopPropagation(); setPrinting(o); }}>Print / PDF</Button> },
+              ]} />
+          </div>
+        </div>
+      )}
+      {offline && <Alert tone="info">Offline: the quotes list needs the connection. New quotes can still be made and printed: they are saved on this computer and get their number when the connection is back.</Alert>}
+      <div className="card" hidden={offline}>
         <div className="card-pad stack">
           <div className="spread wrap" style={{ gap: 12 }}>
             <Tabs<Filter> value={filter} onChange={(f) => { setFilter(f); setPage(0); }}
@@ -69,18 +93,69 @@ export function QuotesPage() {
           {q.data && <Pager page={page} hasMore={q.data.hasMore} onPage={setPage} pageSize={pageSize} onPageSize={(n) => { setPageSize(n); setPage(0); }} busy={q.isFetching} />}
         </div>
       </div>
-      {open === 'new' && <QuoteEditor onClose={() => setOpen(null)} onSaved={(x) => setOpen(x.id)} />}
+      {open === 'new' && <QuoteEditor onClose={() => setOpen(null)} onSaved={(x) => setOpen(x.id)} onSavedHere={(o) => { setOpen(null); setPrinting(o); }} />}
+      {printing && <A4Preview title={`Quote ${localQuoteNumber(printing)}`} onClose={() => setPrinting(null)}
+        doc={<QuoteDocument quote={localQuote(printing)} customer={localCustomerOf(off.engine.getCatalog(), printing)} lh={{ shop, logo }} money={money} number={localQuoteNumber(printing)} />} />}
       {typeof open === 'number' && <QuoteView id={open} onClose={() => setOpen(null)} />}
     </>
   );
 }
 
-interface Line { key: string; variantId: number; name: string; sku: string | null; unit: string; allowsDecimal: boolean; listPrice: string; qty: string; price: string; discount: string }
+interface Line { key: string; variantId: number; name: string; productName?: string; variantName?: string; taxRateId?: number | null; sku: string | null; unit: string; allowsDecimal: boolean; listPrice: string; qty: string; price: string; discount: string }
 let seq = 0;
 const lineAmount = (l: Line) => (isDecimalString(l.qty, 4) && isDecimalString(l.price, 4) ? cents(d(l.qty).times(d(l.price))).minus(isDecimalString(l.discount || '0', 2) ? cents(d(l.discount || 0)) : 0) : d(0));
 
-function QuoteEditor({ quote, onClose, onSaved }: { quote?: Quote; onClose: () => void; onSaved: (q: Quote) => void }) {
+/** What a quote made on this computer needs for printing before the server has it. */
+interface LocalQuoteMeta {
+  valid_until: string; notes: string | null; tax_inclusive: boolean; vat: boolean;
+  lines: { name: string; variant_name: string; sku: string | null; unit: string; tax: { code: string; percent: string; exempt: boolean } | null }[];
+}
+
+const localCustomerOf = (c: Catalog, o: OutboxOp) => {
+  const id = (o.payload as { customer_id?: number | null }).customer_id;
+  return id ? localCustomers(c).find((x) => x.id === id) ?? null : null;
+};
+
+export function localQuoteNumber(o: OutboxOp): string {
+  const n = (o.result as { quote_number?: number } | null)?.quote_number;
+  return n ? quoteNo(n) : `Draft ${o.local_number}`;
+}
+
+/** A quote made on this computer, shaped like the server's (VAT worked out the same way), for the A4 page. */
+export function localQuote(o: OutboxOp): Quote {
+  const p = o.payload as { location_id: number; customer_id: number | null; customer_name: string | null; valid_until: string; notes: string | null; items: { variant_id: number; quantity: string; unit_price: string; discount_amount: string | null }[] };
+  const m = (o.meta ?? {}) as unknown as LocalQuoteMeta;
+  let subtotal = d(0), discounts = d(0), taxes = d(0), total = d(0);
+  const items: QuoteItem[] = p.items.map((i, n) => {
+    const line = m.lines?.[n];
+    const sub = cents(d(i.quantity).times(d(i.unit_price)));
+    const disc = cents(d(i.discount_amount ?? 0));
+    const t = m.vat && line?.tax ? { code: line.tax.code, percent: d(line.tax.percent), exempt: line.tax.exempt } : null;
+    const r = lineVat(sub.minus(disc), t, m.tax_inclusive);
+    subtotal = subtotal.plus(sub); discounts = discounts.plus(disc); taxes = taxes.plus(r.tax); total = total.plus(r.total);
+    return {
+      id: n + 1, line_no: n + 1, variant_id: i.variant_id, product_name: line?.name ?? 'Item', variant_name: line?.variant_name ?? '', sku: line?.sku ?? null,
+      unit_code: line?.unit ?? 'each', quantity: i.quantity, unit_price: i.unit_price, discount_amount: disc.toFixed(), tax_rate: t ? t.percent.toFixed() : '0',
+      tax_code: t?.code ?? null, tax_exempt: !!t?.exempt, tax_amount: r.tax.toFixed(), line_subtotal: sub.toFixed(), line_total: r.total.toFixed(), current_price: null,
+    };
+  });
+  const number = (o.result as { quote_number?: number } | null)?.quote_number ?? 0;
+  return {
+    id: (o.result as { quote_id?: number } | null)?.quote_id ?? 0, quote_number: number, location_id: p.location_id, location_name: '', customer_id: p.customer_id,
+    customer_name: o.customer_name ?? p.customer_name, status: 'open', expired: false, valid_until: p.valid_until, currency_code: o.currency, total_amount: total.toFixed(),
+    sale_id: null, sale_number: null, sale_status: null, created_at: o.client_created_at ?? new Date().toISOString(), notes: p.notes, subtotal: subtotal.toFixed(),
+    discount_total: discounts.toFixed(), tax_total: taxes.toFixed(), tax_inclusive: m.tax_inclusive, accepted_at: null, cancelled_at: null, created_by: o.user_id,
+    created_by_name: o.user_name, updated_at: o.client_created_at ?? '', version: 0, items,
+  };
+}
+
+function QuoteEditor({ quote, onClose, onSaved, onSavedHere }: { quote?: Quote; onClose: () => void; onSaved: (q: Quote) => void; onSavedHere?: (o: OutboxOp) => void }) {
   const api = useApi();
+  const off = useOffline();
+  const offline = off.capable && !off.online && !quote;
+  const copy = off.engine.getCatalog();
+  const { user } = useAuth();
+  const taxMode = useTaxMode();
   const money = useMoney();
   const toast = useToast();
   const qc = useQueryClient();
@@ -91,7 +166,8 @@ function QuoteEditor({ quote, onClose, onSaved }: { quote?: Quote; onClose: () =
   const [typedName, setTypedName] = useState(quote && !quote.customer_id ? quote.customer_name ?? '' : '');
   const [picking, setPicking] = useState(false);
   const [dropped, setDropped] = useState(false);
-  const active = (locations.data ?? []).filter((l) => l.is_active);
+  const unitList = units.data ?? (offline ? copy.units : []);
+  const active = (locations.data ?? (offline ? Object.values(copy.locations) : [])).filter((l) => l.is_active);
   const [locationId, setLocationId] = useState<number | null>(quote?.location_id ?? null);
   const loc = locationId ?? (active.find((l) => l.is_default) ?? active[0])?.id ?? null;
   const [validUntil, setValidUntil] = useState(quote?.valid_until ?? inDays(14));
@@ -105,17 +181,17 @@ function QuoteEditor({ quote, onClose, onSaved }: { quote?: Quote; onClose: () =
   const [error, setError] = useState<string | null>(null);
   const products = useQuery({
     queryKey: ['quote-products', search],
-    enabled: search.trim().length > 0,
+    enabled: search.trim().length > 0 && !offline,
     queryFn: ({ signal }) => api.products.page({ search: search.trim(), pageSize: 20, signal }),
   });
   const chosen = customer ?? (quote?.customer_id && !dropped ? existingCustomer.data ?? null : null);
   const add = (p: Product, v: Variant) => {
-    const unit = units.data?.find((u) => u.id === v.unit_id);
+    const unit = unitList.find((u) => u.id === v.unit_id);
     setLines((ls) => {
       const i = ls.findIndex((l) => l.variantId === v.id);
       if (i >= 0) return ls.map((l, n) => (n === i ? { ...l, qty: d(l.qty || 0).plus(1).toFixed() } : l));
       return [...ls, {
-        key: `l${seq++}`, variantId: v.id, name: `${p.name}${v.name && !/^(default|each)$/i.test(v.name) ? ` (${v.name})` : ''}`, sku: v.sku ?? null,
+        key: `l${seq++}`, variantId: v.id, name: `${p.name}${v.name && !/^(default|each)$/i.test(v.name) ? ` (${v.name})` : ''}`, productName: p.name, variantName: v.name, taxRateId: v.tax_rate_id ?? null, sku: v.sku ?? null,
         unit: unit?.code ?? 'each', allowsDecimal: unit?.allows_decimal ?? true, listPrice: d(v.selling_price).toFixed(), qty: '1', price: d(v.selling_price).toFixed(), discount: '',
       }];
     });
@@ -124,6 +200,32 @@ function QuoteEditor({ quote, onClose, onSaved }: { quote?: Quote; onClose: () =
   const set = (key: string, patch: Partial<Line>) => setLines((ls) => ls.map((l) => (l.key === key ? { ...l, ...patch } : l)));
   const total = lines.reduce((a, l) => a.plus(lineAmount(l)), d(0));
 
+  const saveHere = useMutation({
+    mutationFn: async () => {
+      if (!user) throw new Error('Not signed in.');
+      const body = {
+        location_id: loc!, customer_id: chosen?.id ?? null, customer_name: chosen ? null : typedName.trim() || null, valid_until: validUntil, notes: notes.trim() || null,
+        items: lines.map((l) => ({ variant_id: l.variantId, quantity: d(l.qty).toFixed(), unit_price: d(l.price).toFixed(), discount_amount: l.discount ? d(l.discount).toFixed() : null })),
+      };
+      const meta: LocalQuoteMeta = {
+        valid_until: validUntil, notes: body.notes, tax_inclusive: taxMode.inclusive, vat: taxMode.vatRegistered,
+        lines: lines.map((l) => {
+          const t = taxFor(copy.taxRates, l.taxRateId ?? null);
+          return { name: l.productName ?? l.name, variant_name: l.variantName ?? '', sku: l.sku, unit: l.unit, tax: t ? { code: t.code, percent: t.percent.toFixed(), exempt: t.exempt } : null };
+        }),
+      };
+      const op: OutboxOp = {
+        client_op_id: uuid(), op_type: 'quote.create', client_created_at: new Date().toISOString(), payload: body,
+        user_id: user.user_id, user_name: user.name, local_number: await off.engine.nextNumber(), total: '0', currency: copy.currency,
+        customer_name: chosen?.name ?? (typedName.trim() || null), meta: meta as unknown as Record<string, unknown>, status: 'pending', attempts: 0,
+      };
+      op.total = d(localQuote(op).total_amount).toFixed(2);
+      await off.engine.record(op);
+      return op;
+    },
+    onSuccess: (op) => { toast.success('Quote saved on this computer: it gets its number when the connection is back'); onSavedHere?.(op); },
+    onError: (e) => setError(errorMessage(e)),
+  });
   const save = useMutation({
     mutationFn: () => {
       const body = {
@@ -150,15 +252,17 @@ function QuoteEditor({ quote, onClose, onSaved }: { quote?: Quote; onClose: () =
       if (!isDecimalString(l.price, 4)) return setError(`Check the price of ${l.name}.`);
       if (l.discount && (!isDecimalString(l.discount, 2) || d(l.discount).gt(cents(d(l.qty).times(d(l.price)))))) return setError(`The discount on ${l.name} is more than the line.`);
     }
-    save.mutate();
+    if (offline) saveHere.mutate();
+    else save.mutate();
   }
 
   if (picking) return <CustomerPicker onPick={(c) => { setCustomer(c); setTypedName(''); setPicking(false); }} onClose={() => setPicking(false)} />;
   return (
     <Modal title={quote ? `Edit ${quoteNo(quote.quote_number)}` : 'New quote'} onClose={onClose} wide
-      footer={<><Button onClick={onClose}>Cancel</Button><Button variant="primary" loading={save.isPending} onClick={submit}>{quote ? 'Save quote' : 'Create quote'}</Button></>}>
+      footer={<><Button onClick={onClose}>Cancel</Button><Button variant="primary" loading={save.isPending || saveHere.isPending} onClick={submit}>{quote ? 'Save quote' : offline ? 'Save quote offline' : 'Create quote'}</Button></>}>
       <div className="stack" aria-label="Quote">
         {error && <Alert>{error}</Alert>}
+        {offline && <Alert tone="info">Offline: products and customers come from this computer’s copy. The quote is saved here, can be printed straight away, and gets its number when the connection is back.</Alert>}
         <div className="form-grid">
           <div className="field full">
             <span className="label">Customer</span>
@@ -181,8 +285,8 @@ function QuoteEditor({ quote, onClose, onSaved }: { quote?: Quote; onClose: () =
           <SearchInput value={search} onChange={setSearch} label="Add items" placeholder="Search products by name, SKU or barcode" delay={250} />
           {search.trim() && (
             <div className="quote-pick" aria-label="Matching products">
-              {products.isPending ? <Spinner /> : (
-                <DataTable caption="Matching products" rows={(products.data?.items ?? []).filter((p) => p.is_active).flatMap((p) => p.variants.filter((v) => v.is_active).map((v) => ({ p, v })))}
+              {!offline && products.isPending ? <Spinner /> : (
+                <DataTable caption="Matching products" rows={offline ? searchCatalog(off.engine.products(), search, 20) : (products.data?.items ?? []).filter((p) => p.is_active).flatMap((p) => p.variants.filter((v) => v.is_active).map((v) => ({ p, v })))}
                   rowKey={(r) => r.v.id} onRowClick={(r) => add(r.p, r.v)} empty={<EmptyState title="No matching products" />}
                   columns={[
                     { key: 'n', header: 'Product', render: (r) => <span>{r.p.name}{r.v.name && !/^(default|each)$/i.test(r.v.name) ? <span className="muted"> · {r.v.name}</span> : null}</span> },

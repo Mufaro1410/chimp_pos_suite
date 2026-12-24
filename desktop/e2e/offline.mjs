@@ -15,6 +15,11 @@ await api('/inventory/adjustments', { method: 'POST', token, body: { location_id
 const register = await api('/cash-registers', { method: 'POST', token, body: { location_id: loc, code: 'R1', name: 'Front counter' } });
 let shift = await api(`/cash-registers/${register.id}/sessions`, { method: 'POST', token, body: { opening_float: '20' } });
 await api('/customers', { method: 'POST', token, body: { name: 'Tendai Moyo', phone: '0772000111' } });
+// a customer with an account, and ZiG with a rate: both copied to this computer for offline use
+let moyo = await api('/customers', { method: 'POST', token, body: { name: 'Moyo Builders', phone: '0772999888', tax_number: '2000999888' } });
+moyo = await api(`/customers/${moyo.id}/credit-policy`, { method: 'PATCH', token, body: { expected_version: moyo.version, credit_enabled: true, credit_limit: '500', payment_terms_days: 14 } });
+await api('/currencies', { method: 'POST', token, body: { currency_code: 'ZWG' } });
+await api('/currencies/ZWG/rates', { method: 'POST', token, body: { rate: '26.50' } });
 
 const list = (r) => (Array.isArray(r) ? r : r.items ?? []);
 const completed = async () => list(await api('/sales?status=completed&limit=200', { token }));
@@ -42,7 +47,7 @@ await step('the till knows its shift is open', async () => {
 await step('Settings → Working offline: a copy of the products is kept on this computer', async () => {
   await nav('Settings');
   await page.getByTestId('offline-connection').getByText('Connected').waitFor(T);
-  await page.getByTestId('offline-copy').getByText(/1 product, updated/).waitFor({ timeout: 20000 });
+  await page.getByTestId('offline-copy').getByText(/1 product, 2 customers, updated/).waitFor({ timeout: 20000 });
   await page.getByTestId('offline-waiting').getByText('Nothing waiting to be sent').waitFor(T);
 });
 
@@ -54,8 +59,6 @@ await step('the connection drops: the till says so and keeps going', async () =>
   await page.getByTestId('offline-banner').waitFor({ timeout: 25000 });
   await page.getByTestId('pos-offline').waitFor(T);
   await page.getByText('Front counter: open').waitFor(T);
-  if (!(await page.getByRole('button', { name: 'Customer' }).isDisabled())) throw new Error('customers are offered offline');
-  if (!(await page.getByRole('button', { name: 'Parked sales' }).isDisabled())) throw new Error('parked sales are offered offline');
 });
 await step('a cash sale from the copy: change, an offline receipt, the receipt printed', async () => {
   await page.getByRole('button', { name: 'Add Mazoe Orange 2L' }).click();
@@ -167,6 +170,144 @@ await step('"Save on this computer instead" keeps the sale; it is recorded once'
     await new Promise((r) => setTimeout(r, 300));
     if (i === 19) throw new Error(`${drafts.length} draft(s) left behind`);
   }
+});
+
+section('More work offline: customers, ZiG, parking, cash, expenses, quotes, looking things up');
+await step('offline again (with the shift open on this computer)', async () => {
+  await page.reload();
+  await nav('Sell');
+  await page.getByText('Front counter: open').waitFor({ timeout: 15000 });
+  await page.waitForTimeout(500);
+  await offline();
+  await page.reload();
+  await page.getByTestId('offline-banner').waitFor({ timeout: 25000 });
+  await nav('Sell');
+  await page.getByTestId('pos-offline').waitFor(T);
+});
+await step('a sale to Moyo Builders, part by card and the rest on their account', async () => {
+  await page.getByRole('button', { name: 'Customer' }).click();
+  const pick = page.getByRole('dialog', { name: 'Choose customer' });
+  await pick.getByText('Offline: from this computer’s copy of the customer list').waitFor(T);
+  await pick.getByLabel('Find a customer').fill('moyo');
+  await pick.getByRole('cell', { name: 'Moyo Builders' }).click();
+  await page.getByRole('button', { name: 'Add Mazoe Orange 2L' }).click();
+  await page.getByRole('button', { name: /^Charge/ }).click();
+  await page.getByRole('group', { name: 'Payment method' }).getByRole('button', { name: 'Card' }).click();
+  await page.getByLabel('Amount').fill('1.50');
+  await page.getByText('To customer account').waitFor(T);
+  await page.getByText(/credit limit is checked then/).waitFor(T);
+  await page.getByRole('button', { name: 'Complete sale offline' }).click();
+  const r = page.getByRole('dialog').getByTestId('receipt');
+  await r.getByText('Customer: Moyo Builders').waitFor(T);
+  await r.getByText('To customer account').waitFor(T);
+  await shot('O3-offline-account');
+  await page.getByRole('button', { name: 'New sale' }).click();
+});
+await step('a sale in ZiG at the rate this computer last saw (26.50)', async () => {
+  await page.getByRole('group', { name: 'Sale currency' }).getByRole('button', { name: 'ZWG' }).click();
+  await page.getByRole('button', { name: 'Add Mazoe Orange 2L' }).getByText('ZWG 119.25').waitFor(T);
+  await page.getByRole('button', { name: 'Add Mazoe Orange 2L' }).click();
+  await page.getByRole('button', { name: /^Charge ZWG 119\.25/ }).click();
+  await page.getByRole('group', { name: 'Payment method' }).getByRole('button', { name: 'Card' }).click();
+  await page.getByRole('button', { name: 'Complete sale offline' }).click();
+  await page.getByRole('dialog').getByTestId('receipt').getByText(/ZWG\s?119\.25/).first().waitFor(T);
+  await page.getByRole('button', { name: 'New sale' }).click();
+});
+await step('parking a sale on this computer and taking it up again', async () => {
+  await page.getByRole('button', { name: 'Add Mazoe Orange 2L' }).click();
+  await page.getByRole('button', { name: 'Add Mazoe Orange 2L' }).click();
+  await page.getByRole('button', { name: 'Park sale' }).click();
+  await page.getByText('Sale parked on this computer').waitFor(T);
+  await page.getByRole('button', { name: 'Parked sales (1 here)' }).click();
+  const dlg = page.getByRole('dialog', { name: 'Parked sales' });
+  await dlg.getByRole('cell', { name: '1 item', exact: true }).click();
+  await page.getByTestId('cart-line').getByText('Mazoe Orange').waitFor(T);
+  await page.getByRole('button', { name: /^Charge US\$9\.00/ }).waitFor(T);
+  await page.getByRole('button', { name: 'Parked sales', exact: true }).waitFor(T);
+  // parked again, then thrown away
+  await page.getByRole('button', { name: 'Park sale' }).click();
+  await page.getByRole('button', { name: 'Parked sales (1 here)' }).click();
+  await page.getByRole('button', { name: 'Throw away 1 item' }).click();
+  await page.getByRole('dialog', { name: 'Parked sales' }).getByText('Nothing parked on this computer').waitFor(T);
+  await page.keyboard.press('Escape');
+});
+await step('cash out of the till, offline', async () => {
+  await page.getByRole('button', { name: 'Cash in / out' }).click();
+  const dlg = page.getByRole('dialog', { name: 'Cash in / out: Front counter' });
+  await dlg.getByRole('button', { name: 'Cash out' }).click();
+  await dlg.getByLabel('Amount (USD)').fill('5');
+  await dlg.getByLabel('What for').fill('banked at lunchtime');
+  await dlg.getByRole('button', { name: 'Save offline' }).click();
+  await page.getByText(/Cash out saved on this computer/).waitFor(T);
+});
+await step('an expense paid from the till, offline', async () => {
+  await nav('Expenses');
+  await page.getByText(/Offline: the list below needs the connection/).waitFor(T);
+  await page.getByRole('button', { name: 'Record expense' }).click();
+  const dlg = page.getByRole('dialog', { name: 'Record expense' });
+  await dlg.getByLabel('Category').fill('Transport');
+  await dlg.getByLabel('Amount').fill('2.50');
+  await dlg.getByLabel('Description').fill('Fuel for deliveries');
+  if ((await dlg.getByLabel('Paid by').inputValue()) !== 'cash') throw new Error('the expense does not default to the till');
+  await dlg.getByRole('button', { name: 'Save offline' }).click();
+  await page.getByRole('table', { name: 'Expenses waiting to be sent' }).getByRole('row', { name: /Transport .*Fuel for deliveries .*Waiting .*2\.50/ }).waitFor(T);
+});
+await step('a quote made offline, printed straight away with a draft number', async () => {
+  await nav('Quotes');
+  await page.getByText(/Offline: the quotes list needs the connection/).waitFor(T);
+  await page.getByRole('button', { name: 'New quote' }).click();
+  const dlg = page.getByRole('dialog', { name: 'New quote' });
+  await dlg.getByRole('button', { name: 'Choose customer' }).click();
+  await page.getByRole('dialog', { name: 'Choose customer' }).getByRole('cell', { name: 'Moyo Builders' }).click();
+  await dlg.getByLabel('Add items').fill('mazoe');
+  await dlg.getByRole('cell', { name: /Mazoe Orange/ }).click();
+  await dlg.getByLabel('Quantity of Mazoe Orange (2L)').fill('3');
+  await dlg.getByRole('button', { name: 'Save quote offline' }).click();
+  const doc = page.getByTestId('quote-document');
+  await doc.getByText('QUOTATION', { exact: true }).waitFor(T);
+  await doc.getByText(/^Draft [A-Z0-9]{3}-\d{4}$/).waitFor(T);
+  await doc.getByText('Moyo Builders', { exact: true }).waitFor(T);
+  await doc.getByText('TIN / VAT 2000999888').waitFor(T);
+  await doc.getByRole('row', { name: /^Total US\$13\.50$/ }).waitFor(T);
+  await shot('O4-offline-quote');
+  await page.getByTestId('print-a4').click();
+  await page.locator('.modal-foot').getByRole('button', { name: 'Close' }).click();
+  await page.getByRole('table', { name: 'Quotes made on this computer' }).getByRole('row', { name: /Moyo Builders .*13\.50 .*Waiting to be sent/ }).waitFor(T);
+});
+await step('looking up products, stock and today’s sales from the copy', async () => {
+  await nav('Products');
+  await page.getByText(/Offline: products and prices from this computer’s copy/).waitFor(T);
+  await page.getByRole('table', { name: 'Products (offline copy)' }).getByRole('row', { name: /Mazoe Orange .*MZO-.*US\$4\.50/ }).waitFor(T);
+  await nav('Stock & movements');
+  await page.getByRole('table', { name: 'Stock (offline copy)' }).getByRole('row', { name: /Mazoe Orange/ }).waitFor(T);
+  await shot('O5-offline-stock');
+  await nav('Sales history');
+  const here = page.getByRole('table', { name: 'Made on this computer' });
+  await here.getByRole('row', { name: /Moyo Builders .*Card .*Waiting/ }).waitFor(T);
+  await page.getByRole('table', { name: 'Today’s sales (as last seen online)' }).getByRole('row').nth(1).waitFor(T);
+  await shot('O6-offline-sales');
+});
+await step('back online: everything is sent and lands where it belongs', async () => {
+  const acctBefore = await api(`/customers/${moyo.id}/account`, { token });
+  await online();
+  await nav('Settings');
+  await page.getByRole('button', { name: /Try now|Send and update now/ }).click();
+  await page.getByTestId('offline-waiting').getByText('Nothing waiting to be sent').waitFor({ timeout: 25000 });
+  const acct = await api(`/customers/${moyo.id}/account`, { token });
+  if (Number(acct.balance) - Number(acctBefore.balance) !== 3) throw new Error(`Moyo's balance went ${acctBefore.balance} → ${acct.balance}, expected +3.00`);
+  const sales = await completed();
+  const zig = sales.find((x) => x.currency_code === 'ZWG');
+  if (!zig || Number(zig.exchange_rate) !== 26.5 || Number(zig.total_amount) !== 119.25) throw new Error(`the ZiG sale: ${JSON.stringify(zig)?.slice(0, 200)}`);
+  const moves = JSON.stringify(await api(`/cash-sessions/${shift.id}/movements`, { token }));
+  if (!moves.includes('banked at lunchtime')) throw new Error(`the cash out is not in the shift: ${moves.slice(0, 300)}`);
+  const exps = JSON.stringify(await api('/expenses?limit=20', { token }));
+  if (!exps.includes('Fuel for deliveries')) throw new Error('the expense was not recorded');
+  const quotes = (await api('/quotes', { token })).items;
+  const q = quotes.find((x) => x.customer_id === moyo.id);
+  if (!q || Number(q.total_amount) !== 13.5) throw new Error(`the quote: ${JSON.stringify(q)}`);
+  await nav('Quotes');
+  await page.getByRole('table', { name: 'Quotes made on this computer' }).getByRole('row', { name: new RegExp(`Q-${String(q.quote_number).padStart(4, '0')} .*Moyo Builders .*Sent`) }).waitFor(T);
+  await page.getByRole('table', { name: 'Quotes', exact: true }).getByRole('row', { name: /Moyo Builders .*Open/ }).waitFor(T);
 });
 
 section('Signing out');

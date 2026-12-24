@@ -13,10 +13,16 @@ import { InvoiceButton } from './Invoice';
 import { useSaleInvoice } from '../lib/fiscal';
 import { useMoneyIn } from '../lib/currency';
 import { useToast } from '../ui/toast';
+import { OfflineSales, useIsOffline } from './OfflineViews';
 
 type Filter = 'completed' | 'draft' | 'cancelled' | 'all';
 
+/** Online: the full page. Offline (desktop app): a read-only look-up from this computer's copy. */
 export function SalesPage() {
+  return useIsOffline() ? <OfflineSales /> : <SalesPageOnline />;
+}
+
+function SalesPageOnline() {
   const api = useApi();
   const money = useMoney();
   const moneyIn = useMoneyIn();

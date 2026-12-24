@@ -981,7 +981,7 @@ export interface SyncPullPage<T = Record<string, unknown>> {
   server_time: string;
 }
 
-export type SyncOpType = 'sale.checkout' | 'expense.create' | 'stock.adjust' | 'customer.payment' | 'cash.movement';
+export type SyncOpType = 'sale.checkout' | 'expense.create' | 'stock.adjust' | 'customer.payment' | 'cash.movement' | 'quote.create';
 
 export interface SyncPushOperation {
   client_op_id: string;
