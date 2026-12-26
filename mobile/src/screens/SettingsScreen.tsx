@@ -1,4 +1,5 @@
 import { P, errorMessage, formatDateTime } from '@chimppos/core';
+import { useEffect, useState } from 'react';
 import { ScrollView, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { OpenShift } from '../components/OpenShift';
@@ -6,6 +7,7 @@ import { AlertsCard } from '../notifications/AlertsCard';
 import { beforeSignOut } from '../notifications/alerts';
 import { PrinterCard } from '../printer/PrinterCard';
 import { useTill } from '../lib/till';
+import { localStore } from '../storage/localStore';
 import { useApi, useAuth, useClient, useConfig, useCurrencies, useMoneyIn, useOffline } from '../session';
 import { Banner, Button, Card, Header, s } from '../ui';
 
@@ -111,6 +113,10 @@ function OfflineCard() {
   const waiting = off.outbox.filter((o) => o.status === 'pending');
   const rejected = off.outbox.filter((o) => o.status === 'rejected');
   const products = Object.keys(cat.variants).length;
+  const [kept, setKept] = useState<string | null>(null);
+  useEffect(() => {
+    void localStore.describe().then(setKept);
+  }, []);
   return (
     <Card>
       <Text style={s.h2}>Working offline</Text>
@@ -128,6 +134,7 @@ function OfflineCard() {
           <Text style={s.text}>{money(o.total, o.currency)}</Text>
         </View>
       ))}
+      {kept && <Text style={s.muted} testID="offline-kept" selectable>Kept in: {kept}</Text>}
       <Button title={off.online ? 'Send and update now' : 'Try to connect now'} loading={off.syncing} onPress={() => void off.engine.tick(true)} />
       {rejected.length > 0 && (
         <View style={{ gap: 6, marginTop: 6 }} testID="offline-rejected">

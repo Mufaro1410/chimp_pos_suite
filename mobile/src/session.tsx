@@ -3,7 +3,8 @@ import { AppState } from 'react-native';
 import { ApiError, NetworkError, TIMING, createClient, formatMoney, type Api, type AuthState, type ChimpClient, type Numeric, OfflineEngine, type OfflineState } from '@chimppos/core';
 import { createContext, useContext, useEffect, useMemo, useRef, useSyncExternalStore, type ReactNode } from 'react';
 import type { AppConfig } from './config';
-import { secretStore, settings } from './platform';
+import { secretStore } from './platform';
+import { localStore } from './storage/localStore';
 
 interface Ctx {
   client: ChimpClient;
@@ -46,7 +47,7 @@ export function ClientProvider({ config, setConfig, children }: { config: AppCon
     [config.baseUrl, config.companyId, config.deviceLabel],
   );
   const offline = useMemo(
-    () => new OfflineEngine(client.api, client.auth, config.baseUrl, config.companyId, config.deviceLabel, settings),
+    () => new OfflineEngine(client.api, client.auth, config.baseUrl, config.companyId, config.deviceLabel, localStore),
     [client, config.baseUrl, config.companyId, config.deviceLabel],
   );
   const queryClient = useMemo(() => {
