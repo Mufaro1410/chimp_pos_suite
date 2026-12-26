@@ -5,10 +5,14 @@
 //!  * (via tauri-plugin-http) talking to the shop's server without CORS / mixed-content restrictions,
 //!    which matters when the server is a plain-http address on the local network, and
 //!  * printing straight to thermal receipt printers (see `printer`), and
-//!  * saving files the app makes into Downloads (see `files`; the webview ignores download links).
+//!  * saving files the app makes into Downloads (see `files`; the webview ignores download links), and
+//!  * the app's own SQLite file for the offline copy and the work waiting to be sent (see `store`).
 use keyring::Entry;
 
 pub mod files;
+pub mod store;
+
+use tauri::Manager;
 pub mod printer;
 
 /// Namespace for our entries in the OS keychain.
@@ -74,7 +78,27 @@ async fn printer_list() -> Result<Vec<String>, String> {
 pub fn run() {
     tauri::Builder::default()
         .plugin(tauri_plugin_http::init())
-        .invoke_handler(tauri::generate_handler![secret_get, secret_set, secret_delete, printer_send, printer_list, files::save_download])
+        .setup(|app| {
+            // a failure to open is kept, not fatal: the UI falls back to browser storage and says why
+            let opened = store::open_for(app.handle());
+            if let Err(e) = &opened {
+                eprintln!("ChimpPOS local database: {e}");
+            }
+            app.manage::<store::StoreState>(opened);
+            Ok(())
+        })
+        .invoke_handler(tauri::generate_handler![
+            secret_get,
+            secret_set,
+            secret_delete,
+            printer_send,
+            printer_list,
+            files::save_download,
+            store::kv_get,
+            store::kv_set,
+            store::kv_delete,
+            store::kv_location
+        ])
         .run(tauri::generate_context!())
         .expect("error while running ChimpPOS");
 }

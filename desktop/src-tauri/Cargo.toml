@@ -1,6 +1,6 @@
 [package]
 name = "chimppos-desktop"
-version = "0.24.0"
+version = "0.24.1"
 description = "ChimpPOS desktop app"
 edition = "2021"
 rust-version = "1.77"
@@ -19,6 +19,8 @@ serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 # OS keychain: Windows Credential Manager, macOS Keychain, Linux Secret Service (GNOME Keyring / KWallet).
 keyring = { version = "3", features = ["apple-native", "windows-native", "sync-secret-service", "crypto-rust"] }
+# The offline copy and outbox live in an SQLite file (bundled: no system library needed on Windows or Linux).
+rusqlite = { version = "0.40.2", features = ["bundled"] }
 
 # Raw printing through the Windows spooler.
 [target.'cfg(windows)'.dependencies]

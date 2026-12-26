@@ -1,8 +1,8 @@
 import { MutationCache, QueryCache, QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { TIMING, ApiError, NetworkError, OfflineEngine, createClient, type Api, type AuthState, type ChimpClient, type KeyValueStore, type OfflineState } from '@chimppos/core';
+import { TIMING, ApiError, NetworkError, OfflineEngine, createClient, type Api, type AuthState, type ChimpClient, type OfflineState } from '@chimppos/core';
 import { createContext, useContext, useEffect, useMemo, useRef, useSyncExternalStore, type ReactNode } from 'react';
 import type { AppConfig } from './config';
-import { isWebApp, platformFetch, platformSecretStore } from './platform';
+import { isWebApp, platformFetch, platformLocalStore, platformSecretStore, type LocalStore } from './platform';
 
 interface Ctx {
   client: ChimpClient;
@@ -17,19 +17,8 @@ const ClientContext = createContext<Ctx | null>(null);
  */
 export const sellsOffline = () => !isWebApp();
 
-/** The offline copy and outbox live in this computer's local storage. */
-const localStore: KeyValueStore = {
-  get: async (k) => {
-    try {
-      return localStorage.getItem(k);
-    } catch {
-      return null;
-    }
-  },
-  set: async (k, v) => {
-    localStorage.setItem(k, v);
-  },
-};
+/** The offline copy and outbox: the desktop app's SQLite file (browser storage in the web harness). */
+export const localStore: LocalStore = platformLocalStore();
 
 function makeQueryClient(engine: OfflineEngine) {
   // every request tells the offline engine whether the server can be reached

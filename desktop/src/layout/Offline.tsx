@@ -5,7 +5,8 @@
  */
 import { formatDateTime, type OutboxOp } from '@chimppos/core';
 import { Link } from 'react-router-dom';
-import { useAuth, useOffline } from '../lib/session';
+import { localStore, useAuth, useOffline } from '../lib/session';
+import { useEffect, useState } from 'react';
 import { useMoneyIn } from '../lib/currency';
 import { Alert, Badge, Button, Card } from '../ui';
 
@@ -53,6 +54,12 @@ export function WorkingOfflineCard() {
   const copy = off.engine.getCatalog();
   const products = Object.keys(copy.products).length;
   const customers = Object.keys(copy.customers ?? {}).length;
+  const [kept, setKept] = useState<string | null>(null);
+  useEffect(() => {
+    let live = true;
+    void localStore.describe().then((w) => live && setKept(w));
+    return () => { live = false; };
+  }, []);
   return (
     <Card title="Working offline">
       <div className="stack">
@@ -66,6 +73,7 @@ export function WorkingOfflineCard() {
           <div><div className="muted">Connection</div><strong data-testid="offline-connection">{off.online ? 'Connected' : 'Offline'}</strong></div>
           <div><div className="muted">Copy of the products</div><strong data-testid="offline-copy">{off.catalogAt ? `${products} product${products === 1 ? '' : 's'}${customers ? `, ${customers} customer${customers === 1 ? '' : 's'}` : ''}, updated ${formatDateTime(off.catalogAt)}` : 'Not made yet'}</strong></div>
         </div>
+        {kept && <div className="muted" style={{ fontSize: 13 }} data-testid="offline-kept">Kept in: <span className="mono">{kept}</span></div>}
         {off.lastError && off.online && <Alert tone="info">Last attempt: {off.lastError}</Alert>}
         <div className="spread">
           <strong data-testid="offline-waiting">{waiting.length ? `${waiting.length} ${waiting.every((o) => o.op_type === 'sale.checkout') ? `sale${waiting.length === 1 ? '' : 's'}` : `item${waiting.length === 1 ? '' : 's'}`} waiting to be sent` : 'Nothing waiting to be sent'}</strong>
