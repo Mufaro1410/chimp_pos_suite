@@ -4,7 +4,7 @@
  * ESC/POS bytes for thermal receipt printers, so both always print the same thing.
  */
 import { d, formatQty } from './money';
-import type { FiscalCounter, FiscalDayReport, FiscalDocument, Sale } from './types';
+import type { FiscalCounter, FiscalDayReport, FiscalDocument, Layby, Sale } from './types';
 import { formatDateTime, payLabel } from './labels';
 
 export type ReceiptBlock =
@@ -252,4 +252,45 @@ export function zReport(r: FiscalDayReport): ReceiptDoc {
   if (!r.counters.length) b.push(center('No sales this day.'));
   if (r.close_hash) b.push(rule, text('Day signature hash:'), text(r.close_hash));
   return { testId: 'z-report', blocks: b };
+}
+
+/**
+ * The lay-by slip: given when the lay-by opens and with every payment (and when it is cancelled).
+ * Not a tax invoice: that comes when the goods are collected.
+ */
+export function laybySlip(l: Layby, shop: ReceiptShop, opts: { cashier?: string | null; payment?: Layby['payments'][number] | null; terms?: string | null } = {}): ReceiptDoc {
+  const money = (v: string | number) => fmt(v, l.currency_code, shop.locale);
+  const cancelled = l.status === 'cancelled';
+  const b: ReceiptBlock[] = [
+    center(shop.name, { big: true }),
+    center(cancelled ? `LAY-BY #${l.layby_number} CANCELLED` : `LAY-BY #${l.layby_number}`, { big: true, testId: 'layby-number' }),
+    center('Not a tax invoice'),
+    center(formatDateTime(opts.payment?.created_at ?? l.created_at)),
+  ];
+  if (opts.cashier) b.push(center(`Served by ${opts.cashier}`));
+  b.push(center(`Customer: ${l.customer_name}${l.customer_phone ? ` · ${l.customer_phone}` : ''}`));
+  b.push(rule);
+  for (const i of l.items) {
+    b.push(text(i.variant_name && i.variant_name !== 'Default' && i.variant_name !== 'Each' ? `${i.product_name} (${i.variant_name})` : i.product_name));
+    b.push(pair(`${formatQty(i.quantity)} × ${money(i.unit_price)}${d(i.discount_amount).gt(0) ? ` − ${money(i.discount_amount)}` : ''}`, money(i.line_total)));
+  }
+  b.push(rule);
+  b.push(pair('TOTAL', money(l.total_amount), { bold: true }));
+  if (opts.payment) {
+    const p = opts.payment;
+    b.push(pair(`${p.kind === 'refund' ? 'Refunded' : 'Paid today'} · ${payLabel(p.payment_method)}`, money(p.amount), { bold: true }));
+    if (d(p.change_given).gt(0)) b.push(pair(`Tendered ${money(p.tendered_amount)} · change`, money(p.change_given)));
+    if (p.reference) b.push(pair('Reference', p.reference));
+  }
+  if (!cancelled) {
+    b.push(pair('Paid so far', money(l.paid_amount)));
+    b.push(pair('STILL TO PAY', money(l.balance_due), { big: true }));
+    if (l.status === 'open') b.push(pair('Last day to pay', l.due_date ?? 'No time limit'));
+  }
+  b.push(rule);
+  if (l.status === 'completed') b.push(center('Paid in full: goods collected'));
+  else if (cancelled) b.push(center('Everything paid was refunded'));
+  else b.push(center('Keep this slip: bring it to pay and to collect'));
+  if (opts.terms && l.status === 'open') b.push(center(opts.terms));
+  return { testId: 'layby-slip', blocks: b };
 }

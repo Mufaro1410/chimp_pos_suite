@@ -25,6 +25,7 @@ import { UsersPage } from './pages/UsersPage';
 import { ProductsPage } from './pages/ProductsPage';
 import { SalesPage } from './pages/SalesPage';
 import { QuotesPage } from './pages/QuotesPage';
+import { LaybysPage } from './pages/LaybysPage';
 import { SetupPage } from './pages/SetupPage';
 import { Spinner } from './ui';
 import { ToastProvider } from './ui/toast';
@@ -73,6 +74,7 @@ function AuthGate({ onChangeServer }: { onChangeServer: () => void }) {
           <Route path="pos" element={<RequirePermission perm={P.salesCreate}><PosPage /></RequirePermission>} />
           <Route path="sales" element={<RequirePermission perm={P.salesView}><SalesPage /></RequirePermission>} />
           <Route path="quotes" element={<RequirePermission perm={P.salesView}><QuotesPage /></RequirePermission>} />
+          <Route path="laybys" element={<RequirePermission perm={P.salesView}><LaybysPage /></RequirePermission>} />
           <Route path="cash" element={<RequirePermission perm={P.cashView}><CashPage /></RequirePermission>} />
           <Route path="customers" element={<RequirePermission perm={P.customersView}><CustomersPage /></RequirePermission>} />
           <Route path="suppliers" element={<RequirePermission perm={P.suppliersView}><SuppliersPage /></RequirePermission>} />

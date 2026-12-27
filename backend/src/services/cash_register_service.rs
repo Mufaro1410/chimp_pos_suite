@@ -49,6 +49,10 @@ pub(crate) async fn cash_in_currency(
                 AND r.payment_method='cash' AND r.currency_code=$3::char(3)),0) AS customer_payment_reversals,
             COALESCE((SELECT SUM(r.amount) FROM supplier_payment_reversals r WHERE r.company_id=s.company_id AND r.cash_session_id=s.id
                 AND r.payment_method='cash' AND r.currency_code=$3::char(3)),0) AS supplier_payment_reversals,
+            COALESCE((SELECT SUM(lp.amount) FROM layby_payments lp WHERE lp.company_id=s.company_id AND lp.cash_session_id=s.id
+                AND lp.kind='payment' AND lp.payment_method='cash' AND lp.currency_code=$3::char(3)),0) AS layby_payments,
+            COALESCE((SELECT SUM(lp.amount) FROM layby_payments lp WHERE lp.company_id=s.company_id AND lp.cash_session_id=s.id
+                AND lp.kind='refund' AND lp.payment_method='cash' AND lp.currency_code=$3::char(3)),0) AS layby_refunds,
             COALESCE((SELECT SUM(m.amount) FILTER (WHERE m.movement_type='cash_in') FROM cash_movements m
                 WHERE m.company_id=s.company_id AND m.register_session_id=s.id AND m.currency_code=$3::char(3)),0) AS cash_in,
             COALESCE((SELECT SUM(m.amount) FILTER (WHERE m.movement_type='cash_out') FROM cash_movements m
@@ -82,11 +86,14 @@ pub(crate) async fn cash_in_currency(
         total_cash_out: g("cash_out")?,
         total_paid_out: g("paid_out")?,
         total_cash_drops: g("drops")?,
+        total_layby_payments: g("layby_payments")?,
+        total_layby_refunds: g("layby_refunds")?,
         calculated_expected_cash: Decimal::ZERO,
     };
     c.calculated_expected_cash = c.opening_float + c.total_cash_sales + c.total_customer_receipts
         - c.total_cash_refunds - c.total_supplier_payments - c.total_customer_payment_reversals
-        + c.total_supplier_payment_reversals + c.total_cash_in - c.total_cash_out - c.total_paid_out - c.total_cash_drops;
+        + c.total_supplier_payment_reversals + c.total_cash_in - c.total_cash_out - c.total_paid_out - c.total_cash_drops
+        + c.total_layby_payments - c.total_layby_refunds;
     Ok(c)
 }
 
@@ -782,6 +789,8 @@ pub async fn get_session_summary(
         total_cash_out: own.total_cash_out,
         total_paid_out: own.total_paid_out,
         total_cash_drops: own.total_cash_drops,
+        total_layby_payments: own.total_layby_payments,
+        total_layby_refunds: own.total_layby_refunds,
         calculated_expected_cash: own.calculated_expected_cash,
         currencies,
     })

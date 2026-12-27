@@ -51,6 +51,9 @@ pub struct CurrencyCash {
     pub total_cash_out: Decimal,
     pub total_paid_out: Decimal,
     pub total_cash_drops: Decimal,
+    /// lay-by payments taken in cash, and lay-by refunds paid out in cash
+    pub total_layby_payments: Decimal,
+    pub total_layby_refunds: Decimal,
     pub calculated_expected_cash: Decimal,
 }
 
@@ -141,6 +144,8 @@ pub struct CashSessionSummary {
     pub total_cash_out: Decimal,
     pub total_paid_out: Decimal,
     pub total_cash_drops: Decimal,
+    pub total_layby_payments: Decimal,
+    pub total_layby_refunds: Decimal,
 
     pub calculated_expected_cash: Decimal,
 

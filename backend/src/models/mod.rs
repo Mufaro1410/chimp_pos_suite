@@ -13,6 +13,7 @@ pub mod inventory;
 pub mod product;
 pub mod purchasing;
 pub mod quotes;
+pub mod laybys;
 pub mod reporting;
 pub mod sales;
 pub mod sales_returns;

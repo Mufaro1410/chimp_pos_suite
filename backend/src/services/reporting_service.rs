@@ -219,7 +219,7 @@ pub async fn sales_transactions(
     }
     if q.payment_method
         .as_deref()
-        .is_some_and(|m| !["cash", "card", "mobile_money", "other"].contains(&m))
+        .is_some_and(|m| !["cash", "card", "mobile_money", "other", "layby"].contains(&m))
     {
         return Err(ReportingError::Invalid("Invalid payment method"));
     }
@@ -438,24 +438,27 @@ pub async fn cash_sessions(
 
 /// Money received from customers and paid to suppliers and for expenses, by payment method and
 /// currency (reversals and voided expenses taken off): shows what went through the tills ("cash")
-/// against the back office ("cash_office"), the bank and the rest. Whole business.
+/// against the back office ("cash_office"), the bank and the rest; lay-by money in (less refunds)
+/// is its own column. Whole business.
 pub async fn money_by_method(db: &PgPool, company: Uuid, q: &ReportQuery) -> Result<Value, ReportingError> {
     let (from, to) = bounds(q)?;
     let row: Value = sqlx::query_scalar(
         r#"WITH x AS (
-             SELECT payment_method m, btrim(currency_code) c, amount received, 0::numeric suppliers, 0::numeric expenses
+             SELECT payment_method m, btrim(currency_code) c, amount received, 0::numeric suppliers, 0::numeric expenses, 0::numeric layby
                FROM customer_payments WHERE company_id=$1 AND received_at >= $2 AND received_at < $3
-             UNION ALL SELECT payment_method, btrim(currency_code), -amount, 0, 0
+             UNION ALL SELECT payment_method, btrim(currency_code), -amount, 0, 0, 0
                FROM customer_payment_reversals WHERE company_id=$1 AND created_at >= $2 AND created_at < $3
-             UNION ALL SELECT payment_method, btrim(currency_code), 0, amount, 0
+             UNION ALL SELECT payment_method, btrim(currency_code), 0, amount, 0, 0
                FROM supplier_payments WHERE company_id=$1 AND paid_at >= $2 AND paid_at < $3
-             UNION ALL SELECT payment_method, btrim(currency_code), 0, -amount, 0
+             UNION ALL SELECT payment_method, btrim(currency_code), 0, -amount, 0, 0
                FROM supplier_payment_reversals WHERE company_id=$1 AND created_at >= $2 AND created_at < $3
-             UNION ALL SELECT payment_method, btrim(currency_code), 0, 0, amount
-               FROM expenses WHERE company_id=$1 AND status <> 'voided' AND created_at >= $2 AND created_at < $3)
+             UNION ALL SELECT payment_method, btrim(currency_code), 0, 0, amount, 0
+               FROM expenses WHERE company_id=$1 AND status <> 'voided' AND created_at >= $2 AND created_at < $3
+             UNION ALL SELECT payment_method, btrim(currency_code), 0, 0, 0, CASE WHEN kind = 'refund' THEN -amount ELSE amount END
+               FROM layby_payments WHERE company_id=$1 AND created_at >= $2 AND created_at < $3)
            SELECT COALESCE(jsonb_agg(jsonb_build_object('payment_method',m,'currency_code',c,'received_from_customers',r::text,
-                    'paid_to_suppliers',s::text,'expenses',e::text,'net',(r-s-e)::text) ORDER BY c, m),'[]'::jsonb)
-             FROM (SELECT m, c, SUM(received) r, SUM(suppliers) s, SUM(expenses) e FROM x GROUP BY m, c) g"#,
+                    'paid_to_suppliers',s::text,'expenses',e::text,'layby',l::text,'net',(r+l-s-e)::text) ORDER BY c, m),'[]'::jsonb)
+             FROM (SELECT m, c, SUM(received) r, SUM(suppliers) s, SUM(expenses) e, SUM(layby) l FROM x GROUP BY m, c) g"#,
     )
     .bind(company)
     .bind(from)

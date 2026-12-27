@@ -587,6 +587,7 @@ pub async fn me(db: &PgPool, company: Uuid, user: Uuid) -> ApiResult<Value> {
          'prices_include_tax', prices_include_tax, 'tin', tin, 'vat_number', vat_number, \
          'logo_version', COALESCE((SELECT version FROM company_logos l WHERE l.company_id = companies.id), 0), \
          'till_can_add_customers', till_can_add_customers, \
+         'layby_min_deposit_percent', layby_min_deposit_percent, 'layby_term_days', layby_term_days, \
          'address', address, 'city', city, 'phone', phone, 'email', email) \
          FROM companies WHERE id = $1",
     )

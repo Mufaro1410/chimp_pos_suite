@@ -15,6 +15,7 @@ const NAV: { title: string; items: NavItem[] }[] = [
     { to: '/pos', label: 'Sell', perm: P.salesCreate },
     { to: '/sales', label: 'Sales history', perm: P.salesView },
     { to: '/quotes', label: 'Quotes', perm: P.salesView },
+    { to: '/laybys', label: 'Lay-bys', perm: P.salesView },
     { to: '/cash', label: 'Cash registers', perm: P.cashView },
   ] },
   { title: 'Catalogue', items: [

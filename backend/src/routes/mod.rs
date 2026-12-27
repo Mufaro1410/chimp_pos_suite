@@ -81,6 +81,7 @@ pub fn create_routes(state: SharedState) -> Router {
     let administration_routes = Router::new()
         .route("/api/v1/shop", get(get_shop).put(update_shop))
         .route("/api/v1/shop/till-customers", put(crate::handlers::administration::put_till_customers))
+        .route("/api/v1/shop/layby", get(crate::handlers::laybys::get_settings).put(crate::handlers::laybys::put_settings))
         .route(
             "/api/v1/shop/logo",
             put(crate::handlers::administration::put_logo)
@@ -317,6 +318,12 @@ pub fn create_routes(state: SharedState) -> Router {
         .route("/api/v1/quotes/{id}/cancel", post(crate::handlers::quotes::cancel))
         .route("/api/v1/quotes/{id}/convert", post(crate::handlers::quotes::convert))
         .route("/api/v1/customers/overdue", get(crate::handlers::quotes::overdue))
+        .route("/api/v1/laybys", get(crate::handlers::laybys::list).post(crate::handlers::laybys::create))
+        .route("/api/v1/laybys/totals", get(crate::handlers::laybys::totals))
+        .route("/api/v1/laybys/{id}", get(crate::handlers::laybys::get))
+        .route("/api/v1/laybys/{id}/payments", post(crate::handlers::laybys::pay))
+        .route("/api/v1/laybys/{id}/collect", post(crate::handlers::laybys::collect))
+        .route("/api/v1/laybys/{id}/cancel", post(crate::handlers::laybys::cancel))
         .route("/api/v1/sales", get(list_sales).post(create_sale))
         .route("/api/v1/sales/{id}", get(get_sale).put(update_sale))
         .route("/api/v1/sales/{id}/checkout", post(checkout_sale))

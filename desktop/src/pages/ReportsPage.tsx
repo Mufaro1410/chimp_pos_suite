@@ -289,11 +289,12 @@ function CashTab({ from, to }: { from: string; to: string }) {
   return (
     <div className="stack">
       <Loading q={byMethod}>
-        <TableCard title="Money in and out by method (customer payments, supplier payments, expenses)" name="money-by-method"
+        <TableCard title="Money in and out by method (customer payments, lay-bys, supplier payments, expenses)" name="money-by-method"
           rows={(byMethod.data?.items ?? []) as Row[]} columns={[
             { key: 'm', header: 'Method', render: (r) => (s(r.payment_method) === 'cash' ? 'Cash (till)' : payLabel(s(r.payment_method))) },
             { key: 'c', header: 'Currency', render: (r) => s(r.currency_code) },
             { key: 'r', header: 'From customers', align: 'right', render: (r) => money(s(r.received_from_customers)) },
+            { key: 'l', header: 'Lay-bys', align: 'right', render: (r) => money(s(r.layby ?? '0')) },
             { key: 's', header: 'To suppliers', align: 'right', render: (r) => money(s(r.paid_to_suppliers)) },
             { key: 'e', header: 'Expenses', align: 'right', render: (r) => money(s(r.expenses)) },
             { key: 'n', header: 'Net', align: 'right', render: (r) => <strong>{money(s(r.net))}</strong> },

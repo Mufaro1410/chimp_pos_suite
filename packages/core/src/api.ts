@@ -15,6 +15,7 @@ import type {
   CashMovement, CashMovementType, ReportData, ReportQuery, ShopInput, SyncOperation, TaxSettings, TaxRate, SaleAccount,
   FiscalStatus, FiscalDaySummary, FiscalDayReport, FiscalReceiptRow, FiscalDocument,
   Quote, QuoteInput, QuoteSummary, OverdueSummary,
+  Layby, LaybyInput, LaybyPaymentInput, LaybySettings, LaybySummary, LaybyTotals, LaybyMethod,
 } from './types';
 
 export interface PageArgs {
@@ -228,6 +229,24 @@ export function createApi(http: HttpClient) {
       /** Accepts the quote: a draft sale with these prices (quantities from the quote), finished at the till. */
       convert: (id: number, b: { expected_version: number; location_id?: number | null; lines: { line_no: number; unit_price: Dec; discount_amount?: Dec | null }[] }) =>
         http.post<{ quote: Quote; sale: Sale }>(`/quotes/${id}/convert`, b),
+    },
+
+    laybys: {
+      /** status: open | overdue | completed | cancelled */
+      page: (a: PageArgs & { status?: string; customerId?: number; search?: string }) =>
+        fetchPage<LaybySummary>(http, '/laybys', { status: a.status, customer_id: a.customerId, search: a.search || undefined }, ...pg(a)),
+      get: (id: number) => http.get<Layby>(`/laybys/${id}`),
+      totals: () => http.get<LaybyTotals>('/laybys/totals'),
+      /** Opens a lay-by with its deposit; the goods leave stock. */
+      create: (b: LaybyInput) => http.post<Layby>('/laybys', { ...b, deposit: { ...b.deposit, idempotency_key: b.deposit.idempotency_key ?? uuid() } }),
+      pay: (id: number, b: LaybyPaymentInput) => http.post<Layby>(`/laybys/${id}/payments`, { ...b, idempotency_key: b.idempotency_key ?? uuid() }),
+      /** Fully paid: the goods go to the customer and the lay-by becomes a completed sale. */
+      collect: (id: number, expected_version: number) => http.post<{ layby: Layby; sale: Sale }>(`/laybys/${id}/collect`, { expected_version }),
+      /** Refunds everything paid (one method) and puts the goods back on stock. */
+      cancel: (id: number, b: { expected_version: number; reason: string; refund_method: LaybyMethod; reference?: string | null; register_id?: number | null; idempotency_key?: string }) =>
+        http.post<Layby>(`/laybys/${id}/cancel`, { ...b, idempotency_key: b.idempotency_key ?? uuid() }),
+      settings: () => http.get<LaybySettings>('/shop/layby'),
+      saveSettings: (b: LaybySettings) => http.put<LaybySettings>('/shop/layby', b),
     },
 
     expenses: {

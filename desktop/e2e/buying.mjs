@@ -127,8 +127,8 @@ await step('pay from the office safe: "Cash (back office)" needs no till, and Re
   await nav('Reports');
   await page.getByRole('tab', { name: 'Cash' }).click();
   const t = page.getByRole('table', { name: /Money in and out by method/ });
-  await t.getByRole('row', { name: /Cash \(back office\) USD \S*0\.00 \S*20\.00 \S*0\.00 [-−]\S*20\.00/ }).waitFor(T);
-  await t.getByRole('row', { name: /Bank transfer USD \S*0\.00 \S*0\.00 \S*0\.00 \S*0\.00/ }).waitFor(T);
+  await t.getByRole('row', { name: /Cash \(back office\) USD \S*0\.00 \S*0\.00 \S*20\.00 \S*0\.00 [-−]\S*20\.00/ }).waitFor(T);
+  await t.getByRole('row', { name: /Bank transfer USD \S*0\.00 \S*0\.00 \S*0\.00 \S*0\.00 \S*0\.00/ }).waitFor(T);
   await shot('B2b-money-by-method');
   await nav('Suppliers');
   await page.getByRole('cell', { name: 'Olivine Industries' }).click();

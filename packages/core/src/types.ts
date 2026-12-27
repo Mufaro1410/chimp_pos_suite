@@ -34,6 +34,9 @@ export interface CompanyBasics {
   logo_version?: number;
   /** Cashiers may add customers at the till. */
   till_can_add_customers?: boolean;
+  /** lay-by rules for new lay-bys: minimum deposit (% of the total) and days to pay (0 = no limit) */
+  layby_min_deposit_percent?: Dec;
+  layby_term_days?: number;
   /** For the letterhead on quotes and invoices. */
   address?: string | null;
   city?: string | null;
@@ -744,6 +747,8 @@ export interface CurrencyCash {
   total_cash_out: Dec;
   total_paid_out: Dec;
   total_cash_drops: Dec;
+  total_layby_payments?: Dec;
+  total_layby_refunds?: Dec;
   calculated_expected_cash: Dec;
 }
 
@@ -771,6 +776,9 @@ export interface CashSessionSummary {
   total_cash_out: Dec;
   total_paid_out: Dec;
   total_cash_drops: Dec;
+  /** lay-by payments taken in cash, and lay-by refunds paid out in cash */
+  total_layby_payments?: Dec;
+  total_layby_refunds?: Dec;
   calculated_expected_cash: Dec;
   /** the same for each other currency the till holds */
   currencies?: CurrencyCash[];
@@ -1350,4 +1358,111 @@ export interface OverdueSummary {
   count: number;
   total: Dec;
   items: OverdueInvoice[];
+}
+
+// ---- Lay-by ----
+export type LaybyStatus = 'open' | 'completed' | 'cancelled';
+/** How lay-by money comes in or goes back. */
+export type LaybyMethod = 'cash' | 'card' | 'mobile_money' | 'bank_transfer' | 'other';
+
+export interface LaybySummary {
+  id: number;
+  layby_number: number;
+  location_id: number;
+  location_name: string;
+  customer_id: number;
+  customer_name: string;
+  customer_phone: string | null;
+  status: LaybyStatus;
+  /** open and past its last day to pay */
+  overdue: boolean;
+  /** null = no time limit */
+  due_date: string | null;
+  currency_code: string;
+  total_amount: Dec;
+  paid_amount: Dec;
+  balance_due: Dec;
+  sale_id: number | null;
+  sale_number: number | null;
+  created_at: string;
+}
+
+export interface LaybyItem {
+  id: number;
+  line_no: number;
+  variant_id: number;
+  product_name: string;
+  variant_name: string;
+  sku: string | null;
+  unit_code: string;
+  quantity: Dec;
+  unit_price: Dec;
+  discount_amount: Dec;
+  tax_rate: Dec;
+  tax_code: string | null;
+  tax_exempt: boolean;
+  tax_amount: Dec;
+  line_subtotal: Dec;
+  line_total: Dec;
+}
+
+export interface LaybyPayment {
+  id: number;
+  kind: 'payment' | 'refund';
+  payment_method: LaybyMethod;
+  amount: Dec;
+  tendered_amount: Dec;
+  change_given: Dec;
+  reference: string | null;
+  received_by: string;
+  received_by_name: string | null;
+  created_at: string;
+}
+
+export interface Layby extends LaybySummary {
+  notes: string | null;
+  subtotal: Dec;
+  discount_total: Dec;
+  tax_total: Dec;
+  tax_inclusive: boolean;
+  created_by: string;
+  created_by_name: string | null;
+  completed_at: string | null;
+  cancelled_at: string | null;
+  cancel_reason: string | null;
+  version: number;
+  items: LaybyItem[];
+  payments: LaybyPayment[];
+}
+
+export interface LaybyPaymentInput {
+  payment_method: LaybyMethod;
+  amount: Dec;
+  tendered_amount?: Dec | null;
+  reference?: string | null;
+  register_id?: number | null;
+  idempotency_key?: string;
+}
+
+export interface LaybyInput {
+  location_id: number;
+  customer_id: number;
+  /** the shop's term when absent; set no_due_date for no time limit */
+  due_date?: string | null;
+  no_due_date?: boolean;
+  notes?: string | null;
+  items: { variant_id: number; quantity: Dec; unit_price: Dec; discount_amount?: Dec | null }[];
+  deposit: LaybyPaymentInput;
+}
+
+export interface LaybySettings {
+  min_deposit_percent: Dec;
+  term_days: number;
+}
+
+export interface LaybyTotals {
+  open_count: number;
+  overdue_count: number;
+  held_amount: Dec;
+  balance_due: Dec;
 }

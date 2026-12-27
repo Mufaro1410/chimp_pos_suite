@@ -10,12 +10,13 @@ import { useApi, useAuth, useOffline } from '../lib/session';
 import { useOpenSession, useRegisters, useTill } from '../lib/till';
 import { Alert, Badge, Button, DataTable, EmptyState, ErrorBox, Modal, SearchInput, Spinner, TextField } from '../ui';
 import { Receipt, ReceiptView, printDocument, printReceipt } from '../ui/Receipt';
+import { NewLaybyDialog, SlipDialog } from './LaybysPage';
 import { InvoiceButton } from './Invoice';
 import { loadPrinter, openCashDrawer, targetOf } from '../lib/printer';
 import { useSaleInvoice } from '../lib/fiscal';
 import { convertPrice, rateText, useCurrencies, useMoneyIn } from '../lib/currency';
 import { lineVat, taxFor, useTaxMode, useTaxRates, type LineTaxInfo } from '../lib/tax';
-import type { TaxRate } from '@chimppos/core';
+import type { Layby, TaxRate } from '@chimppos/core';
 import { useToast } from '../ui/toast';
 
 /** A cart parked on this computer (offline, or kept here): restored as it was. */
@@ -101,6 +102,8 @@ export function PosPage() {
   const [draft, setDraft] = useState<Draft | null>(null);
   const [paying, setPaying] = useState(false);
   const [picking, setPicking] = useState<'customer' | 'drafts' | 'cash' | null>(null);
+  const [laybying, setLaybying] = useState(false);
+  const [laybyDone, setLaybyDone] = useState<Layby | null>(null);
   const [done, setDone] = useState<{ sale: Sale; customerName: string | null } | null>(null);
   const [offlineDone, setOfflineDone] = useState<{ number: string; doc: ReceiptDoc; cash: boolean; change: string | null } | null>(null);
   const searchRef = useRef<HTMLDivElement>(null);
@@ -517,6 +520,9 @@ export function PosPage() {
             <div className="spread"><span className="muted">{lines.length} line{lines.length === 1 ? '' : 's'}</span><span style={{ fontSize: 24, fontWeight: 700 }} data-testid="cart-total">{money(total.toFixed())}</span></div>
             <Button variant="primary" className="charge" disabled={!itemsValid || !can(P.salesCheckout)} onClick={() => setPaying(true)}>Charge {money(total.toFixed())} (F9)</Button>
             <div className="row">
+              {!offline && can(P.salesCreate) && saleCurrency === cur.base && (
+                <Button className="grow" disabled={!itemsValid} onClick={() => setLaybying(true)}>Lay-by</Button>
+              )}
               <Button className="grow" disabled={!itemsValid || park.isPending} loading={park.isPending} onClick={() => park.mutate()}>Park sale</Button>
               {draft && can(P.salesCancel) && !offline ? (
                 <Button className="grow" variant="ghost" loading={cancelDraft.isPending} onClick={() => cancelDraft.mutate()}>Cancel draft</Button>
@@ -540,6 +546,19 @@ export function PosPage() {
             reset();
           }} />
       )}
+      {laybying && picking !== 'customer' && (
+        <NewLaybyDialog customer={customer} locationId={locationId ?? null} registerId={shiftOpen ? register?.id ?? null : null} registerName={register?.name ?? null}
+          total={total.toFixed()} onPickCustomer={() => setPicking('customer')} onClose={() => setLaybying(false)}
+          lines={lines.map((l) => ({ variant_id: l.variantId, quantity: d(l.qty).toFixed(), unit_price: d(l.unitPrice).toFixed(), discount_amount: l.discount ? d(l.discount).toFixed() : null }))}
+          onCreated={(lb) => {
+            setLaybying(false);
+            setLaybyDone(lb);
+            if (draft) void api.sales.cancel(draft.id).catch(() => undefined);
+            for (const k of ['laybys', 'layby-totals', 'stock', 'movements', 'pos-products', 'session-summary', 'report', 'sales']) void qc.invalidateQueries({ queryKey: [k] });
+            reset();
+          }} />
+      )}
+      {laybyDone && <SlipDialog layby={laybyDone} payment={laybyDone.payments[0] ?? null} cashier={user?.name ?? null} onClose={() => { setLaybyDone(null); setTimeout(focusSearch, 0); }} />}
       {picking === 'customer' && <CustomerPicker onClose={() => setPicking(null)} onPick={(c) => { setCustomer(c); setPicking(null); }} />}
       {picking === 'drafts' && <DraftsDialog onClose={() => setPicking(null)} onResume={resume} offline={offline} local={off.parked} onResumeLocal={resumeLocal} onDropLocal={(id) => void off.engine.unpark(id)} />}
       {picking === 'cash' && register && off.sessions[register.id] && <OfflineCashDialog sessionId={off.sessions[register.id]!} registerName={register.name} onClose={() => setPicking(null)} />}
@@ -549,7 +568,7 @@ export function PosPage() {
   );
 }
 
-function DoneDialog({ sale, customerName, onClose }: { sale: Sale; customerName: string | null; onClose: () => void }) {
+export function DoneDialog({ sale, customerName, onClose }: { sale: Sale; customerName: string | null; onClose: () => void }) {
   const moneyIn = useMoneyIn();
   const money = (v: string) => moneyIn(v, sale.currency_code);
   const shop = useShopBasics();
