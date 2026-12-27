@@ -35,6 +35,7 @@
         "barcodeScannerEnabled": true
       }],
       "expo-secure-store",
+      "expo-sqlite",
       ["expo-build-properties", { "android": { "usesCleartextTraffic": true } }],
       ["react-native-ble-manager", {
         "isBleRequired": false,

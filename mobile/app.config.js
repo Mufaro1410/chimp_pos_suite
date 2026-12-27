@@ -26,6 +26,7 @@ module.exports = ({ config }) => {
   const plugins = (config.plugins ?? []).filter((p) => (Array.isArray(p) ? p[0] : p) !== 'expo-splash-screen');
   // native splash: the same chimp the app's animated splash (src/components/Splash.tsx) starts from
   plugins.push(['expo-splash-screen', { image: './assets/splash-icon.png', imageWidth: 200, resizeMode: 'contain', backgroundColor: BRAND_BLUE }]);
+  if (!plugins.some((p) => (Array.isArray(p) ? p[0] : p) === 'expo-sharing')) plugins.push('expo-sharing');
   config.plugins = plugins;
   return config;
 };

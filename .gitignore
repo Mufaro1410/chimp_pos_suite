@@ -14,6 +14,7 @@ backend/.env
 /patches
 /builds
 /APKs
+/testing
 
 # backups and database dumps anywhere
 *.sql.gz
@@ -33,3 +34,5 @@ mobile/.expo/
 # AWS / production secrets (never commit)
 .env.aws
 .env.production
+testing/login-cards.html
+chimppos.tar.gz
