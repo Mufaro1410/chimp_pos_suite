@@ -28,8 +28,12 @@ Cost: a 6 MB backup a night is a few cents a month. Even at 1 GB it is about $1�
 
 ## Set it up (once, about 20 minutes)
 
-Do these in the AWS console as the admin user, in **Europe (Ireland), `eu-west-1`** for the bucket and
-the alert topic (the database is in Cape Town or Frankfurt; the backups are deliberately elsewhere).
+Do these in the AWS console as the admin user. Put the bucket and the alert topic in a **different region
+from the database**: for a database in Frankfurt (Supabase), **Africa (Cape Town), `af-south-1`** or Europe
+(Ireland), `eu-west-1`. The examples below say eu-west-1; use your region everywhere instead.
+
+**Cape Town is an opt-in region:** turn it on first (top-right account menu → **Account** → **AWS Regions** →
+Africa (Cape Town) → **Enable**; it takes a few minutes).
 
 ### 1. The encryption key (on your own computer)
 
@@ -90,6 +94,25 @@ aws ec2 modify-instance-metadata-options --region <the server's region> --instan
 ```
 
 No access keys are stored anywhere: the role's credentials rotate by themselves.
+
+#### On Lightsail (instead of the role)
+
+A Lightsail server cannot take an IAM role, so the backup uses an access key of a user that may do nothing
+but write backups and send the failure email:
+
+1. **IAM** → **Users** → **Create user** → name `chimppos-backup` (no console access) → **Attach policies
+   directly** → `chimppos-backup` → create.
+2. Open the user → **Security credentials** → **Create access key** → *Application running outside AWS* →
+   copy the **Access key** and the **Secret access key** (the secret is shown once).
+3. In `.env.aws` on the server (never in git):
+
+   ```bash
+   BACKUP_AWS_ACCESS_KEY_ID=AKIA…
+   BACKUP_AWS_SECRET_ACCESS_KEY=…
+   ```
+
+The key cannot delete backups or read anything else in the account. If it ever leaks, deactivate it in
+IAM and make a new one.
 
 ### 5. Turn it on
 
@@ -162,7 +185,8 @@ dc run --rm backup list
 | Setting | Default | |
 |---|---|---|
 | `BACKUP_S3_BUCKET` | none | Without it, copies are kept on the server's disk only (`backups` volume): better than nothing, not a real backup |
-| `BACKUP_S3_REGION` | `eu-west-1` | The bucket's region |
+| `BACKUP_S3_REGION` | `eu-west-1` | The bucket's region (e.g. `af-south-1` for Cape Town) |
+| `BACKUP_AWS_ACCESS_KEY_ID`, `BACKUP_AWS_SECRET_ACCESS_KEY` | none | Lightsail only: the `chimppos-backup` user's key (EC2 uses its role) |
 | `BACKUP_AGE_RECIPIENT` | none | Your age public key. Without it, backups rely on S3's own encryption only |
 | `BACKUP_SNS_TOPIC_ARN` | none | Failure emails |
 | `BACKUP_PING_URL` | none | Called after each good backup |

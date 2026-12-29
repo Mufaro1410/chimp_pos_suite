@@ -12,6 +12,8 @@ pub enum CashRegisterError {
     InvalidAmount,
     InsufficientCash,
     RegisterInactive,
+    /// a register cannot be switched off while its shift is open
+    RegisterShiftOpen,
     RegisterAlreadyExists,
     SessionAlreadyOpen,
     SessionNotOpen,
@@ -310,6 +312,48 @@ pub async fn create_register(
     })?
     .ok_or(CashRegisterError::NotFound)?;
 
+    load_register(db, company_id, register_id).await
+}
+
+/// Switches a cash register off (no new shifts; it stays in reports and history) or back on.
+/// Not while its shift is open: close the shift first.
+pub async fn set_register_active(
+    db: &PgPool,
+    company_id: Uuid,
+    register_id: i64,
+    active: bool,
+) -> Result<CashRegister, CashRegisterError> {
+    let mut tx = db.begin().await.map_err(CashRegisterError::Database)?;
+    let found: Option<bool> = sqlx::query_scalar("SELECT is_active FROM cash_registers WHERE id = $1 AND company_id = $2 FOR UPDATE")
+        .bind(register_id)
+        .bind(company_id)
+        .fetch_optional(&mut *tx)
+        .await
+        .map_err(CashRegisterError::Database)?;
+    if found.is_none() {
+        return Err(CashRegisterError::NotFound);
+    }
+    if !active {
+        let open: bool = sqlx::query_scalar(
+            "SELECT EXISTS (SELECT 1 FROM cash_register_sessions WHERE company_id = $1 AND register_id = $2 AND status = 'open')",
+        )
+        .bind(company_id)
+        .bind(register_id)
+        .fetch_one(&mut *tx)
+        .await
+        .map_err(CashRegisterError::Database)?;
+        if open {
+            return Err(CashRegisterError::RegisterShiftOpen);
+        }
+    }
+    sqlx::query("UPDATE cash_registers SET is_active = $3, updated_at = NOW() WHERE id = $1 AND company_id = $2")
+        .bind(register_id)
+        .bind(company_id)
+        .bind(active)
+        .execute(&mut *tx)
+        .await
+        .map_err(CashRegisterError::Database)?;
+    tx.commit().await.map_err(CashRegisterError::Database)?;
     load_register(db, company_id, register_id).await
 }
 

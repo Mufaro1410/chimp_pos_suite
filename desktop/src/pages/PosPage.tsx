@@ -87,7 +87,7 @@ export function PosPage() {
   const copyRegister = registerId ? copy.registers[String(registerId)] : undefined;
   // Online, only the registers the server lists count (a person who works at some branches sees only
   // theirs); this computer's copy stands in when the list can't be fetched.
-  const register = (registers.data ?? []).find((r) => r.id === registerId)
+  const register = (registers.data ?? []).find((r) => r.id === registerId && r.is_active)
     ?? (!registers.data && copyRegister?.is_active ? { id: copyRegister.id, name: copyRegister.name, location_id: copyRegister.location_id } : null);
   const session = useOpenSession(offline ? undefined : register?.id);
   // remember whether the shift is open, so cash can still be taken offline

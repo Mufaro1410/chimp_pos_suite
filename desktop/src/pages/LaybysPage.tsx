@@ -43,7 +43,7 @@ function useCashTill() {
   const { can } = useAuth();
   const { registerId } = useTill();
   const registers = useRegisters(can(P.cashView));
-  const register = (registers.data ?? []).find((r) => r.id === registerId) ?? null;
+  const register = (registers.data ?? []).find((r) => r.id === registerId && r.is_active) ?? null;
   const session = useOpenSession(register?.id);
   return { registerId: session.data ? register?.id ?? null : null, registerName: register?.name ?? null };
 }

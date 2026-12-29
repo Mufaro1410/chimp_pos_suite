@@ -262,6 +262,8 @@ export function createApi(http: HttpClient) {
     cash: {
       registers: () => http.get<CashRegister[]>('/cash-registers'),
       createRegister: (b: { location_id: number; code: string; name: string }) => http.post<CashRegister>('/cash-registers', b),
+      /** Switch a register off (no new shifts; not while its shift is open) or back on. */
+      setRegisterActive: (registerId: number, active: boolean) => http.put<CashRegister>(`/cash-registers/${registerId}/active`, { active }),
       /** The open session of a register, or null when the register is closed. */
       openSession: async (registerId: number): Promise<CashSession | null> => {
         try {

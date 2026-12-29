@@ -311,6 +311,7 @@ fn required_permission(method: &Method, path: &str) -> Option<&'static str> {
         (&Method::GET, "/api/v1/cash-registers") => Some("cash_register.view"),
 
         (&Method::POST, "/api/v1/cash-registers") => Some("cash_register.manage"),
+        (&Method::PUT, p) if p.starts_with("/api/v1/cash-registers/") && p.ends_with("/active") => Some("cash_register.manage"),
 
         (&Method::POST, p)
             if p.starts_with("/api/v1/cash-registers/") && p.ends_with("/sessions") =>

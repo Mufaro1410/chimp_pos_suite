@@ -53,7 +53,12 @@ fn map_error(error: CashRegisterError) -> (StatusCode, Json<ApiErrorResponse>) {
         CashRegisterError::RegisterInactive => (
             StatusCode::CONFLICT,
             "REGISTER_INACTIVE",
-            "This cash register is inactive",
+            "This cash register is switched off: a manager can switch it back on on the Cash registers page",
+        ),
+        CashRegisterError::RegisterShiftOpen => (
+            StatusCode::CONFLICT,
+            "REGISTER_SHIFT_OPEN",
+            "Close this cash register's shift before switching it off",
         ),
         CashRegisterError::RegisterAlreadyExists => (
             StatusCode::CONFLICT,
@@ -110,6 +115,23 @@ pub async fn create_register(
     cash_register_service::create_register(&state.db, user.company_id, user.user_id, request)
         .await
         .map(|register| (StatusCode::CREATED, Json(register)))
+        .map_err(map_error)
+}
+
+#[derive(Deserialize)]
+pub struct RegisterActiveRequest {
+    pub active: bool,
+}
+
+pub async fn set_register_active(
+    State(state): State<SharedState>,
+    Extension(user): Extension<AuthUser>,
+    Path(register_id): Path<i64>,
+    Json(request): Json<RegisterActiveRequest>,
+) -> Result<Json<CashRegister>, (StatusCode, Json<ApiErrorResponse>)> {
+    cash_register_service::set_register_active(&state.db, user.company_id, register_id, request.active)
+        .await
+        .map(Json)
         .map_err(map_error)
 }
 

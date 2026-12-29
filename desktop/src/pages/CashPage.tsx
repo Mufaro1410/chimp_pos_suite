@@ -16,7 +16,8 @@ export function CashPage() {
   const { registerId, setRegisterId } = useTill();
   const [selected, setSelected] = useState<number | null>(registerId);
   const [creating, setCreating] = useState(false);
-  const list = registers.data ?? [];
+  // switched-off registers after the others
+  const list = [...(registers.data ?? [])].sort((a, b) => Number(b.is_active) - Number(a.is_active));
   const current = list.find((r) => r.id === (selected ?? list[0]?.id)) ?? null;
 
   return (
@@ -34,7 +35,8 @@ export function CashPage() {
           </div>
           {current && (
             <RegisterPanel key={current.id} register={current} isThisTill={registerId === current.id}
-              onUseHere={() => setRegisterId(registerId === current.id ? null : current.id)} />
+              onUseHere={() => setRegisterId(registerId === current.id ? null : current.id)}
+              onSwitchedOff={() => { if (registerId === current.id) setRegisterId(null); }} />
           )}
           {can(P.reportsView) && <SessionHistory />}
         </div>
@@ -45,19 +47,33 @@ export function CashPage() {
 }
 
 function RegisterChip({ register, active, thisTill, onClick }: { register: CashRegister; active: boolean; thisTill: boolean; onClick: () => void }) {
-  const session = useOpenSession(register.id);
+  const session = useOpenSession(register.is_active ? register.id : undefined);
   return (
     <button role="tab" aria-selected={active} className={`btn ${active ? 'primary' : ''}`} onClick={onClick}>
       {register.name}
-      {session.data ? <Badge tone="success">Open</Badge> : session.isPending ? null : <Badge>Closed</Badge>}
+      {!register.is_active ? <Badge tone="neutral">Switched off</Badge> : session.data ? <Badge tone="success">Open</Badge> : session.isPending ? null : <Badge>Closed</Badge>}
       {thisTill && <Badge tone="info">This computer</Badge>}
     </button>
   );
 }
 
-function RegisterPanel({ register, isThisTill, onUseHere }: { register: CashRegister; isThisTill: boolean; onUseHere: () => void }) {
+function RegisterPanel({ register, isThisTill, onUseHere, onSwitchedOff }: { register: CashRegister; isThisTill: boolean; onUseHere: () => void; onSwitchedOff: () => void }) {
   const { can } = useAuth();
-  const session = useOpenSession(register.id);
+  const api = useApi();
+  const qc = useQueryClient();
+  const toast = useToast();
+  const session = useOpenSession(register.is_active ? register.id : undefined);
+  const [confirmOff, setConfirmOff] = useState(false);
+  const setActive = useMutation({
+    mutationFn: (active: boolean) => api.cash.setRegisterActive(register.id, active),
+    onSuccess: (r) => {
+      setConfirmOff(false);
+      toast.success(r.is_active ? `${r.name} switched back on` : `${r.name} switched off`);
+      if (!r.is_active) onSwitchedOff();
+      void qc.invalidateQueries({ queryKey: ['registers'] });
+    },
+    onError: (e) => { setConfirmOff(false); toast.error(errorMessage(e)); },
+  });
   const [dialog, setDialog] = useState<'open' | 'move' | 'close' | null>(null);
   const [closed, setClosed] = useState<CashSession | null>(null);
   const money = useMoney();
@@ -65,11 +81,17 @@ function RegisterPanel({ register, isThisTill, onUseHere }: { register: CashRegi
 
   return (
     <div className="stack">
-      <Card title={`${register.name} (${register.code})`} actions={
+      <Card title={`${register.name} (${register.code})`} actions={register.is_active && (
         <div className="row">
           <Button small variant={isThisTill ? 'ghost' : 'secondary'} onClick={onUseHere}>{isThisTill ? 'Stop using on this computer' : 'Use this register on this computer'}</Button>
         </div>
-      }>
+      )}>
+        {!register.is_active ? (
+          <div className="stack">
+            <div className="muted">This register is switched off: no one can open a shift on it. Its past shifts stay in the history and reports.</div>
+            {can(P.cashManage) && <div><Button variant="primary" loading={setActive.isPending} onClick={() => setActive.mutate(true)}>Switch back on</Button></div>}
+          </div>
+        ) : <>
         {closed && (
           <Alert tone={d(closed.cash_variance).isZero() && (closed.currencies ?? []).every((c) => d(c.cash_variance).isZero()) ? 'success' : 'info'}>
             Shift closed. <CountResult expected={closed.expected_cash} counted={closed.closing_cash_count} variance={closed.cash_variance} fmt={money} />
@@ -83,7 +105,18 @@ function RegisterPanel({ register, isThisTill, onUseHere }: { register: CashRegi
         {session.isError ? <ErrorBox message={errorMessage(session.error)} onRetry={() => session.refetch()} /> : session.isPending ? <Spinner /> : !session.data ? (
           <div className="stack" style={{ marginTop: closed ? 12 : 0 }}>
             <div className="muted">This register is closed.</div>
-            {can(P.cashOpen) && <div><Button variant="primary" onClick={() => setDialog('open')}>Open shift</Button></div>}
+            <div className="row wrap">
+              {can(P.cashOpen) && <Button variant="primary" onClick={() => setDialog('open')}>Open shift</Button>}
+              {can(P.cashManage) && !confirmOff && <Button onClick={() => setConfirmOff(true)}>Switch off…</Button>}
+            </div>
+            {confirmOff && (
+              <Alert tone="info">
+                <div className="stack">
+                  <span>Switch off {register.name}? No one will be able to open a shift on it until it is switched back on. Its past shifts stay in the history and reports.</span>
+                  <div className="row"><Button onClick={() => setConfirmOff(false)}>Keep it on</Button><Button variant="danger" loading={setActive.isPending} onClick={() => setActive.mutate(false)}>Switch off</Button></div>
+                </div>
+              </Alert>
+            )}
           </div>
         ) : (
           <OpenSessionView session={session.data}
@@ -94,6 +127,7 @@ function RegisterPanel({ register, isThisTill, onUseHere }: { register: CashRegi
               </div>
             } />
         )}
+        </>}
       </Card>
       {dialog === 'open' && <OpenDialog register={register} onClose={() => setDialog(null)} onOpened={() => setClosed(null)} />}
       {dialog === 'move' && session.data && <MovementDialog session={session.data} onClose={() => setDialog(null)} />}

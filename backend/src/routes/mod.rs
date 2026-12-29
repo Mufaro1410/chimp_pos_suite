@@ -13,7 +13,7 @@ use crate::{
         auth::{login_handler, register},
         cash_register::{
             close_session, create_movement, create_register, get_open_session, get_session,
-            get_session_summary, list_movements, list_registers, open_session,
+            get_session_summary, list_movements, list_registers, open_session, set_register_active,
         },
         catalog::{
             create_category, create_location, list_categories, list_locations, list_units,
@@ -368,6 +368,7 @@ pub fn create_routes(state: SharedState) -> Router {
             "/api/v1/cash-registers/{register_id}/sessions",
             post(open_session),
         )
+        .route("/api/v1/cash-registers/{register_id}/active", put(set_register_active))
         .route(
             "/api/v1/cash-registers/{register_id}/sessions/open",
             get(get_open_session),
